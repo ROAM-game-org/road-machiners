@@ -2,13 +2,13 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { chassisDef } from '../data/chassis';
 import { freeOnThrow, restoreWorld, stepPhysics } from './snapshot';
-import { backsOutFurther, blockedInFront, bodyLength, boxedIn, captureCrash, captureGroundCrash, GROUND, type Crash, type ImpactMotion } from './contacts';
+import { backsOutFurther, blockedInFront, bodyLength, boxedIn, captureCrash, captureGroundCrash, carTouches, ClaymoreThrows, Contacts, GROUND, Landings, rearKey, smash, toTilesPerTurn, type Crash, type ImpactMotion } from './contacts';
 
 export { GROUND, type Crash };
 import { PHYSICS } from '../data/physics';
-import { BREAKABLE, RULES } from '../data/rules';
+import { RULES } from '../data/rules';
 import { fuelLimited, isNear } from '../sim/far';
-import { blockingBoxes, isBreakable, propBase } from '../sim/mapgen';
+import { blockingBoxes, propBase } from '../sim/mapgen';
 import { propsAroundInOrder } from '../sim/prop-index';
 import { playerVehicle } from '../sim/damage';
 import { groundSpeed, unpavedTopShare, vehicleStats, type VehicleStats } from '../sim/stats';
@@ -35,7 +35,6 @@ import { Lines, TimedDrive, impactMotions, addVehicle, carrySpins, frameOf, agai
 
 export { frameWheels, restFrame, restFrames, restWheels, trailFrames, TURN_STEPS, type UnitWheels } from './frames';
 import { oilPatches } from '../sim/hazards';
-import { claymoreOf, claymoresSetOff, type ClaymoreCrash } from '../sim/claymore';
 import { OIL } from '../data/utilities';
 
 const S = PHYSICS.metersPerTile;
@@ -48,7 +47,7 @@ export const EDGE = 'edge';
 export const RAIL = 'rail';
 
 export const toMps = (tilesPerTurn: number) => (tilesPerTurn * S) / PHYSICS.turnSeconds;
-export const toTilesPerTurn = (mps: number) => (mps * PHYSICS.turnSeconds) / S;
+export { rearKey, toTilesPerTurn } from './contacts';
 
 type Memory = { steer: number; reverse: boolean; route: SizedRoute | null; ahead: Vec | null; stall: number; backFrom: Vec | null; swing: number; airborne: boolean; clearAhead: number; clearMoving: number; clearPace: number; clearBehind: number; clearAt: number; roomAt: number; roomBack: boolean | null; roomTurn: { side: 1 | -1; clear: boolean } | null; anchor: V3 | null; rearAnchor: V3 | null; spins: number[]; rearSpins: number[] };
 
@@ -237,7 +236,6 @@ function noteOwner(owners: Owners, body: RAPIER.RigidBody, vehicleId: string, un
 export type Trailer = { body: RAPIER.RigidBody; ctl: RAPIER.DynamicRayCastVehicleController; b: Body };
 export type Car = { v: Vehicle; s: VehicleStats; b: Body; body: RAPIER.RigidBody; ctl: RAPIER.DynamicRayCastVehicleController; rear: Trailer | null; mem: Memory; plan: Plan; result: VehicleResult; grip: number; topShare: number; oil: Circle[]; kicked: boolean; size: number; world: RAPIER.World; holding: boolean; holdGrip: number; avoid: Set<string>; field: Car[] };
 
-export const rearKey = (id: string) => `${id}/rear`;
 
 export function simulateSteps(d: Drive, w: World, steps: number): TurnResult {
   const run = new PhysicsRun(d, w, steps);
@@ -249,84 +247,137 @@ export function simulateSteps(d: Drive, w: World, steps: number): TurnResult {
 
 export type Stick = { throttle: -1 | 0 | 1; steer: -1 | 0 | 1 };
 
+export type Stepping = { world: RAPIER.World; events: RAPIER.EventQueue; d: Drive; cars: Car[]; owners: Owners; obstacleOf: Map<number, string> };
+
+export class Window {
+  readonly frames: TurnFrames;
+  readonly contacts: Contacts;
+  readonly throws: ClaymoreThrows;
+  readonly landings = new Landings();
+  readonly lines: Lines;
+  readonly combat: TimedDrive;
+  done = 0;
+
+  constructor(public w: World, private readonly cars: Car[], timed: boolean) {
+    this.frames = Object.fromEntries(cars.map((c) => [c.v.id, [] as VehicleFrame[]]));
+    this.contacts = new Contacts(w);
+    this.throws = new ClaymoreThrows(w, cars);
+    this.lines = new Lines(w, cars);
+    this.combat = new TimedDrive(w, cars, timed, (car) => { car.plan = planOf(this.w, car.v, car.s, car.body, car.mem); });
+  }
+
+  rebind(w: World): void {
+    this.w = w;
+    this.contacts.rebind(w);
+    this.throws.rebind(w);
+    this.lines.rebind(w);
+    this.combat.rebind(w);
+  }
+}
+
+export function stepWindow(s: Stepping, win: Window, stickOf: (id: string) => Stick | null): void {
+  const { world, events, cars, d, owners, obstacleOf } = s;
+  const { contacts, w } = win;
+  const i = win.done++;
+  win.combat.step();
+  const before = impactMotions(cars);
+  for (const c of cars) driveStep(c, w.terrain, stickOf(c.v.id));
+  for (const c of cars) updateCar(c);
+  win.lines.pull(i);
+  for (const c of cars) holdUnits(c);
+  for (const c of cars) levelCar(c, w.terrain);
+  win.landings.note(cars, before, i);
+  stepPhysics(world, events);
+  events.drainCollisionEvents((h1, h2, started) => {
+    if (started) contacts.add(crashOf(h1, h2, owners, obstacleOf, d, before, world, w), i);
+  });
+  smash(world, d, contacts.takeNewBreaks(), cars, before);
+  win.throws.apply(contacts.takeNewCrashes());
+  for (const c of cars) win.frames[c.v.id].push(frameOf(c, before.get(c.v.id)!.velocity));
+}
+
 export class PhysicsRun {
   readonly world: RAPIER.World;
   readonly events = new RAPIER.EventQueue(true);
-  readonly frames: TurnFrames;
   private readonly memory: Record<string, Memory>;
-  private readonly cars: Car[];
-  private readonly owners: Owners;
-  private readonly obstacleOf: Map<number, string>;
-  private readonly contacts: Contacts;
-  private readonly throws: ClaymoreThrows;
-  private readonly landings = new Landings();
-  private readonly lines: Lines;
-  private readonly combat: TimedDrive;
-  private done = 0;
+  private readonly stepping: Stepping;
+  private readonly window: Window;
 
-  constructor(private readonly d: Drive, private readonly w: World, readonly steps: number, private readonly stickOf: (id: string) => Stick | null = () => null) {
+  constructor(private readonly d: Drive, w: World, readonly steps: number, private readonly stickOf: (id: string) => Stick | null = () => null) {
     this.world = restoreWorld(d.world.takeSnapshot());
     this.world.timestep = DT;
     this.memory = structuredClone(d.memory);
-    this.cars = makeCars(d, w, this.world, this.memory);
-    this.owners = ownersOf(this.cars);
-    this.obstacleOf = new Map(Object.entries(d.obstacles).flatMap(([id, handles]) => handles.map((h) => [h, id] as const)));
-    this.frames = Object.fromEntries(this.cars.map((c) => [c.v.id, [] as VehicleFrame[]]));
-    this.contacts = new Contacts(w);
-    this.throws = new ClaymoreThrows(w, this.cars);
-    this.lines = new Lines(w, this.cars);
-    this.combat = new TimedDrive(w, this.cars, steps, car => { car.plan = planOf(w, car.v, car.s, car.body, car.mem); });
+    const cars = makeCars(d, w, this.world, this.memory);
+    this.stepping = { world: this.world, events: this.events, d, cars, owners: ownersOf(cars), obstacleOf: obstacleMap(d) };
+    this.window = new Window(w, cars, steps === TURN_STEPS);
+  }
+
+  get frames(): TurnFrames {
+    return this.window.frames;
   }
 
   isDone(): boolean {
-    return this.done >= this.steps;
+    return this.window.done >= this.steps;
   }
 
   step(): void {
     if (this.isDone()) throw new Error(`A physics run of ${this.steps} steps was stepped past its end`);
-    const { world, events, cars, contacts, d, w } = this;
-    const i = this.done++;
-    this.combat.step();
-    const before = impactMotions(cars);
-    for (const c of cars) driveStep(c, w.terrain, this.stickOf(c.v.id));
-    for (const c of cars) updateCar(c);
-    this.lines.pull(i);
-    for (const c of cars) holdUnits(c);
-    for (const c of cars) levelCar(c, w.terrain);
-    this.landings.note(cars, before, i);
-    stepPhysics(world, events);
-    events.drainCollisionEvents((h1, h2, started) => {
-      if (started) contacts.add(crashOf(h1, h2, this.owners, this.obstacleOf, d, before, world, w), i);
-    });
-    smash(world, d, contacts.takeNewBreaks(), cars, before);
-    this.throws.apply(contacts.takeNewCrashes());
-    for (const c of cars) this.frames[c.v.id].push(frameOf(c, before.get(c.v.id)!.velocity));
+    stepWindow(this.stepping, this.window, this.stickOf);
   }
 
   finish(): TurnResult {
-    if (!this.isDone()) throw new Error(`A physics run finished after ${this.done} of ${this.steps} steps`);
-    const { world, cars, d, contacts, frames } = this;
-    this.combat.finish();
+    if (!this.isDone()) throw new Error(`A physics run finished after ${this.window.done} of ${this.steps} steps`);
+    const { world, d } = this;
+    const { cars } = this.stepping;
+    const { contacts, frames } = this.window;
+    this.window.combat.finish();
     for (const c of cars) dropControllers(world, carrySpins(noteGrounded(c, (handle) => isGround(d, handle)), frames[c.v.id].at(-1)));
     const results = Object.fromEntries(cars.map((c) => [c.v.id, c.result]));
     const obstacles = Object.fromEntries(Object.entries(d.obstacles).filter(([id]) => !contacts.isBroken(id)));
-    return { next: { world, bodies: { ...d.bodies }, rears: { ...d.rears }, couplings: { ...d.couplings }, shapes: { ...d.shapes }, obstacles, craters: { ...d.craters }, ramps: { ...d.ramps }, memory: this.memory, terrain: d.terrain, decks: d.decks }, frames, crashes: contacts.crashes, breaks: contacts.breaks, landings: this.landings.all(), tears: this.lines.tears, results };
+    return { next: { world, bodies: { ...d.bodies }, rears: { ...d.rears }, couplings: { ...d.couplings }, shapes: { ...d.shapes }, obstacles, craters: { ...d.craters }, ramps: { ...d.ramps }, memory: this.memory, terrain: d.terrain, decks: d.decks }, frames, crashes: contacts.crashes, breaks: contacts.breaks, landings: this.window.landings.all(), tears: this.window.lines.tears, results };
   }
 }
 
-function makeCars(d: Drive, w: World, world: RAPIER.World, memory: Record<string, Memory>): Car[] {
+export const obstacleMap = (d: Drive): Map<number, string> => new Map(Object.entries(d.obstacles).flatMap(([id, handles]) => handles.map((h) => [h, id] as const)));
+
+export function makeCars(d: Drive, w: World, world: RAPIER.World, memory: Record<string, Memory>): Car[] {
+  const cars = carsFor(d, w, world, memory, w.vehicles.filter((v) => d.bodies[v.id] !== undefined));
+  for (const c of cars) c.field = cars;
+  return cars;
+}
+
+export function carsFor(d: Drive, w: World, world: RAPIER.World, memory: Record<string, Memory>, vehicles: Vehicle[]): Car[] {
   const oil = oilPatches(w);
   const giversOf = giversByHolder(w);
-  const cars: Car[] = w.vehicles.filter((v) => d.bodies[v.id] !== undefined).map((v) => {
+  return vehicles.map((v) => {
     const body = world.getRigidBody(d.bodies[v.id]);
     const s = vehicleStats(w, v);
     const b = unitBody(v.chassisId, 0);
     const loads = wheelLoads(v);
     const mem = memory[v.id];
-    return { v, s, b, body, ctl: makeCar(world, body, b, 0, loads[0]), rear: trailerOf(d, world, v, loads), mem, plan: planOf(w, v, s, body, mem), result: { passed: false, arrived: false, pushedSteps: 0, grounded: false }, grip: 1, topShare: 1, oil: oilInReach(oil, v, s, body), kicked: false, size: w.terrain.size, world, holding: false, holdGrip: 1, avoid: avoidOf(w, v, giversOf), field: [] };
+    return { v, s, b, body, ctl: makeCar(world, body, b, 0, loads[0]), rear: trailerOf(d, world, v, loads), mem, plan: planOf(w, v, s, body, mem), result: freshResult(), grip: 1, topShare: 1, oil: oilInReach(oil, v, s, body), kicked: false, size: w.terrain.size, world, holding: false, holdGrip: 1, avoid: avoidOf(w, v, giversOf), field: [] };
   });
-  for (const c of cars) c.field = cars;
-  return cars;
+}
+
+export const freshResult = (): VehicleResult => ({ passed: false, arrived: false, pushedSteps: 0, grounded: false });
+
+export function renewCars(cars: Car[], w: World): void {
+  const oil = oilPatches(w);
+  const giversOf = giversByHolder(w);
+  for (const c of cars) {
+    c.s = vehicleStats(w, c.v);
+    c.oil = oilInReach(oil, c.v, c.s, c.body);
+    c.avoid = avoidOf(w, c.v, giversOf);
+    c.size = w.terrain.size;
+    c.result = freshResult();
+    c.kicked = false;
+    c.plan = planOf(w, c.v, c.s, c.body, c.mem);
+  }
+}
+
+export function replanCar(c: Car, w: World): void {
+  c.s = vehicleStats(w, c.v);
+  c.plan = planOf(w, c.v, c.s, c.body, c.mem);
 }
 
 function trailerOf(d: Drive, world: RAPIER.World, v: Vehicle, loads: UnitLoad[]): Trailer | null {
@@ -334,7 +385,7 @@ function trailerOf(d: Drive, world: RAPIER.World, v: Vehicle, loads: UnitLoad[])
   return handle === undefined ? null : makeTrailer(world, world.getRigidBody(handle), unitBody(v.chassisId, 1), loads[1]);
 }
 
-function ownersOf(cars: Car[]): Owners {
+export function ownersOf(cars: Car[]): Owners {
   const owners: Owners = { owner: new Map(), units: new Map() };
   for (const c of cars) {
     noteOwner(owners, c.body, c.v.id, 0);
@@ -347,32 +398,11 @@ function updateCar(c: Car): void {
   rollUnits(c.ctl, c.body, c.rear, DT);
 }
 
-function dropControllers(world: RAPIER.World, c: Car): void {
+export function dropControllers(world: RAPIER.World, c: Car): void {
   world.removeVehicleController(c.ctl);
   if (c.rear) world.removeVehicleController(c.rear.ctl);
 }
 
-
-class Landings {
-  private readonly hardest = new Map<string, { impact: number; step: number }>();
-
-  note(cars: Car[], before: Map<string, ImpactMotion>, step: number): void {
-    for (const c of cars) this.noteCar(c, before, step);
-  }
-
-  private noteCar(c: Car, before: Map<string, ImpactMotion>, step: number): void {
-    const touching = carTouches(c);
-    if (c.mem.airborne && touching) {
-      const impact = carLanding(c, before);
-      if (impact > (this.hardest.get(c.v.id)?.impact ?? 0)) this.hardest.set(c.v.id, { impact, step });
-    }
-    c.mem.airborne = !touching;
-  }
-
-  all(): Landing[] {
-    return [...this.hardest].map(([vehicle, h]) => ({ vehicle, ...h }));
-  }
-}
 
 function levelCar(c: Car, terrain: Terrain): void {
   if (carTouches(c)) return;
@@ -380,158 +410,7 @@ function levelCar(c: Car, terrain: Terrain): void {
   if (c.rear) levelInAir(c.rear.body, c.rear.b, terrain, rearKey(c.v.id));
 }
 
-function carTouches(c: Car): boolean {
-  return wheelsTouch(c.ctl) || (c.rear !== null && wheelsTouch(c.rear.ctl));
-}
-
-function carLanding(c: Car, before: Map<string, ImpactMotion>): number {
-  const front = landingImpact(c.v.id, c.body, c.ctl, before.get(c.v.id)!);
-  return c.rear ? Math.max(front, landingImpact(c.v.id, c.rear.body, c.rear.ctl, before.get(rearKey(c.v.id))!)) : front;
-}
-
-function landingImpact(id: string, body: RAPIER.RigidBody, ctl: RAPIER.DynamicRayCastVehicleController, motion: ImpactMotion): number {
-  const com = body.worldCom();
-  const { velocity: v, spin: w } = motion;
-  let impact = 0;
-  for (let i = 0; i < ctl.numWheels(); i++) {
-    if (!ctl.wheelIsInContact(i)) continue;
-    const point = ctl.wheelContactPoint(i);
-    const normal = ctl.wheelContactNormal(i);
-    if (!point || !normal) throw new Error(`Wheel ${i} of ${id} is in contact without a contact point or normal`);
-    const r = { x: point.x - com.x, y: point.y - com.y, z: point.z - com.z };
-    const at = { x: v.x + w.y * r.z - w.z * r.y, y: v.y + w.z * r.x - w.x * r.z, z: v.z + w.x * r.y - w.y * r.x };
-    impact = Math.max(impact, Math.min(-(at.x * normal.x + at.y * normal.y + at.z * normal.z), -at.y));
-  }
-  return impact;
-}
-
-function wheelsTouch(ctl: RAPIER.DynamicRayCastVehicleController): boolean {
-  for (let i = 0; i < ctl.numWheels(); i++) if (ctl.wheelIsInContact(i)) return true;
-  return false;
-}
-
-class Contacts {
-  readonly crashes: Crash[] = [];
-  readonly breaks: Break[] = [];
-  private readonly crashed = new Map<string, number>();
-  private readonly breakable: Set<string>;
-  private fresh: Break[] = [];
-  private freshCrashes: Crash[] = [];
-
-  constructor(w: World) {
-    this.breakable = new Set(w.obstacles.filter(isBreakable).map((o) => o.id));
-  }
-
-  add(found: Omit<Crash, 'step'> | null, step: number): void {
-    if (!found || this.isBroken(found.b)) return;
-    const crash = { ...found, step };
-    if (this.breakable.has(crash.b) && crash.impact >= BREAKABLE.breakSpeed) {
-      const b = { prop: crash.b, vehicle: crash.a, impact: crash.impact, step };
-      this.breaks.push(b);
-      this.fresh.push(b);
-      return;
-    }
-    this.keepHardest(crash);
-  }
-
-  private keepHardest(crash: Crash): void {
-    const key = [crash.a, crash.b].sort().join('|');
-    const known = this.crashed.get(key);
-    if (known === undefined) {
-      this.crashed.set(key, this.crashes.length);
-      this.crashes.push(crash);
-    } else if (crash.impact > this.crashes[known].impact) this.crashes[known] = crash;
-    else return;
-    this.freshCrashes.push(crash);
-  }
-
-  takeNewCrashes(): Crash[] {
-    const out = this.freshCrashes;
-    this.freshCrashes = [];
-    return out;
-  }
-
-  isBroken(id: string): boolean {
-    return this.breaks.some((b) => b.prop === id);
-  }
-
-  takeNewBreaks(): Break[] {
-    const out = this.fresh;
-    this.fresh = [];
-    return out;
-  }
-}
-
-class ClaymoreThrows {
-  private readonly blown = new Set<string>();
-
-  constructor(private readonly w: World, private readonly cars: Car[]) {}
-
-  apply(crashes: Crash[]): void {
-    for (const crash of crashes) {
-      const impact = toTilesPerTurn(crash.impact);
-      this.tryBlast(crash.a, crash.b, { impact, own: crash.contact.a, theirs: crash.contact.b });
-      if (crash.contact.b) this.tryBlast(crash.b, crash.a, { impact, own: crash.contact.b, theirs: crash.contact.a });
-    }
-  }
-
-  private tryBlast(userId: string, hitId: string, crash: ClaymoreCrash): void {
-    const user = this.cars.find((c) => c.v.id === userId);
-    const target = this.targetOf(hitId);
-    if (user && target && !this.blown.has(userId)) this.blast(user, target, crash);
-  }
-
-  private targetOf(id: string): BlastTarget | null {
-    const car = this.cars.find((c) => c.v.id === id);
-    if (car) return { car, at: car.body.translation() };
-    const obstacle = this.w.obstacles.find((o) => o.id === id);
-    return obstacle ? { car: null, at: { x: obstacle.pos.x * S, z: obstacle.pos.y * S } } : null;
-  }
-
-  private blast(user: Car, target: BlastTarget, crash: ClaymoreCrash): void {
-    const rams = claymoresSetOff(this.w, user.v, target.car?.v ?? null, crash);
-    if (rams.length === 0) return;
-    this.blown.add(user.v.id);
-    const away = awayFrom(user.body.translation(), target.at);
-    const { impulse, lift } = claymoreOf(rams[0]).throw;
-    throwBody(user.body, away, impulse, lift);
-    if (target.car) throwBody(target.car.body, { x: -away.x, z: -away.z }, impulse, lift);
-  }
-}
-
-type BlastTarget = { car: Car | null; at: { x: number; z: number } };
-
-function awayFrom(from: { x: number; z: number }, at: { x: number; z: number }): { x: number; z: number } {
-  const length = Math.hypot(from.x - at.x, from.z - at.z);
-  if (length === 0) throw new Error('A claymore blast between two points in one place has no direction');
-  return { x: (from.x - at.x) / length, z: (from.z - at.z) / length };
-}
-
-function throwBody(body: RAPIER.RigidBody, dir: { x: number; z: number }, impulse: number, lift: number): void {
-  const flat = impulse * Math.sqrt(1 - lift * lift);
-  body.applyImpulse({ x: dir.x * flat, y: impulse * lift, z: dir.z * flat }, true);
-}
-
-function smash(world: RAPIER.World, d: Drive, breaks: Break[], cars: Car[], before: Map<string, ImpactMotion>): void {
-  for (const b of breaks) smashOne(world, d, b, cars, before);
-}
-
-function smashOne(world: RAPIER.World, d: Drive, b: Break, cars: Car[], before: Map<string, ImpactMotion>): void {
-  for (const handle of d.obstacles[b.prop]) world.removeCollider(world.getCollider(handle), false);
-  const car = cars.find((c) => c.v.id === b.vehicle);
-  const motion = before.get(b.vehicle);
-  if (!car || !motion) throw new Error(`Break of ${b.prop} by ${b.vehicle}, which has no body`);
-  slow(car.body, motion);
-  if (car.rear) slow(car.rear.body, before.get(rearKey(car.v.id))!);
-}
-
-function slow(body: RAPIER.RigidBody, motion: ImpactMotion): void {
-  const keep = 1 - BREAKABLE.slowdown;
-  body.setLinvel({ x: motion.velocity.x * keep, y: motion.velocity.y * keep, z: motion.velocity.z * keep }, true);
-  body.setAngvel(motion.spin, true);
-}
-
-type Owners = { owner: Map<number, string>; units: Map<number, number> };
+export type Owners = { owner: Map<number, string>; units: Map<number, number> };
 
 function crashOf(h1: number, h2: number, owners: Owners, obstacleOf: Map<number, string>, d: Drive, before: Map<string, ImpactMotion>, physics: RAPIER.World, state: World): Omit<Crash, 'step'> | null {
   const { owner, units } = owners;
@@ -552,7 +431,7 @@ function motionKey(id: string, unit: number): string {
   return unit > 0 ? rearKey(id) : id;
 }
 
-function isGround(d: Drive, handle: number): boolean {
+export function isGround(d: Drive, handle: number): boolean {
   return handle === d.terrain.handle || d.decks.some((c) => c.plates.includes(handle)) || Object.values(d.craters).some((handles) => handles.includes(handle)) || Object.values(d.ramps).some((handles) => handles.includes(handle));
 }
 
@@ -595,7 +474,7 @@ function stopPoint(kept: KeptRoute | null, dest: Vec): Vec {
   return kept && !kept.partial ? kept.points[kept.points.length - 1] : dest;
 }
 
-function planOf(w: World, v: Vehicle, full: VehicleStats, body: RAPIER.RigidBody, mem: Memory): Plan {
+export function planOf(w: World, v: Vehicle, full: VehicleStats, body: RAPIER.RigidBody, mem: Memory): Plan {
   const plan = planTurn(w, v, full, body, v.order, mem);
   return isFrozenNpc(w, v) ? { ...plan, engine: false, brakeForce: 0, dest: null, route: null, stopAt: false } : plan;
 }

@@ -19,7 +19,7 @@ import {
   type V3,
   type VehicleFrame,
 } from "../phys/frames";
-import { driveSnapshotOf, joinTurn, type PreparedTurn } from "../phys/turn";
+import { driveSnapshotOf, type PreparedTurn } from "../phys/turn";
 import { isPlayerTruck, playerVehicle, vehicleById } from "../sim/damage";
 import { landingScreen } from "./landing-screen";
 
@@ -51,11 +51,9 @@ import type { RadioPanel } from "../ui/radio";
 import { aimActions, HoverHold, InspectPin, SLOT_KEYS, toggleBodyAim, vehicleMarks, WeaponPanel, mountedSelection, weaponsForClick } from "../ui/weapons";
 import { TRAVEL_SPEED_CODES } from "../ui/travel-speed";
 import { type CameraRig, KeyPan, TruckFollow } from "./render/camera";
-import { LiveClock, LiveKeys } from "./live-clock";
-import type { LiveClosed } from "../phys/live-second";
 import type { FogView } from "./render/fog";
 import { Fx3D, TruckFx } from "./render/fx";
-import { aimedTarget, CollisionCues, HornCues, hornSteps, collisionSteps, scoreEventMs, gunfireSeen, hookLine, playCookOff, playCrashes, playShotFx, playLiveRecords, playUtilitySounds, posesOf, shotAimsOf, breakEmphasis, volleySeen, type CombatHost } from "./volley";
+import { aimedTarget, CollisionCues, HornCues, hornSteps, collisionSteps, scoreEventMs, gunfireSeen, hookLine, playCookOff, playCrashes, playShotFx, playUtilitySounds, posesOf, shotAimsOf, breakEmphasis, volleySeen, type CombatHost } from "./volley";
 import { Labels, VehicleMarkers } from "./render/labels";
 import type { ObstacleViews } from "./render/obstacles";
 import type { CraterViews } from "./render/craters";
@@ -216,10 +214,6 @@ export class Game {
   private last = performance.now();
   private framesSeen = 0;
   readonly pace = new FramePace();
-  private liveMode = false;
-  private readonly liveClock: LiveClock;
-  private readonly liveLandings: LiveClosed[] = [];
-  private readonly liveKeys = new LiveKeys((e) => this.liveMode && !this.ignoresKey(e) && !this.modalOpen());
   private readonly turnWait = new TurnWait(() => this.travel.isPlaying(this.anim));
   private pressedDuringTurn = false;
 
@@ -244,7 +238,6 @@ export class Game {
     this.trucks = new TruckViews(this.scene, this.rebuilds);
     this.picker = new PointerPicker({ world: () => this.world, hit: (x, y, object) => this.rig.hitDistance(x, y, object), views: this.trucks.views, visible: (v) => this.isVehicleVisible(v), radiusPick: (x, y) => this.pickVehicle(x, y)?.id ?? null });
     this.travel.onTurnWait = (ms, at) => this.pace.noteTurnWait(ms, at);
-    this.liveClock = new LiveClock(travel.liveChannel());
     this.gpu.onRestored(() => this.screens.inventory.render());
     this.world = world;
     this.saves = new GameSaves(run, (text) => this.hud.note(this.world, text, "bad", "attention"), (text) => this.hud.note(this.world, text, "dim", "info"));
@@ -252,7 +245,7 @@ export class Game {
     subscribeInputMode(() => this.refreshUi());
     installTips(uiRoot(), touchMode, [overlay]);
     followRenderScale(this.renderer, () => window.devicePixelRatio, () => this.fitView());
-    this.follow = new TruckFollow(this.rig, new KeyPan((e) => this.ignoresKey(e) || this.liveMode), this.renderer.domElement);
+    this.follow = new TruckFollow(this.rig, new KeyPan(this.ignoresKey), this.renderer.domElement);
     this.scene.add(this.sky, this.sun, this.sun.target, this.pickRing.mesh);
 
     ({ sightLimit: this.sightLimit, scopes: this.scopes, craters: this.craters, siteLights: this.siteLights, obstacles: this.obstacles, fog: this.fog, shade: this.shade, streamer: this.streamer } = views);
@@ -408,7 +401,6 @@ export class Game {
 
   apply(next: World): void {
     this.travel.pause();
-    this.liveClock.patch(this.world, next);
     this.world = next;
     this.saves.logWorld(next);
     if (this.anim && !this.anim.impacts) return this.refreshUi();
@@ -524,7 +516,7 @@ export class Game {
     canvas.addEventListener("pointerleave", () => this.picker.moveTo(null));
     canvas.addEventListener("wheel", (e) => this.rig.zoomBy(e.deltaY), { passive: true });
     window.addEventListener("keyup", (e) => {
-      if (e.code === "Space" && !this.liveMode) this.releaseTurn();
+      if (e.code === "Space") this.releaseTurn();
     });
     window.addEventListener("blur", () => this.travel.pause());
     document.addEventListener("visibilitychange", () => {
@@ -532,45 +524,13 @@ export class Game {
     });
     window.addEventListener("keydown", (e) => {
       if (this.ignoresKey(e) || this.death.isShown()) return;
-      if (e.code === "Space" && !this.liveMode && !this.turnRefused()) {
+      if (e.code === "Space" && !this.turnRefused()) {
         e.preventDefault();
         if (!e.repeat) this.pressTurn("key");
       }
       if (e.code === "Escape" && e.repeat) return;
       this.runKey(e.code, "key");
     });
-  }
-
-  private toggleLive(): void {
-    this.liveMode = !this.liveMode;
-    this.travel.pause();
-    this.liveLandings.length = 0;
-    if (!this.liveMode) return this.liveClock.stop();
-    if (playerCanAct(this.world) && playerVehicle(this.world).order) this.apply(setMoveOrder(this.world, null));
-  }
-
-  private liveAllowed(): boolean {
-    return !this.turnRefused() && this.world.player.state !== "dead" && !waitsOnPlayer(this.world);
-  }
-
-  private liveTimeWanted(): boolean {
-    return this.liveKeys.anyHeld() && this.liveAllowed();
-  }
-
-  private tickLive(now: number, playMs: number): void {
-    try {
-      if (!this.liveClock.isRunning() && playMs > 0 && this.liveAllowed() && !this.anim && this.liveLandings.length === 0) this.liveClock.start(this.world, this.drive);
-      this.liveClock.tick(playMs, this.liveKeys.stick());
-      const news = this.liveClock.takeNews();
-      if (news.records.length || news.destroyed.length) playLiveRecords(this.combatHost(), news.records, news.destroyed, this.breakCues);
-      this.liveLandings.push(...news.closed);
-      const closed = this.anim ? null : this.liveLandings.shift();
-      if (closed) this.beginTurn(joinTurn(closed.turn, closed.obstacles, this.world), now, MOVE_MS, true);
-    } catch (err) {
-      this.liveClock.stop();
-      this.liveLandings.length = 0;
-      this.failTurn(err);
-    }
   }
 
   private releaseTurn(): void {
@@ -621,7 +581,6 @@ export class Game {
     KeyE: { run: () => this.context.use(), control: () => this.hud.actionKey(), noModal: true, inventoryOk: true, idle: true },
     ArrowLeft: { run: () => this.cycleContext(-1), control: () => this.hud.cycleKey(-1), noModal: true, idle: true },
     ArrowRight: { run: () => this.cycleContext(1), control: () => this.hud.cycleKey(1), noModal: true, idle: true },
-    KeyK: { run: () => this.toggleLive(), control: "none", noModal: true, idle: true },
     KeyR: { run: () => this.controls.toggleManual(), control: () => this.hud.manualSwitch(), noModal: true, idle: true },
     KeyP: { run: () => this.controls.toggleAutoRepair(), control: "none", noModal: true, idle: true },
     KeyO: { run: () => this.controls.toggleOverdrive(), control: () => this.hud.overdriveSwitch(), noModal: true, idle: true },
@@ -670,7 +629,7 @@ export class Game {
 
   private canClick(): boolean { return !this.anim && this.canOrder(); }
 
-  private canOrder(): boolean { return !this.liveMode && !this.modalOpen() && playerCanAct(this.world); }
+  private canOrder(): boolean { return !this.modalOpen() && playerCanAct(this.world); }
 
   private touchDown(e: PointerEvent): void {
     this.touchIntent(this.touch.down(e.pointerId, e.clientX, e.clientY, performance.now()));
@@ -903,7 +862,7 @@ export class Game {
     }
   }
 
-  private beginTurn(prepared: PreparedTurn, now: number, elapsed: number, live = false): void {
+  private beginTurn(prepared: PreparedTurn, now: number, elapsed: number): void {
     if (this.world.player.quests.live) throw new Error("A turn began under an open scene");
     const { world: played, playback, towed } = timed("begin-playback", () => this.travel.beginPlayback(this.world, prepared, elapsed, this.frames));
     const world = timed("relanguage-quest", () => relanguageQuest(played, QUESTS));
@@ -923,10 +882,10 @@ export class Game {
     this.hornCues = new HornCues(this.heardRoadHorns(world));
     playback.shotAims = shotAimsOf(world.events);
     this.breakCues = new BreakCues(world.events);
-    playback.impactAtMs = live ? MOVE_MS : Math.max(MOVE_MS, playShotFx(this.combatHost(playback.elapsed), this.breakCues));
+    playback.impactAtMs = Math.max(MOVE_MS, playShotFx(this.combatHost(playback.elapsed), this.breakCues));
     playUtilitySounds(this.combatHost(), "start");
-    if (!live) this.sound.timeScoreEvents(world.events, world.player.vehicleId, (e) => scoreEventMs(e, collisions, TURN_STEPS, playback.impactAtMs));
-    if (!towed && !live) this.playDriveSound(playback.result);
+    this.sound.timeScoreEvents(world.events, world.player.vehicleId, (e) => scoreEventMs(e, collisions, TURN_STEPS, playback.impactAtMs));
+    if (!towed) this.playDriveSound(playback.result);
     this.phase = "moving";
     this.path.clear();
     this.uiStale = true;
@@ -1129,7 +1088,6 @@ export class Game {
   private refreshPlan(): void {
     if (this.travel.isAdvancing(this.anim, this.last) || this.planFor === this.world) return;
     this.planFor = this.world;
-    if (this.liveMode) return this.path.clear();
     if (!playerCanAct(this.world)) return this.path.clear();
     const me = playerVehicle(this.world);
     if (!me.order && me.speed === 0) return this.path.clear();
@@ -1160,7 +1118,6 @@ export class Game {
     if (held) this.travel.pause();
     const speed = this.travel.paceSpeed(this.world, now, held ? 0 : dt, CONFIG.travelFastSpeed);
     const clock = this.tickWorldClock(heldPlayMs(dt, this.play.isHeld(), playbackFrameCapMs(speed, CONFIG.playbackHitchMs, MOVE_MS)), speed, now);
-    if (this.liveMode) this.tickLive(now, clock.playMs);
     const wasPlaying = this.anim !== null;
     const phase = this.phase;
     this.revealDueCall();
@@ -1168,7 +1125,7 @@ export class Game {
     let at = this.animStep(now, speed, clock.playMs);
     this.updateLiveVision(at);
     this.updateTravel();
-    const began = this.liveMode ? "none" : this.tryBeginTurn(now, wasPlaying);
+    const began = this.tryBeginTurn(now, wasPlaying);
     if (began === "failed") return { at, ...clock };
     if (began === "began") {
       clock.combatMs = 0;
@@ -1177,7 +1134,7 @@ export class Game {
     }
     this.settleLateStop(now);
     if (!this.travel.isPlaying(this.anim)) this.turnWait.release();
-    if (began !== "began" && !this.liveMode) this.travel.prepareNext(this.world, this.anim, now, this.drive);
+    if (began !== "began") this.travel.prepareNext(this.world, this.anim, now, this.drive);
     timed("flush-ui", () => this.flushUi(began, phase));
     return { at, ...clock };
   }
@@ -1191,7 +1148,7 @@ export class Game {
   }
 
   private tickWorldClock(realMs: number, speed: number, now: number): { playMs: number; combatMs: number } {
-    const wanted = this.liveMode ? this.liveTimeWanted() : (this.anim !== null && !this.anim.moved) || this.travel.timeWanted(this.world, now);
+    const wanted = (this.anim !== null && !this.anim.moved) || this.travel.timeWanted(this.world, now);
     this.play.coast(realMs, wanted, wanted ? speed : 1);
     return { playMs: this.play.frameMs(), combatMs: combatFrameMs(this.anim, this.play.frameMs(), MOVE_MS) };
   }
@@ -1316,7 +1273,7 @@ export class Game {
     const hidden: Vehicle[] = [];
     for (const [i, v] of shown.entries()) {
       this.pin.note(v, i < this.world.vehicles.length);
-      const f = this.shownFrame(v, this.liveClock.frameOf(v.id) ?? this.travel.playedFrame(v, this.anim, at));
+      const f = this.shownFrame(v, this.travel.playedFrame(v, this.anim, at));
       this.frames[v.id] = f;
       const seen = landed ? this.isVehicleVisible(v) : this.canShowCombatVehicle(v);
       if (seen) this.lastSeen.set(v.id, this.world.turn);

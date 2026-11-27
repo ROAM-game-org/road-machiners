@@ -16,7 +16,7 @@ import { angleDiff, clamp } from '../sim/vec';
 import { toMps, toTilesPerTurn, forwardSpeed, rearKey, type Car, type Drive, type Trailer, type Tear } from './drive';
 import { wheelMounts } from './body';
 import { seatUnits, type Seat } from './seat';
-import { rotateBy, headingOf, TURN_STEPS, type V3, type VehicleFrame, type WheelFrame } from './frames';
+import { rotateBy, headingOf, type V3, type VehicleFrame, type WheelFrame } from './frames';
 
 const T = PHYSICS.truck;
 const STEP = 1 / PHYSICS.stepsPerSecond;
@@ -232,29 +232,53 @@ export function makeTrailer(world: RAPIER.World, body: RAPIER.RigidBody, b: Body
   return { body, b, ctl: makeCar(world, body, b, 1, load) };
 }
 
+type Start = { v: Vehicle; pos: Vehicle['pos']; heading: number; speed: number; bend: number | undefined };
+
+export class WindowStarts {
+  private starts: Start[];
+  constructor(cars: readonly Car[]) {
+    this.starts = cars.map(c => ({ v: c.v, pos: c.v.pos, heading: c.v.heading, speed: c.v.speed, bend: c.v.bend }));
+  }
+  rebind(world: World): void {
+    this.starts = this.starts.map(start => ({ ...start, v: world.vehicles.find(v => v.id === start.v.id) ?? start.v }));
+  }
+  restore(world: World, destroyedAt: Record<string, number>): void {
+    for (const start of this.starts) {
+      if (!world.vehicles.includes(start.v) || destroyedAt[start.v.id] !== undefined) continue;
+      Object.assign(start.v, { pos: start.pos, heading: start.heading, speed: start.speed }, bendField(start.bend));
+    }
+  }
+}
+
+export function writePose(c: Car): void {
+  const p = c.body.translation();
+  c.v.pos = { x: p.x / PHYSICS.metersPerTile, y: p.z / PHYSICS.metersPerTile };
+  c.v.heading = headingOf(c.body.rotation());
+  c.v.speed = toTilesPerTurn(forwardSpeed(c.body));
+  if (c.rear) c.v.bend = liveBend(c);
+}
+
 export class TimedDrive {
   private state: TimedCombatState | undefined;
   private far: FarCombatMotion | undefined;
   private recordsSeen = 0;
-  private starts: { v: Vehicle; pos: Vehicle['pos']; heading: number; speed: number; bend: number | undefined }[] = [];
-  constructor(private world: World, private cars: Car[], steps: number, private refresh: (car: Car) => void) {
+  private starts: WindowStarts | undefined;
+  constructor(private world: World, private cars: Car[], timed: boolean, private refresh: (car: Car) => void) {
     const state = combatState(world);
-    if (steps !== TURN_STEPS || !state.active) return;
+    if (!timed || !state.active) return;
     this.state = state;
     const near = new Set(cars.map(car => car.v.id));
     if (hasTimedFire(state)) this.far = new FarCombatMotion(world, world.vehicles.filter(v => !near.has(v.id)));
-    this.starts = cars.map(c => ({ v: c.v, pos: c.v.pos, heading: c.v.heading, speed: c.v.speed, bend: c.v.bend }));
+    this.starts = new WindowStarts(cars);
+  }
+  rebind(world: World): void {
+    this.world = world;
+    this.starts?.rebind(world);
   }
   step(): void {
     if (!this.state) return;
     this.far?.at((this.state.now - this.state.turnStart) / (PHYSICS.turnSeconds * 1000));
-    for (const c of this.cars) {
-      const p = c.body.translation();
-      c.v.pos = { x: p.x / PHYSICS.metersPerTile, y: p.z / PHYSICS.metersPerTile };
-      c.v.heading = headingOf(c.body.rotation());
-      c.v.speed = toTilesPerTurn(forwardSpeed(c.body));
-      if (c.rear) c.v.bend = liveBend(c);
-    }
+    for (const c of this.cars) writePose(c);
     stepTimedCombat(this.world, this.state, 1000 / PHYSICS.stepsPerSecond);
     this.pushFromImpacts(this.state);
     for (const c of this.cars) this.refreshCar(c);
@@ -296,10 +320,7 @@ export class TimedDrive {
   finish(): void {
     if (!this.state) return;
     this.far?.finish();
-    for (const start of this.starts) {
-      if (!this.world.vehicles.includes(start.v) || this.state.destroyedAt[start.v.id] !== undefined) continue;
-      Object.assign(start.v, { pos: start.pos, heading: start.heading, speed: start.speed }, bendField(start.bend));
-    }
+    this.starts?.restore(this.world, this.state.destroyedAt);
   }
 }
 
@@ -319,7 +340,11 @@ function motionStatsChanged(before: VehicleStats, after: VehicleStats): boolean 
 
 export class Lines {
   readonly tears: Tear[] = [];
-  constructor(private readonly state: World, private readonly cars: Car[]) {}
+  constructor(private state: World, private readonly cars: Car[]) {}
+
+  rebind(state: World): void {
+    this.state = state;
+  }
 
   private held(): { line: LineAnchor; a: Car; b: Car }[] {
     const car = (id: string) => this.cars.find(c => c.v.id === id);
