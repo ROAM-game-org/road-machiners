@@ -419,6 +419,14 @@ export function endTurnInPlace(
 }
 
 export function openTurn(w: World): OpenedTurn {
+  return openSecond(w, planNpcOrders);
+}
+
+export function openLiveSecond(w: World): OpenedTurn {
+  return openSecond(w, () => {});
+}
+
+function openSecond(w: World, planNpcs: (w: World) => void): OpenedTurn {
   if (w.player.state === 'dead') throw new Error('The player is dead; no more turns run');
   if (w.player.call) throw new Error('A radio call is open; no turn runs until it ends');
   w.events = [];
@@ -427,7 +435,7 @@ export function openTurn(w: World): OpenedTurn {
   w.turn++;
   advanceWeather(w);
   settleMeetings(w);
-  planNpcOrders(w);
+  planNpcs(w);
   planHaulerOrder(w);
   freezeDriving(w);
   advanceUtilityEffects(w);

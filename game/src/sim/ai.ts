@@ -30,16 +30,20 @@ import { dragsStraight } from "./sunward";
 import { heldAway, startRecovery, tickRecovery } from "./stall";
 import { hornAtBrake } from "./road-horn";
 
-function planners(world: World): Vehicle[] {
+export function npcPlanners(world: World): Vehicle[] {
   return world.vehicles.filter((v) => v.brain && !isOnRope(world, v.id) && !isKnockedOut(v) && thinksThisTurn(world, v));
 }
 
 type Plan = { v: Vehicle; activity: NpcActivity; goal: Vec | null };
 
 export function planNpcOrders(world: World): void {
-  const plans = planners(world).map((v) => thinkOrderPoint(world, v));
+  const plans = npcPlanners(world).map((v) => thinkOrderPoint(world, v));
   plans.sort((a, b) => (a.v.id < b.v.id ? 1 : -1));
   for (const plan of plans) setOrder(world, plan);
+}
+
+export function planNpcOrder(world: World, v: Vehicle): void {
+  setOrder(world, thinkOrderPoint(world, v));
 }
 
 function thinkOrderPoint(world: World, v: Vehicle): Plan {
