@@ -212,7 +212,7 @@ describe('hover card harpoon row', () => {
     const row = hitCardRows(world, them.id)!.mine.find((r) => en(r.name) === 'Harpoon' && en(r.ammo) === '0/1');
 
     expect(row).toMatchObject({ odds: null });
-    expect(en(row!.text)).toBe('reloading 3 turns');
+    expect(en(row!.text)).toBe('reloading 3 s');
   });
 });
 

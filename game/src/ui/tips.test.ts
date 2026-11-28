@@ -23,62 +23,35 @@ import { addState } from "../sim/states";
 import { clearTips, doneTips, readSeen, setTipsOff, tipsOff, tipToShow, TipTurns, type TipId } from "./tips";
 
 describe("driving tips", () => {
-  it("walks the player from a waypoint to Space, stopping, stop waypoints and manual mode", () => {
+  it("teaches WASD until the truck moves, then Space as pause, then the zones", () => {
     const w = emptyWorld();
     const me = playerVehicle(w);
-    const seen = new Set<TipId>();
+    const seen = new Set<TipId>(["autoStop", "stop", "stopAt", "manual"]);
     expect(tipToShow(w, false, seen, null)).toBe("waypoint");
+    expect(doneTips(w, new Set())).not.toContain("waypoint");
 
-    me.order = { kind: "stopAt", dest: { x: 40, y: 30 } };
+    me.speed = 2;
     expect(doneTips(w, new Set())).toContain("waypoint");
     seen.add("waypoint");
     expect(tipToShow(w, false, seen, null)).toBe("drive");
 
-    me.speed = 2;
     seen.add("drive");
-    expect(tipToShow(w, true, seen, null)).toBe("autoStop");
-
-    seen.add("autoStop");
-    expect(tipToShow(w, false, seen, null)).toBe("stop");
-
-    me.speed = 0;
-    me.order = { kind: "brake" };
-    seen.add("stop");
-    expect(tipToShow(w, false, seen, null)).toBe("stopAt");
-
-    me.order = { kind: "stopAt", dest: { x: 40, y: 30 } };
-    expect(doneTips(w, new Set())).toContain("stopAt");
-    seen.add("stopAt");
-    expect(tipToShow(w, false, seen, null)).toBe("manual");
-
-    me.direct = true;
-    seen.add("manual");
     expect(tipToShow(w, false, seen, null)).toBe("zones");
   });
 
-  it("asks to drive a truck that parked after a drive, whose physics speed is not quite 0", () => {
+  it("never shows the retired order tips and counts them as done", () => {
     const w = emptyWorld();
-    const me = playerVehicle(w);
-    me.speed = 0.0004;
-    me.order = { kind: "through", dest: { x: 40, y: 30 } };
-    const seen = new Set<TipId>(["waypoint"]);
-    expect(doneTips(w, seen)).not.toContain("drive");
-    expect(tipToShow(w, false, seen, null)).toBe("drive");
+    const retired: TipId[] = ["autoStop", "stop", "stopAt", "manual"];
+    expect(doneTips(w, new Set())).toEqual(expect.arrayContaining(retired));
+    const seen = new Set<TipId>(["waypoint", "drive", "zones"]);
+    expect(retired).not.toContain(tipToShow(w, true, seen, null));
   });
 
-  it("holds a later driving tip until the one before it is seen", () => {
-    const w = emptyWorld();
-    playerVehicle(w).speed = 2;
-    expect(tipToShow(w, false, new Set(), null)).toBe("waypoint");
-  });
-
-  it("marks tips done by what the player did", () => {
-    const w = emptyWorld();
-    const me = playerVehicle(w);
-    me.order = { kind: "brake" };
-    me.direct = true;
-    w.events.push({ t: "honk", vehicle: me.id });
-    expect(doneTips(w, new Set()).sort()).toEqual(["honk", "manual", "stop"]);
+  it("reads a stored list that still names the retired tips", () => {
+    const storage = new Map<string, string>();
+    const store = { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => void storage.set(k, v), removeItem: (k: string) => void storage.delete(k) } as unknown as Storage;
+    store.setItem("roam.tips", JSON.stringify(["waypoint", "stop", "manual"]));
+    expect([...readSeen(store)]).toEqual(["waypoint", "stop", "manual"]);
   });
 
   it("shows no tip to a player who cannot act", () => {
@@ -114,7 +87,7 @@ describe("horn tip", () => {
     const npc = addVehicle(w, "independent", "scout", [], { x: 58, y: 58 });
     npc.brain = npcBrain("scavenger", npc.pos, ["scavenger"]);
     refreshVision(w);
-    expect(tipToShow(w, false, new Set(["waypoint"]), null)).toBeNull();
+    expect(tipToShow(w, false, new Set(["waypoint", "drive", "zones"]), null)).toBeNull();
   });
 });
 
@@ -219,10 +192,10 @@ describe("zones tip", () => {
     expect(turns.count(manual(4), "zones")).toBe("zones");
   });
 
-  it("shows in route mode once the stop point tip is seen", () => {
+  it("shows once the pause tip is seen", () => {
     const w = emptyWorld();
-    expect(tipToShow(w, false, new Set<TipId>(["waypoint", "drive", "autoStop", "stop"]), null)).toBe("stopAt");
-    expect(tipToShow(w, false, new Set<TipId>(["waypoint", "drive", "autoStop", "stop", "stopAt", "manual"]), null)).toBe("zones");
+    expect(tipToShow(w, false, new Set<TipId>(["waypoint"]), null)).toBe("drive");
+    expect(tipToShow(w, false, new Set<TipId>(["waypoint", "drive"]), null)).toBe("zones");
   });
 
   it("counts nothing for a tip that has no turn count", () => {
@@ -296,7 +269,7 @@ describe("opening tips", () => {
     w = untilIdle(moveItem(w, cage(w).id, cageSpot(w, true)));
     expect(openingStep(w)).toBeNull();
     expect(refresh(w, seen)).toBe("waypoint");
-    expect([...seen]).toEqual(["wreck", "search", "loot", "patch", "install"]);
+    expect([...seen]).toEqual(["wreck", "search", "loot", "patch", "install", "autoStop", "stop", "stopAt", "manual"]);
   });
 
   it("drops the patch step once the engine is junk, as no patch fixes it", () => {
@@ -343,25 +316,6 @@ describe("opening tips", () => {
     expect(openingStep(w)).toBe("install");
     w = untilIdle(moveItem(w, cage(w).id, cageSpot(w, true)));
     expect(openingStep(w)).toBeNull();
-  });
-
-  it("shows the stop tip over the wreck tip while the truck rolls on an order that will not stop", () => {
-    const w = opening();
-    const me = playerVehicle(w);
-    me.speed = 2;
-    me.order = { kind: "through", dest: { x: me.pos.x + 80, y: me.pos.y } };
-    expect(tipToShow(w, false, new Set(), "wreck")).toBe("stop");
-    expect(tipToShow(w, false, new Set<TipId>(["stop"]), "wreck")).toBe("wreck");
-  });
-
-  it("keeps the wreck tip on a stop order, which stops by itself, and ends the stop tip at the brake", () => {
-    const w = opening();
-    const me = playerVehicle(w);
-    me.speed = 2;
-    me.order = { kind: "stopAt", dest: openingStopPoint(w) };
-    expect(tipToShow(w, false, new Set(), null)).toBe("wreck");
-    me.order = { kind: "brake" };
-    expect(doneTips(w, new Set())).toContain("stop");
   });
 
   it("has no opening step in a game without the opening wreck, like an old save", () => {

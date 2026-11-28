@@ -39,7 +39,7 @@ type Tip = {
 };
 
 const TIP_PAUSE_AFTER_QUEST_MS = 3000;
-const ZONES_TIP_TURNS = 2;
+const TIMED_TIP_TURNS = 2;
 const spawn = startPose().pos;
 const departureFrom = (w: World): Vec => openingStockOf(w)?.pos ?? spawn;
 
@@ -49,11 +49,6 @@ const npcInSight = (w: World): boolean =>
 const armedInFight = (w: World): boolean => vehicleStats(w, playerVehicle(w)).weapons.length > 0 && inCombat(w, playerVehicle(w));
 
 const moving = (w: World): boolean => playerVehicle(w).speed > RULES.parkedSpeed;
-
-const hasWaypoint = (w: World): boolean => {
-  const kind = playerVehicle(w).order?.kind;
-  return kind === "through" || kind === "stopAt";
-};
 
 const searchedOpening = (w: World, { stock }: OpeningState): boolean => stock !== null && w.player.scavenged.includes(stock.id);
 
@@ -65,6 +60,8 @@ const openingTip = (id: OpeningStep, done: (w: World, o: OpeningState) => boolea
   when: (w, _auto, o) => !playerVehicle(w).direct && o.step === id,
   done,
 });
+
+const retired = (id: TipId): Tip => ({ id, when: () => false, done: () => true });
 
 const TIPS: readonly Tip[] = [
   openingTip(
@@ -86,41 +83,20 @@ const TIPS: readonly Tip[] = [
   ),
   {
     id: "waypoint",
-    when: (w) => !playerVehicle(w).direct,
-    done: (w) => hasWaypoint(w),
+    when: () => true,
+    done: moving,
   },
   {
     id: "drive",
     after: "waypoint",
-    when: (w) => !playerVehicle(w).direct && hasWaypoint(w),
-    done: moving,
-  },
-  {
-    id: "autoStop",
-    after: "drive",
-    when: (_w, auto) => auto,
+    turns: TIMED_TIP_TURNS,
+    when: () => true,
     done: () => false,
-    seenWhenOver: true,
   },
-  {
-    id: "stop",
-    after: "drive",
-    duringOpening: (w) => moving(w) && playerVehicle(w).order?.kind === "through",
-    when: moving,
-    done: (w) => playerVehicle(w).order?.kind === "brake",
-  },
-  {
-    id: "stopAt",
-    after: "stop",
-    when: (w) => !playerVehicle(w).direct,
-    done: (w) => playerVehicle(w).order?.kind === "stopAt",
-  },
-  {
-    id: "manual",
-    after: "stopAt",
-    when: (w) => !playerVehicle(w).direct,
-    done: (w) => playerVehicle(w).direct,
-  },
+  retired("autoStop"),
+  retired("stop"),
+  retired("stopAt"),
+  retired("manual"),
   {
     id: "autoFire",
     when: armedInFight,
@@ -146,8 +122,8 @@ const TIPS: readonly Tip[] = [
   },
   {
     id: "zones",
-    after: "stopAt",
-    turns: ZONES_TIP_TURNS,
+    after: "drive",
+    turns: TIMED_TIP_TURNS,
     when: () => true,
     done: () => false,
   },
