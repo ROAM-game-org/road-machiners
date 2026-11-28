@@ -128,6 +128,10 @@ async function radialSwitchesLights(pad) {
   await pad.shot('radial');
   await pad.setButton('y', false);
   await pad.frames(2);
+  const left = await pad.page.locator('.pad-reticle').boundingBox();
+  await pad.frames(20);
+  const later = await pad.page.locator('.pad-reticle').boundingBox();
+  if (Math.hypot(later.x - left.x, later.y - left.y) > 1) pad.fail('the stick still tilted from the radial pick moved the reticle');
   await pad.setAxes([0, 0, 0, 0]);
   await pad.frames(2);
   if ((await pad.world()).headlights === lights) pad.fail('the radial Lights entry did not switch the headlights');

@@ -61,6 +61,7 @@ export class PadInput {
   private relanding = false;
   private entering = false;
   private screenCount = 0;
+  private parked = false;
   private waking = new Set<PadButton>();
   private clicking: PadButton | null = null;
   private turning: PadButton | null = null;
@@ -340,6 +341,7 @@ export class PadInput {
   private closeRadial(): void {
     this.radial.close();
     this.reticle.show(this.active);
+    this.parked = true;
   }
 
   private steer(frame: PadFrame, dt: number): void {
@@ -349,7 +351,8 @@ export class PadInput {
 
   private steerReticle(frame: PadFrame, dt: number): void {
     const { left } = frame;
-    if (left.x === 0 && left.y === 0) return this.settle();
+    if (left.x === 0 && left.y === 0) return this.rest();
+    if (this.parked) return;
     this.stuck = null;
     this.relanding = false;
     const at = this.reticle.where();
@@ -358,6 +361,11 @@ export class PadInput {
     this.reticle.place(next, nearestTarget(next, this.targets, 0) !== null);
     if (this.press.pressing()) return this.press.move(next);
     this.hover();
+  }
+
+  private rest(): void {
+    this.parked = false;
+    this.settle();
   }
 
   private settle(): void {
