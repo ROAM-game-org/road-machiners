@@ -15,6 +15,7 @@ export const ROAD_DETAIL_SIDE = 256;
 export const ROAD_TONE_SIDE = 64;
 export const ROAD_TONE_PIXELS = 12;
 export const TRACK_FIELD_REACH = 4;
+export const PAVED_ROAD_HALF = roadClassHalf("road");
 export const DRAWN_ROAD_HALF = roadClassHalf("road") + HIGHWAY.road.paint.bandSpread;
 export const TRACK_MOUTH = { tiles: 3, inset: 0.25 };
 const TRACK_FIELD_MID = 128;
@@ -87,7 +88,7 @@ function segmentEdge(line: TrackLine, left: readonly number[], i: number, p: Vec
 
 export function mouthHalf(line: TrackLine, fromStart: number, fromEnd: number): number {
   const lane = line.width / 2;
-  const open = (along: number) => DRAWN_ROAD_HALF - TRACK_MOUTH.inset + (lane - DRAWN_ROAD_HALF + TRACK_MOUTH.inset) * smooth(Math.min(1, along / TRACK_MOUTH.tiles));
+  const open = (along: number) => PAVED_ROAD_HALF - TRACK_MOUTH.inset + (lane - PAVED_ROAD_HALF + TRACK_MOUTH.inset) * smooth(Math.min(1, along / TRACK_MOUTH.tiles));
   const atStart = line.joins.start ? open(fromStart) : lane;
   const atEnd = line.joins.end ? open(fromEnd) : lane;
   return Math.max(atStart, atEnd);

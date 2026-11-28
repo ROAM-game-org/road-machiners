@@ -7,7 +7,7 @@ import { siteGap } from '../sim/sites';
 import { fullRoadEnds, isTerritory, territoryRoads, territoryTracks } from '../sim/territory';
 import { dist, polylineDist, type Vec } from '../sim/vec';
 import { TERRAIN_MARGIN, type PaintCanvas } from './groundPaint';
-import { ASPHALT_STYLE, DRAWN_ROAD_HALF, drawnHalf, drawnTrackLines, paintRoadMask, roadRuns, TRACK_FIELD_REACH, TRACK_MOUTH, trackEdgeAt, trackFieldCodes, type RoadHole } from './roadPaint';
+import { ASPHALT_STYLE, DRAWN_ROAD_HALF, PAVED_ROAD_HALF, drawnHalf, drawnTrackLines, paintRoadMask, roadRuns, TRACK_FIELD_REACH, TRACK_MOUTH, trackEdgeAt, trackFieldCodes, type RoadHole } from './roadPaint';
 import { highwayAtlas } from '../sim/highway';
 import { ICARUS_DECKS } from '../sim/bridge';
 import { icarusAtlas, type Atlas } from '../sim/atlas';
@@ -271,10 +271,10 @@ describe('joins of tracks and full roads', () => {
     }
   });
 
-  it('opens each joined track inside the asphalt cap at the join', () => {
+  it('opens each joined track on the paved tiles, inside the asphalt cap at the join', () => {
     for (const { end, points } of joins) {
-      expect(trackEdgeAt(lines, points[0])).toBeCloseTo(-(DRAWN_ROAD_HALF - TRACK_MOUTH.inset), 5);
-      expect(dist(end, points[0]) + DRAWN_ROAD_HALF - TRACK_MOUTH.inset).toBeLessThanOrEqual(DRAWN_ROAD_HALF);
+      expect(trackEdgeAt(lines, points[0])).toBeCloseTo(-(PAVED_ROAD_HALF - TRACK_MOUTH.inset), 5);
+      expect(dist(end, points[0]) + PAVED_ROAD_HALF - TRACK_MOUTH.inset).toBeLessThanOrEqual(DRAWN_ROAD_HALF);
     }
   });
 
