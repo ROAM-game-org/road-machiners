@@ -219,7 +219,7 @@ Played in Chromium on the M3 Pro GPU with `game/tmp/live-play.mjs`, which drives
 
 - CK7 Video review at 10 frames per second: Icarus driving, turns, a fight, a knockout with the raider stripping the truck, and a radio demand that holds time; Chaos Highway drives, chases, rams, knockouts, the fort 1 payout and level 2 after the reload. Motion steps evenly between frames in every window. Gun tags still read "reloading 2 turns", and damage labels overlap in a scrum.
 - CK9 The UI speaks real time: gun tags, the reload tooltip and the combat refusal count seconds; the first-play tips teach WASD and Space as pause; the radio play button reads Pause. The opening tip reads "Drive to the wreck with [W][A][S][D]" on a fresh game.
-- CK8 Heavy fights and a burning knocked-out truck miss vsync on single frames while the main thread uses about 6 ms per frame. A smaller window drops slightly fewer, so drawing that both modes share sets the limit, not the live loop.
+- CK8 Same fight in both modes, the player standing still beside a hostile gunwagon for 35 s, three runs each: real time dropped 9, 201 and 20 frames over 25 ms; turn play at 1x dropped 13, 539 and 19. The runs that drop are scenes that cost more to draw in either mode, and real time adds nothing to them. A final-build video shows the gun tag reading "reloading 2 s" in a fight and the opening tip teaching WASD.
 
 Found and fixed while playing: the stick drove a stranded truck; the render clock froze for a full refill on every worker hiccup; spawn gear choice took up to 380 ms per truck in the worker; every boundary dropped a frame from the garage replan and the fog, prop and map refresh; truck models rebuilt on every hit; a prop smash crashed before its second closed; Drive on threw because the combat step is always open mid-second; a cold worker left the screen 2.5 s behind; a pause jumped the day clock by a turn; a save taken mid-second could not load; the night checks still read turn playback.
 
@@ -260,7 +260,6 @@ Invariants:
 ### Future work
 - Longer timings still read in turns: work progress, refits, contracts and the chassis rows. They need game-clock units rather than seconds.
 - Touch play has no stick, so the touch tips still talk about waypoints.
-- Heavy fights drop single frames, 9% over 25 ms against 5% in turn play. Truck rebuild steps and drawing dominate.
 - `npm run perf` and the plan preview code still assume turn playback.
 
 
