@@ -1,4 +1,4 @@
-import { t } from "../../text/msg";
+import { t, verbatim } from "../../text/msg";
 import { el, moveTo } from "../dom";
 import { radialRadii, radialSpot, type PadKey, type PadTarget, type Point, type RadialEntry } from "./pad-model";
 
@@ -269,7 +269,8 @@ const RADIAL_GAP_PX = 8;
 
 export class PadReticle {
   private readonly node = el("div", { class: "pad-reticle", "aria-hidden": "true" });
-  private readonly cap = el("span", { class: "pad-reticle-cap" });
+  private cap = el("span", { class: "pad-reticle-cap" });
+  private capText = "";
   private at: Point = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
   private onTarget = false;
 
@@ -280,7 +281,11 @@ export class PadReticle {
   }
 
   clickLabel(button: string): void {
-    if (this.cap.textContent !== button) this.cap.textContent = button;
+    if (this.capText === button) return;
+    this.capText = button;
+    const next = el("span", { class: "pad-reticle-cap" }, verbatim(button));
+    this.cap.replaceWith(next);
+    this.cap = next;
   }
 
   where(): Point {
