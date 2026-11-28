@@ -1,6 +1,6 @@
 import { PAD } from "../../config";
 import { setPadMode } from "../input-mode";
-import { controlTargets, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, screensNow, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, canScroll, pressKey, scrollAt, sendKey, stepTab, zoomAt } from "./pad-dom";
+import { controlTargets, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, screensNow, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, canScroll, pressKey, scrollAt, sendKey, stepTab, uncovered, zoomAt } from "./pad-dom";
 import {
   cycledTarget,
   framesActive,
@@ -60,6 +60,7 @@ export class PadInput {
   private stuckScreens: ScreenMark[] = [];
   private relanding = false;
   private entering = false;
+  private screenCount = 0;
   private waking = new Set<PadButton>();
   private clicking: PadButton | null = null;
   private turning: PadButton | null = null;
@@ -144,16 +145,27 @@ export class PadInput {
   private refreshControls(now: number): void {
     this.controls = controlTargets((node) => node === this.world?.surface);
     this.controlsAt = now;
+    const count = screensNow().length;
+    if (count > this.screenCount && this.placeNow() === "world") this.entering = true;
+    this.screenCount = count;
   }
 
   private targetsIn(place: PadPlace): PadTarget[] {
     if (place !== "world" || !this.world) return this.controls;
-    return [...this.world.targets(), ...this.controls];
+    const surface = this.world.surface;
+    return [...this.world.targets().filter((target) => uncovered(target, surface)), ...this.controls];
   }
 
   private arrive(place: PadPlace, moved: boolean): void {
     this.entering = false;
-    if (moved || place === "screen") this.landOnScreen(place);
+    if (moved || place === "screen") return this.landOnScreen(place);
+    if (this.screenCount > 0) this.landInWorld();
+  }
+
+  private landInWorld(): void {
+    this.lost = null;
+    this.relanding = true;
+    this.reland();
   }
 
   private landOnScreen(place: PadPlace): void {

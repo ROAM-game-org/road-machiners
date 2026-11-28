@@ -252,6 +252,10 @@ function screenScroller(): Element | null {
   return null;
 }
 
+export function uncovered(at: Point, surface: Element): boolean {
+  return document.elementFromPoint(at.x, at.y) === surface;
+}
+
 export function canScroll(at: Point, dy: number): boolean {
   const scroller = scrollerOf(under(at));
   if (!scroller || dy === 0) return false;
