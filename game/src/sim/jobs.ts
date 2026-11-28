@@ -15,7 +15,9 @@ import { makePart } from "./factory";
 import { promisedParts } from "./patch";
 import { requireSpareGoods, shopAt, spareGoods } from "./market";
 import { carriedSpare, fitSpare, isJunk, isRelic, maxHp, spareTarget } from "./wear";
-import { repairPlan, repairTurn } from "./repair";
+import { finishRepair, repairPlan, repairTurn } from "./repair";
+import type { RepairPlan } from "./repair";
+import { atGarage } from "./garage";
 import { hasBasic, practice, vehicleHasPerk } from "./progress";
 import { finishTruckPickup, takeError } from "./salvage";
 import { announceFound, isSearchStalled, searchTurn } from "./search";
@@ -81,12 +83,34 @@ function patchBlocker(world: World, v: Vehicle, partId: string): Refusal | null 
   return plan.parts === 0 ? { id: "noParts" } : null;
 }
 
+export function benchTurns(world: World, v: Vehicle, turns: number): number {
+  return atGarage(world, v.id) ? 0 : turns;
+}
+
+function finishAtOnce(world: World, v: Vehicle, finish: () => void): void {
+  if (inCombat(world, v)) throw new Refused({ id: "inCombat" });
+  if (isAutoPatch(v.job)) cancelJob(world, v);
+  if (v.job) throw new Refused({ id: "busy", job: v.job.kind });
+  dropLeftoverOrder(world, v);
+  if (!isParkedForWork(world, v)) throw new Refused({ id: "stopFirst" });
+  finish();
+}
+
+export function patchTurns(world: World, v: Vehicle, plan: RepairPlan): number {
+  return benchTurns(world, v, plan.turns);
+}
+
 export function startRepair(world: World, partId: string): World {
   return playerCommand(world, (w) => {
     const v = playerVehicle(w);
     const blocker = repairBlocker(w, v, partId);
     if (blocker) throw new Refused(blocker);
     const plan = repairPlan(w, v, partId);
+    if (patchTurns(w, v, plan) === 0) {
+      finishAtOnce(w, v, () => finishRepair(w, v, partId, plan.parts));
+      practice(w, "fieldJob", plan.turns, null, partId);
+      return;
+    }
     startJob(w, v, {
       kind: "repair",
       partId,
@@ -177,6 +201,7 @@ export function startStrip(world: World, partId: string): World {
     const refusal = stripRefusal(v, partId);
     if (refusal) throw new Refused(refusal);
     const total = stripTurns(w, v, partId);
+    if (total === 0) return finishAtOnce(w, v, () => finishStrip(w, v, partId));
     startJob(w, v, { kind: "strip", partId, turnsLeft: total, total });
   });
 }
@@ -201,7 +226,7 @@ function stripItem(v: Vehicle, partId: string): PartItem | null {
 
 export function stripTurns(world: World, v: Vehicle, partId: string): number {
   const unmount = isMounted(v.chassisId, findStripItem(v, partId)) ? movesWork(world, v, RULES.refitTurnsPerPart) : 0;
-  return STRIP.turns + unmount;
+  return benchTurns(world, v, STRIP.turns + unmount);
 }
 
 export function stripYield(v: Vehicle, part: PartInstance): number {
@@ -232,9 +257,14 @@ export function startWeld(world: World): World {
     if ((goodsCount(v).scrap ?? 0) < PERK_NUMBERS.welder.scrap) throw new Error(`Welding needs ${PERK_NUMBERS.welder.scrap} scrap metal`);
     requireSpareGoods(w, v, "scrap", PERK_NUMBERS.welder.scrap);
     if (!weldFits(v)) throw new Refused({ id: "noCargoRoom" });
-    const turns = PERK_NUMBERS.welder.turns;
+    const turns = weldTurns(w, v);
+    if (turns === 0) return finishAtOnce(w, v, () => finishWeld(w, v));
     startJob(w, v, { kind: "weld", turnsLeft: turns, total: turns });
   });
+}
+
+export function weldTurns(world: World, v: Vehicle): number {
+  return benchTurns(world, v, PERK_NUMBERS.welder.turns);
 }
 
 export type FirstAidBlock = "noBasic" | "inCombat" | "stopFirst" | "busy" | "unhurt" | "noSupplies";
@@ -282,9 +312,13 @@ function weldFits(v: Vehicle): boolean {
 function weldTurn(world: World, v: Vehicle, job: Extract<Job, { kind: "weld" }>): boolean {
   job.turnsLeft = Math.max(0, job.turnsLeft - 1);
   if (job.turnsLeft > 0) return false;
+  finishWeld(world, v);
+  return true;
+}
+
+function finishWeld(world: World, v: Vehicle): void {
   removeGoods(v, "scrap", PERK_NUMBERS.welder.scrap);
   if (!stowPart(world, v, makePart(world, PERK_NUMBERS.welder.part, 0))) throw new Error(`Welded part would not fit on ${v.id}`);
-  return true;
 }
 
 export function advanceJobs(world: World): void {
