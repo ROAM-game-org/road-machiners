@@ -1284,7 +1284,7 @@ describe("escort status clock", () => {
     const w = emptyWorld();
     const player = playerVehicle(w);
     const trader = addVehicle(w, "independent", "scout", ["mg", "stockEngine"], { x: player.pos.x + (farAway ? ESCORT_JOB.apartGap + 5 : 3), y: player.pos.y });
-    const c = { shop: "bowl", reward: 1, deadline: 100, window: 100, tier: 1, id: "e", kind: "escort", client: trader.id, to: "nose", threat: 1, span: 1, together: 0, seen: null, apart: 0, stuck: 0, holdUntil: null } as Contract & { kind: "escort" };
+    const c = { shop: "bowl", reward: 1, deadline: 100, window: 100, tier: 1, id: "e", kind: "escort", client: trader.id, to: "nose", threat: 1, span: 1, together: 0, seen: null, apart: 0, stuck: 0, holdUntil: null, ended: null } as Contract & { kind: "escort" };
     w.player.contracts.push(c);
     return { w, c };
   }
