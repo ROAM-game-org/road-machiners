@@ -612,7 +612,7 @@ export class Game {
     if (this.screens.town.isOpen()) this.screens.town.back();
     else if (this.modalOpen() || this.screens.journal.isOpen()) this.screens.closeAll(null);
     else if (this.pin.id !== null || this.utilityAim.selectedId !== null) this.unpin();
-    else return this.menu.open();
+    else return this.hud.closeTipOr(() => this.menu.open());
     this.selectUtility(null);
   }
 

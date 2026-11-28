@@ -19,6 +19,7 @@ const CONTROLS = [
   ".inv-cell[data-cell]",
   ".inv-chip",
 ].join(", ");
+const OPENING_CONTROLS = CONTROLS.split(", ").map((selector) => `${selector}:not(.hud-close)`).join(", ");
 
 const TAB_SELECTOR = "[role=tab], [data-tab]";
 const CONTROL_TARGET_PX = 18;
@@ -62,8 +63,14 @@ function openScreens(): Element[] {
   return [...document.querySelectorAll(SCREENS)].filter(onTop);
 }
 
-export function screensNow(): string {
-  return openScreens().map((screen) => screen.className).join("|");
+export type ScreenMark = { node: Element; classes: string };
+
+export function screensNow(): ScreenMark[] {
+  return openScreens().map((node) => ({ node, classes: node.className }));
+}
+
+export function sameScreens(before: readonly ScreenMark[], now: readonly ScreenMark[]): boolean {
+  return before.length === now.length && before.every((mark, i) => mark.node === now[i].node || mark.classes === now[i].classes);
 }
 
 function controlTarget(node: Element): PadTarget | null {
@@ -90,7 +97,20 @@ function targetOf(node: Element | null, targets: readonly PadTarget[]): PadTarge
 export function landingTarget(targets: readonly PadTarget[]): PadTarget | null {
   const active = document.activeElement;
   const focused = active && active !== document.body ? targetOf(active, targets) : null;
-  return focused ?? [...document.querySelectorAll(".quest-choice:not(.compact), .quest-next")].map((node) => targetOf(node, targets)).find((target) => target !== null) ?? null;
+  return focused ?? firstTarget(document, ".quest-choice:not(.compact), .quest-next", targets);
+}
+
+export function openingTarget(targets: readonly PadTarget[]): PadTarget | null {
+  return landingTarget(targets) ?? firstInTopScreen(targets);
+}
+
+function firstTarget(root: ParentNode, selector: string, targets: readonly PadTarget[]): PadTarget | null {
+  return [...root.querySelectorAll(selector)].map((node) => targetOf(node, targets)).find((target) => target !== null) ?? null;
+}
+
+function firstInTopScreen(targets: readonly PadTarget[]): PadTarget | null {
+  const top = openScreens().at(-1);
+  return top ? firstTarget(top, OPENING_CONTROLS, targets) : null;
 }
 
 function under(at: Point): Element {

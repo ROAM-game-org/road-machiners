@@ -318,6 +318,12 @@ export class Tips {
     this.storage.setItem(TIPS_KEY, JSON.stringify([...this.seen]));
   }
 
+  closeShown(): boolean {
+    if (!this.shown) return false;
+    this.close();
+    return true;
+  }
+
   private close(): void {
     if (!this.shown || !this.moment) throw new Error("Closed a tip that was never shown");
     this.markSeen(this.shown);

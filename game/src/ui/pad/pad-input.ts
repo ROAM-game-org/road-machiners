@@ -1,6 +1,6 @@
 import { PAD } from "../../config";
 import { setPadMode } from "../input-mode";
-import { controlTargets, emulatePadCapture, hoverAt, landingTarget, screensNow, PadDrag, PadPress, PadRadial, PadReticle, pressKey, scrollAt, sendKey, stepTab, zoomAt } from "./pad-dom";
+import { controlTargets, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, screensNow, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, pressKey, scrollAt, sendKey, stepTab, zoomAt } from "./pad-dom";
 import {
   cycledTarget,
   framesActive,
@@ -56,7 +56,7 @@ export class PadInput {
   private worldAt: Point | null = null;
   private lost: PadTarget | null = null;
   private stuckTarget: PadTarget | null = null;
-  private stuckScreens = "";
+  private stuckScreens: ScreenMark[] = [];
   private relanding = false;
   private waking = new Set<PadButton>();
   private clicking: PadButton | null = null;
@@ -172,13 +172,17 @@ export class PadInput {
   private loseStuck(): void {
     this.stuck = null;
     if (this.place !== "screen") return;
-    this.lost = this.stuckScreens === screensNow() ? this.stuckTarget : null;
+    this.lost = sameScreens(this.stuckScreens, screensNow()) ? this.stuckTarget : null;
     this.relanding = true;
   }
 
   private reland(): void {
-    const land = this.sameAsLost() ?? landingTarget(this.targets) ?? this.fallback();
-    if (land) this.moveTo(land);
+    const same = this.sameAsLost();
+    if (same) return this.moveTo(same);
+    const land = this.lost === null ? (openingTarget(this.targets) ?? this.fallback()) : landingTarget(this.targets);
+    if (!land) return;
+    this.lost = null;
+    this.moveTo(land);
   }
 
   private sameAsLost(): PadTarget | null {
@@ -186,7 +190,6 @@ export class PadInput {
   }
 
   private fallback(): PadTarget | null {
-    if (this.lost !== null) return null;
     return nearestTarget(this.reticle.where(), this.targets, Infinity);
   }
 
