@@ -526,6 +526,10 @@
   text-align: left;
   font-size: var(--text-dense);
 }
+#ui .truck-rows button.part-sum {
+  grid-template-columns: var(--icon-xs) var(--icon-3xl) minmax(0, 1fr) auto;
+  grid-template-areas: "chev icon name stat";
+}
 .part-sum > .icon {
   grid-area: icon;
   width: var(--icon-xl);
@@ -1044,10 +1048,6 @@
 }
 .tile.on:hover {
   border-color: var(--accent);
-}
-#ui .truck-rows button.part-sum {
-  grid-template-columns: var(--icon-xs) var(--icon-3xl) minmax(0, 1fr) auto;
-  grid-template-areas: "chev icon name stat";
 }
 .part-sum > .chassis-icon {
   overflow: hidden;
