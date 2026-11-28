@@ -208,7 +208,9 @@ export function movedCursor(at: Point, move: CursorMove, over: PadTarget | null)
 export function targetToward(from: Point | PadTarget, targets: readonly PadTarget[], direction: Point, wide = false): PadTarget | null {
   const source = rectOf(from);
   const cone = wide ? Math.PI / 2 : CONE;
-  return cheapest(targets, (target) => stepCost(source, rectOf(target), direction, cone));
+  const cost = (target: PadTarget): number => stepCost(source, rectOf(target), direction, cone);
+  const column = direction.y === 0 ? [] : targets.filter((target) => sideGap(source, rectOf(target), direction) === 0);
+  return cheapest(column, cost) ?? cheapest(targets, cost);
 }
 
 function cheapest(targets: readonly PadTarget[], cost: (target: PadTarget) => number): PadTarget | null {

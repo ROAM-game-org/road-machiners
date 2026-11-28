@@ -327,6 +327,44 @@ async function storyPagesKeepTheReticle(width, height) {
   await page.close();
 }
 
+const PARK_BY_OPENING_WRECK = `(() => {
+  const s = window.__ROAM__.state;
+  const stock = s.salvage.find((x) => x.id.includes('opening'));
+  const me = s.vehicles.find((v) => v.id === s.player.vehicleId);
+  me.pos = { x: stock.pos.x - stock.radius - 1, y: stock.pos.y };
+  me.speed = 0;
+  s.player.scavenged.push(stock.id);
+})()`;
+
+async function tipStaysOnScreen(pad, width, height) {
+  const tip = await pad.page.locator('.panel.tip').boundingBox();
+  if (!tip) return pad.fail('the loot screen shows no tip, so the tip placement went unchecked');
+  if (tip.y + tip.height > height || tip.x + tip.width > width) pad.fail(`the loot tip leaves the screen: bottom ${Math.round(tip.y + tip.height)} of ${height}`);
+}
+
+async function downReachesTakeAll(pad) {
+  for (let i = 0; i < 3 && !(await pad.reticleOn('.inv-take-all')); i++) {
+    await pad.press('down');
+    await pad.frames(4);
+  }
+  if (!(await pad.reticleOn('.inv-take-all'))) pad.fail('D-pad down from the salvage list did not reach Take all');
+}
+
+async function lootScreenFitsAndReachesTakeAll(width, height) {
+  const page = await openGame(width, height);
+  const pad = new PadDriver(page, `${width}x${height}-loot`, failures, { width, height });
+  await pad.press('b');
+  await page.evaluate(PARK_BY_OPENING_WRECK);
+  await rtPlaysTurn(pad);
+  await page.waitForTimeout(1500);
+  await pad.press('x');
+  await pad.frames(6);
+  await pad.shot('loot');
+  await tipStaysOnScreen(pad, width, height);
+  await downReachesTakeAll(pad);
+  await page.close();
+}
+
 async function openGame(width, height, extra = '') {
   const page = await browser.newPage({ viewport: { width, height } });
   await page.addInitScript(FAKE_PAD);
@@ -346,6 +384,7 @@ async function check(width, height) {
   for (const e of errors) pad.fail(`page error: ${e.split('\n')[0]}`);
   await page.close();
   await storyPagesKeepTheReticle(width, height);
+  await lootScreenFitsAndReachesTakeAll(width, height);
 }
 
 mkdirSync(out, { recursive: true });

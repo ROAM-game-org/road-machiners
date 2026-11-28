@@ -19,6 +19,7 @@ import { t } from "../text/msg";
 import { modeRules } from "../sim/settings";
 import { partDef } from "../data/parts";
 import { panel } from "./dom";
+import { benchDrawn } from "./host";
 import { panelHead, screen, screenLine } from "./dash/skin";
 import { uiSize } from "./ui-size";
 
@@ -256,6 +257,7 @@ export class Tips {
     this.off = tipsOff(storage);
     this.box.style.display = "none";
     subscribeInputMode(() => this.shown !== null && this.render());
+    benchDrawn.addEventListener("drawn", () => requestAnimationFrame(() => this.place()));
   }
 
   update(world: World, auto: boolean): void {
@@ -357,8 +359,9 @@ export class Tips {
     const tip = size.layerRect(this.box);
     const fitsRight = part.right + TIP_GAP + tip.width <= size.layerRect(document.body).right;
     this.box.style.left = `${fitsRight ? part.right + TIP_GAP : Math.max(TIP_GAP, part.left - TIP_GAP - tip.width)}px`;
-    this.box.style.top = `${Math.max(TIP_GAP, part.top)}px`;
     this.box.style.bottom = "auto";
+    const lowest = size.layerRect(document.body).bottom - TIP_GAP - size.layerRect(this.box).height;
+    this.box.style.top = `${Math.max(TIP_GAP, Math.min(part.top, lowest))}px`;
   }
 
   private anchorNode(): HTMLElement | null {

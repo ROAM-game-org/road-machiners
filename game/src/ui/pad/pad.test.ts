@@ -150,6 +150,13 @@ describe("jumping between targets", () => {
     expect(targetToward(settings, [settings, back], { x: 0, y: 1 }, true)?.key).toBe("back");
   });
 
+  it("steps down to a button far below in the same column before a cell close by but off to the side", () => {
+    const parts = { ...target("parts", 232, 320), rect: { left: 118, top: 303, right: 346, bottom: 336 } };
+    const cell = { ...target("cell", 419, 535), rect: { left: 402, top: 518, right: 436, bottom: 552 } };
+    const takeAll = { ...target("takeAll", 172, 650), rect: { left: 103, top: 637, right: 242, bottom: 665 } };
+    expect(targetToward(parts, [parts, cell, takeAll], { x: 0, y: 1 })?.key).toBe("takeAll");
+  });
+
   it("finds nothing behind the last target", () => {
     expect(targetToward({ x: 0, y: 0 }, grid, { x: 0, y: -1 })).toBeNull();
   });
