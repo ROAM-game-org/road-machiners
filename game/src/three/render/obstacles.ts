@@ -37,6 +37,7 @@ export class ObstacleViews {
   private fixed: Fixed | null = null;
   private readonly piles = new Map<string, { obj: THREE.Object3D; units: number }>();
   private readonly debris = new Map<string, THREE.Object3D>();
+  private readonly early = new Set<string>();
   private readonly flying: DebrisSim;
   readonly parts: PartDebris;
   private obstacles: readonly Obstacle[] = [];
@@ -59,8 +60,10 @@ export class ObstacleViews {
     scope.pin(this.breach, this.breach.target);
   }
 
-  sync(obstacles: Obstacle[], salvage: SalvageStock[], broken: readonly BrokenProp[]): void {
-    if (this.unchanged(obstacles, salvage, broken)) return;
+  sync(all: Obstacle[], salvage: SalvageStock[], broken: readonly BrokenProp[]): void {
+    if (this.unchanged(all, salvage, broken)) return;
+    for (const b of broken) this.early.delete(b.obstacle.id);
+    const obstacles = this.early.size === 0 ? all : all.filter((o) => !this.early.has(o.id));
     this.syncDebris(broken);
     this.syncPiles(salvage);
     const fixed = this.fixed ?? this.addFixed(obstacles, broken, salvage);
@@ -162,7 +165,7 @@ export class ObstacleViews {
   }
 
   play(anim: { result: Pick<TurnResult, 'breaks' | 'frames'> } | null, step: number | null, world: World, frames: Record<string, VehicleFrame>, dt: number): void {
-    if (anim) this.smash(anim.result, step ?? Infinity, world.broken);
+    if (anim) this.smash(anim.result, step ?? Infinity, world);
     const trucks = truckBoxes(world.vehicles, frames);
     this.flying.moveTrucks(trucks);
     this.flying.step(dt);
@@ -188,14 +191,22 @@ export class ObstacleViews {
     this.breach.intensity = bow ? REACTOR_GLOW.intensity * k : 0;
   }
 
-  private smash(result: Pick<TurnResult, 'breaks' | 'frames'>, step: number, broken: readonly BrokenProp[]): void {
+  private smash(result: Pick<TurnResult, 'breaks' | 'frames'>, step: number, world: World): void {
     for (const b of result.breaks) {
       if (b.step > step || this.debris.has(b.prop)) continue;
-      const found = broken.find((p) => p.obstacle.id === b.prop);
-      if (!found) throw new Error(`Prop ${b.prop} broke this turn but is not broken`);
+      const found = this.brokenProp(b.prop, world);
       this.dropStanding(b.prop);
-      this.addDebris(found.obstacle, this.flying.burst(found.obstacle, velocityAt(result.frames[b.vehicle], b.step), this.obstacles));
+      this.addDebris(found, this.flying.burst(found, velocityAt(result.frames[b.vehicle], b.step), this.obstacles));
     }
+  }
+
+  private brokenProp(id: string, world: World): Obstacle {
+    const broken = world.broken.find((p) => p.obstacle.id === id)?.obstacle;
+    if (broken) return broken;
+    const standing = world.obstacles.find((o) => o.id === id);
+    if (!standing) throw new Error(`Prop ${id} broke but is neither broken nor standing`);
+    this.early.add(id);
+    return standing;
   }
 
   private dropStanding(id: string): void {
@@ -207,7 +218,7 @@ export class ObstacleViews {
   }
 
   private syncDebris(broken: readonly BrokenProp[]): void {
-    const ids = new Set(broken.map((b) => b.obstacle.id));
+    const ids = new Set([...broken.map((b) => b.obstacle.id), ...this.early]);
     for (const [id, obj] of this.debris) {
       if (ids.has(id)) continue;
       this.scope.remove(obj);

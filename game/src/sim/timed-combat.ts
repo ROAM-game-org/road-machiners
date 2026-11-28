@@ -243,7 +243,7 @@ function hookSource(world: World, flight: TimedShot): { shooter: Vehicle; weapon
 }
 
 export function transformedCombat(state: TimedCombatState, point: (position: Vec) => Vec, scale: number): TimedCombatState {
-  if (state.active || state.attempts.length > 0) throw new Error('Cannot move an active combat step to another map');
+  if (state.attempts.length > 0 || state.pendingWrecks.length > 0) throw new Error('Cannot move a combat step with shots or wrecks still due to another map');
   if (!(scale > 0 && Number.isFinite(scale))) throw new Error('Combat map scale must be positive');
   return { ...newTimedCombat(), now: state.now, flights: state.flights.map(flight => transformedFlight(state.now, flight, point, scale)) };
 }

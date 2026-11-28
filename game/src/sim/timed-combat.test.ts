@@ -7,7 +7,7 @@ import { emptyWorld, addVehicle } from './testkit';
 import { mountedParts } from './grid';
 import { refreshVision } from './vision';
 import { declareFeud } from './states';
-import { beginTimedCombat, endTimedCombat, launchTimedRound, newTimedCombat, stepTimedCombat } from './timed-combat';
+import { beginTimedCombat, endTimedCombat, launchTimedRound, newTimedCombat, stepTimedCombat, transformedCombat } from './timed-combat';
 import { getResources } from './resources';
 
 function fight() {
@@ -313,4 +313,13 @@ it('lets a second shell pass a truck that the first shell destroyed in the same 
   stepTimedCombat(f.world, f.state, 1000 / 60);
   const struck = f.state.records.filter(r => r.kind === 'impact').map(r => r.event!.rounds[0].struck);
   expect(struck.filter(id => id === f.b.id)).toHaveLength(1);
+});
+
+it('moves an open combat step with no shots or wrecks due to another map, and refuses one with a shot still due', () => {
+  const quiet = { ...newTimedCombat(), active: true, now: 500 };
+  const moved = transformedCombat(quiet, (p) => ({ x: p.x + 10, y: p.y }), 1);
+  expect(moved.active).toBe(false);
+  expect(moved.now).toBe(500);
+  const due = { ...quiet, attempts: [{} as ReturnType<typeof newTimedCombat>['attempts'][number]] };
+  expect(() => transformedCombat(due, (p) => p, 1)).toThrow('shots or wrecks still due');
 });

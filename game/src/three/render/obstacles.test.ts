@@ -319,6 +319,24 @@ describe('loot colors on props', () => {
     expect(near()).toBe(standing);
   });
 
+  it('smashes a fence the live sim broke before the world lists it, and keeps it down until the world does', () => {
+    const { root, views } = setup();
+    const fence: Obstacle = { id: 'fence-1', pos: { x: 25, y: 25 }, r: 0.5, kind: 'landmark', look: 'fence', yaw: 0 };
+    const near = (): number => instanceMeshes(root).reduce((n, m) => n + standingAt(m).filter((p) => Math.abs(p.x / S - 25) < 2).length, 0);
+    const w = { ...emptyWorld(), obstacles: [fence], broken: [] };
+    views.sync(w.obstacles, [], w.broken);
+    const frame = { pos: { x: 25 * S, y: 0, z: 25 * S }, rot: { x: 0, y: 0, z: 0, w: 1 }, acc: { x: 0, y: 0, z: 0 }, wheels: [] };
+    const smash = { result: { breaks: [{ prop: 'fence-1', vehicle: w.player.vehicleId, impact: 9, step: 1 }], frames: { [w.player.vehicleId]: [frame, frame] } } };
+
+    views.play(smash, 1, w, { [w.player.vehicleId]: frame }, 0.1);
+    views.sync([...w.obstacles], [], []);
+    const early = near();
+    views.sync([], [], [{ obstacle: fence, turn: 1 }]);
+
+    expect(early).toBe(0);
+    expect(near()).toBe(0);
+  });
+
   it('marks batch materials shared so disposing a per-prop view leaves them', () => {
     const { root, views } = setup();
     views.sync(obstacles, world(false, false, false), []);
