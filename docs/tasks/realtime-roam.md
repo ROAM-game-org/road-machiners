@@ -217,6 +217,9 @@ Played in Chromium on the M3 Pro GPU with `game/tmp/live-play.mjs`, which drives
 - CK5 Space pauses and resumes, the inventory pauses, and the position holds while paused. The render lag stays near 6 steps from boot on.
 - CK6 The full Vitest suite passes: 1041 files in one run, plus 3 files that had hit CPU limits from a parallel browser run and pass alone. `npm run playtest` passes, including the Icarus and highway night checks and hardened Firefox, at 60.5 fps.
 
+- CK7 Video review at 10 frames per second: Icarus driving, turns, a fight, a knockout with the raider stripping the truck, and a radio demand that holds time; Chaos Highway drives, chases, rams, knockouts, the fort 1 payout and level 2 after the reload. Motion steps evenly between frames in every window. Gun tags still read "reloading 2 turns", and damage labels overlap in a scrum.
+- CK8 Heavy fights and a burning knocked-out truck miss vsync on single frames while the main thread uses about 6 ms per frame. A smaller window drops slightly fewer, so drawing that both modes share sets the limit, not the live loop.
+
 Found and fixed while playing: the stick drove a stranded truck; the render clock froze for a full refill on every worker hiccup; spawn gear choice took up to 380 ms per truck in the worker; every boundary dropped a frame from the garage replan and the fog, prop and map refresh; truck models rebuilt on every hit; a prop smash crashed before its second closed; Drive on threw because the combat step is always open mid-second; a cold worker left the screen 2.5 s behind; a pause jumped the day clock by a turn; a save taken mid-second could not load; the night checks still read turn playback.
 
 ## Conclusion
