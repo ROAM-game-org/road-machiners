@@ -36,3 +36,10 @@ describe("scrolling a new list to the top", () => {
     expect(boxes.map((b) => b.scrollTop)).toEqual([0, 0]);
   });
 });
+
+describe("a list of trucks", () => {
+  it("throws when a truck is listed twice", () => {
+    const row = { world: {} as never, chassisId: "scout", action: null, done: {} as never };
+    expect(() => new PartRows(() => {}, new RowSlots()).chassisList("trucks", [row, row])).toThrow("listed twice");
+  });
+});
