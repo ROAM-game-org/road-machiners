@@ -274,7 +274,7 @@ function shooterMuzzle(host: CombatHost, shooter: string, weapon: string): () =>
   let last: Muzzle | null = null;
   return () => {
     const view = host.views.get(shooter);
-    if (view) last = view.muzzle(weapon);
+    last = view?.muzzle(weapon) ?? last;
     return last ?? restMuzzle(host, shooter);
   };
 }

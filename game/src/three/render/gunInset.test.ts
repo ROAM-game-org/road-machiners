@@ -31,7 +31,7 @@ function insetGuns(v: Vehicle): number {
     const head = view.root.getObjectByName(`${gun.id} head`);
     if (!head) throw new Error(`No drawn head for ${gun.part.defId} on ${v.id}`);
     const box = new THREE.Box3().setFromObject(head).expandByScalar(NEAR);
-    const muzzle = view.muzzle(gun.part.id).pos;
+    const muzzle = view.muzzle(gun.part.id)!.pos;
     expect(box.containsPoint(new THREE.Vector3(muzzle.x, muzzle.y, muzzle.z)), `${v.id} ${gun.part.defId} muzzle`).toBe(true);
     const anchor = view.partPoint(gun.part.id);
     const at = head.getWorldPosition(new THREE.Vector3());

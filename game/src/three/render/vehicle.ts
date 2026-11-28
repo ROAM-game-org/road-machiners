@@ -284,9 +284,9 @@ export class VehicleView {
     return spansHold(sweepOf(turret.spans, true, turret.facing), angleDiff(heading, yaw) / DEG);
   }
 
-  muzzle(partId: string): { pos: V3; dir: V3 } {
+  muzzle(partId: string): { pos: V3; dir: V3 } | null {
     const turret = this.turrets.get(partId);
-    if (!turret) throw new Error(`Vehicle view has no mounted weapon ${partId}`);
+    if (!turret) return null;
     turret.head.updateWorldMatrix(true, false);
     const pos = turret.tip.clone().applyMatrix4(turret.head.matrixWorld);
     const dir = new THREE.Vector3(1, 0, 0).transformDirection(turret.head.matrixWorld);

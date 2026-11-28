@@ -37,7 +37,7 @@ function drawn({ w, v, item }: Mounted, headingDeg: number, aimDeg: number | nul
   const view = new VehicleView(v, true, PAINT.standard, 'world');
   view.pose(restFrame(w, v), 0.016);
   view.aim(() => (aimDeg === null ? null : aimDeg * DEG));
-  const { dir } = view.muzzle(item.part.id);
+  const { dir } = view.muzzle(item.part.id)!;
   return angleDiff(headingDeg * DEG, Math.atan2(dir.z, dir.x)) / DEG;
 }
 
