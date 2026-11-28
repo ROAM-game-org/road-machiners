@@ -1064,7 +1064,7 @@
   grid-template-columns: minmax(0, 1fr) var(--inv-side-width);
   column-gap: var(--space-9);
   justify-content: start;
-  align-items: start;
+  align-items: end;
 }
 .town-band > .inv-keys {
   grid-column: 2;
