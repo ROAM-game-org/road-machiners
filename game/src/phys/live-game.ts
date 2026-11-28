@@ -18,7 +18,7 @@ import type { GameEvent, Vehicle, World } from '../sim/types';
 import { dist, type Vec } from '../sim/vec';
 import { closeTurn, openLiveSecond, playerCanAct, type OpenedTurn } from '../sim/world';
 import type { Crash } from './contacts';
-import { buildDrive, freeDrive, placeTeleported, type Break, type Drive, type Stick, type TurnResult } from './drive';
+import { buildDrive, freeDrive, placeMoved, type Break, type Drive, type Stick, type TurnResult } from './drive';
 import { blendFrames, TURN_STEPS, type VehicleFrame } from './frames';
 import { LiveRun } from './live-run';
 import { applyTurn, diffObstacles, exploreAlongTrail, exploreSight, LIVE_SIGHT_STEP, sameData, sightAlong, warmRadii, type LiveSight, type ObstacleSync, type TurnState } from './turn';
@@ -114,7 +114,7 @@ export class LiveGame {
     keepCombat(before, next);
     this.w = next;
     this.run.adopt(next);
-    placeTeleported(this.drive, next);
+    placeMoved(this.drive, next, movedBy(before, next));
     this.replanOrdered(before, next);
     if (this.open) this.open.eventsSeen = next.events.length;
     return next;
@@ -270,6 +270,11 @@ export class LiveGame {
     this.open = null;
     return { removed: w.removed, result };
   }
+}
+
+function movedBy(before: World, next: World): Set<string> {
+  const was = new Map(before.vehicles.map((v) => [v.id, v.pos]));
+  return new Set(next.vehicles.filter((v) => was.has(v.id) && !sameData(was.get(v.id), v.pos)).map((v) => v.id));
 }
 
 function keepCombat(before: World, next: World): void {

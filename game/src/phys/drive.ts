@@ -222,8 +222,8 @@ function syncVehicle(d: Drive, w: World, v: Vehicle): void {
   }
 }
 
-export function placeTeleported(d: Drive, w: World): string[] {
-  const moved = w.vehicles.filter((v) => d.bodies[v.id] !== undefined && bodyFarFrom(d, v));
+export function placeMoved(d: Drive, w: World, ids: ReadonlySet<string>): string[] {
+  const moved = w.vehicles.filter((v) => d.bodies[v.id] !== undefined && ids.has(v.id));
   if (moved.length === 0) return [];
   d.terrain = movedGround(d.world, d.terrain, w);
   for (const v of moved) {

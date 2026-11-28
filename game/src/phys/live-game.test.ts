@@ -69,6 +69,19 @@ describe('LiveGame', () => {
     expect(live.world.vehicles[0].order).toBeNull();
   });
 
+  it('sets the truck down at a spot a command moved it by less than a tile, as Get Unstuck does', () => {
+    const live = started(scene());
+    live.advance(20, null);
+    const at = { ...live.world.vehicles[0].pos };
+    live.command((w) => update(w, (d) => {
+      d.vehicles[0].pos = { x: at.x + 0.3, y: at.y + 0.2 };
+      d.vehicles[0].speed = 0;
+    }));
+    live.advance(TURN_STEPS, null);
+    const now = live.world.vehicles[0].pos;
+    expect(Math.hypot(now.x - at.x - 0.3, now.y - at.y - 0.2)).toBeLessThan(0.1);
+  });
+
   it('keeps moving the player between ticks, so a second boundary is not a stop', () => {
     const live = started(scene());
     live.advance(TURN_STEPS - 1, GAS);
