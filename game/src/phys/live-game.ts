@@ -115,6 +115,7 @@ export class LiveGame {
     this.w = next;
     this.run.adopt(next);
     placeTeleported(this.drive, next);
+    this.replanOrdered(before, next);
     if (this.open) this.open.eventsSeen = next.events.length;
     return next;
   }
@@ -174,12 +175,37 @@ export class LiveGame {
   private stepOnce(second: OpenSecond, stick: Stick | null, news: LiveStepNews): void {
     this.runSlot(second);
     const playerId = this.w.player.vehicleId;
-    const steers = playerCanAct(this.w) && !isStranded(this.w, this.player());
-    timed('live-physics', () => this.run.step((id) => (id === playerId && steers ? stick : null)));
+    const hand = this.handOf(stick);
+    timed('live-physics', () => this.run.step((id) => (id === playerId ? hand : null)));
     this.collect(second, news);
     timed('live-sight', () => this.sample(news));
     second.step++;
     if (second.step === TURN_STEPS) news.closed.push(timed('live-close', () => this.closeSecond(second, news)));
+  }
+
+  private replanOrdered(before: World, next: World): void {
+    if (this.open === null) return;
+    const was = new Map(before.vehicles.map((v) => [v.id, v.order]));
+    const driven = new Set(this.run.cars.map((c) => c.v.id));
+    for (const v of next.vehicles) if (driven.has(v.id) && !sameData(was.get(v.id), v.order)) this.run.replan(v.id);
+  }
+
+  private handOf(stick: Stick | null): Stick | null {
+    const me = this.player();
+    if (!stick || !this.drivable(me)) return null;
+    if (stick.throttle === 0 && stick.steer === 0) return me.order ? null : stick;
+    this.dropOrder(me);
+    return stick;
+  }
+
+  private drivable(me: Vehicle): boolean {
+    return playerCanAct(this.w) && !isStranded(this.w, me);
+  }
+
+  private dropOrder(me: Vehicle): void {
+    if (!me.order) return;
+    me.order = null;
+    this.run.replan(me.id);
   }
 
   private runSlot(second: OpenSecond): void {

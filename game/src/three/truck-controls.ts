@@ -14,6 +14,7 @@ import { shopAt } from "../sim/market";
 import { reachedOutpostAt } from "../sim/chaos-highway";
 import type { World } from "../sim/types";
 import type { Vec } from "../sim/vec";
+import type { PointerAction } from "./pointer";
 import { clickSetSpeed, playerOrder } from "../sim/steering";
 import { actBlock, playerCanAct, Refused, setAutoRepair, setDirect, setHeadlights, setManualSpeed, setMoveOrder, setOverdrive } from "../sim/world";
 import { markError, markVehicle } from "../sim/detect";
@@ -39,6 +40,14 @@ export class TruckControls {
     const me = playerVehicle(w);
     const next = setMoveOrder(w, playerOrder(w, me, dest, shift));
     this.host.apply(me.direct ? setManualSpeed(next, clickSetSpeed(vehicleStats(w, me), me, dest)) : next);
+  }
+
+  pointAt(action: Exclude<PointerAction, { kind: "vehicle" }>, ground: () => Vec | null, stop: boolean): void {
+    const w = this.host.world();
+    if (!playerCanAct(w) || action.kind === "own") return;
+    if (action.kind === "stop") return this.host.apply(setMoveOrder(w, { kind: "brake" }));
+    const p = ground();
+    if (p) this.order(p, stop);
   }
 
   toggleManual(): void {

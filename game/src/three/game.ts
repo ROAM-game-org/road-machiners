@@ -527,7 +527,7 @@ export class Game {
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "touch") return this.touchDown(e);
-      if (e.button === 0 && !this.clickUtility(e)) this.onLeftClick(e.clientX, e.clientY);
+      if (e.button === 0 && !this.clickUtility(e)) this.onLeftClick(e.clientX, e.clientY, e.shiftKey);
     });
     canvas.addEventListener("pointermove", (e) => e.pointerType === "touch" && this.touchMove(e));
     canvas.addEventListener("pointerup", (e) => e.pointerType === "touch" && this.touchUp(e));
@@ -697,10 +697,10 @@ export class Game {
     }
   }
 
-  private onLeftClick(x: number, y: number): void {
+  private onLeftClick(x: number, y: number, stop = false): void {
     if (this.modalOpen()) return;
     const action = this.picker.action(x, y);
-    if (action.kind === "vehicle") this.clickVehicle(action.id);
+    return action.kind === "vehicle" ? this.clickVehicle(action.id) : this.controls.pointAt(action, () => this.rig.groundUnder(x, y, this.ground), stop);
   }
 
   private inspected(): string | null { return this.pin.id ?? this.hovered; }

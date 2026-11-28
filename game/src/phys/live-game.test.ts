@@ -58,6 +58,17 @@ describe('LiveGame', () => {
     expect(Math.hypot(at.x - 60, at.y - 50)).toBeLessThan(1);
   });
 
+  it('drives the player along an order while no key is held, and a key press takes over and drops the order', () => {
+    const live = started(scene());
+    const start = { ...live.world.vehicles[0].pos };
+    live.advance(10, null);
+    live.command((w) => update(w, (d) => void (d.vehicles[0].order = { kind: 'stopAt', dest: { x: start.x + 30, y: start.y } })));
+    live.advance(3 * TURN_STEPS, { throttle: 0, steer: 0 });
+    expect(live.world.vehicles[0].pos.x).toBeGreaterThan(start.x + 5);
+    live.advance(1, { throttle: -1, steer: 0 });
+    expect(live.world.vehicles[0].order).toBeNull();
+  });
+
   it('keeps moving the player between ticks, so a second boundary is not a stop', () => {
     const live = started(scene());
     live.advance(TURN_STEPS - 1, GAS);
