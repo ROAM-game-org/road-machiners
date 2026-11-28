@@ -4,12 +4,12 @@ import { addVehicle, emptyWorld, npcBrain } from "../sim/testkit";
 import type { GridItem, Rot, World } from "../sim/types";
 import { chassisDef } from "../data/chassis";
 import { knockOutNpc } from "../sim/defeat";
-import { bareGrid, baseGrid, cellsTurned, corePart, facingOf, findSpot, gridOf, MOUNT_CELLS } from "../sim/grid";
+import { bareGrid, baseGrid, cellsTurned, itemSize, corePart, facingOf, findSpot, gridOf, MOUNT_CELLS } from "../sim/grid";
 import { mountPart, plannedTruck } from "../sim/inventory";
 import { takeFromTruck } from "../sim/salvage";
 import { refreshVision } from "../sim/vision";
 import { resolve } from "../text/resolve";
-import { cellAt, chooseLayout, drawnLayer, GridScale, iconBox, type FitRoom, type GridMetrics, LAYERS_PER_BAND, gridMetrics, gridSize, stackedLayout, truckArea, itemLabel, itemName, rectOf, refitMarks, removalMarks, takenMarks, workMarkOf } from "./inventory-draw";
+import { cellAt, chooseLayout, drawnLayer, GridScale, iconBox, iconTurn, type FitRoom, type GridMetrics, LAYERS_PER_BAND, gridMetrics, gridSize, stackedLayout, truckArea, itemLabel, itemName, rectOf, refitMarks, removalMarks, takenMarks, workMarkOf } from "./inventory-draw";
 import { turnsToTry } from "./inventory-moves";
 import { cellCenter, cellSteps } from "../sim/body";
 import { backgroundNeeds, garageLooks, ownNeed, pivotPx, shownNeed, type GarageLook } from "./garage-draw";
@@ -332,6 +332,10 @@ describe("the choice of a layout", () => {
     expect(layout.pxPerMeter).toBeGreaterThan(300 / 14.3);
   });
 
+  it("names no storage place when the room names none", () => {
+    expect(chooseLayout([room(1, 500, 300)], { width: 3, truckHeight: 10, spareHeight: 0, col: 1 }).store).toBeUndefined();
+  });
+
   it("keeps cargo below on a tie", () => {
     const layout = chooseLayout([room(3, 5000, 5000)], { width: 3, truckHeight: 5, spareHeight: 2, col: 1 });
     expect(layout).toMatchObject({ cargoBeside: false, pxPerMeter: 42, spareCellPx: 42 });
@@ -419,21 +423,26 @@ describe("the icon of a gun lying across its cells", () => {
   const metrics = { cellW: 20, cellH: 20, spareCell: 30, chassisRows: 5 } as GridMetrics;
   const at = (rot: Rot) => iconBox(item("mg", rot), metrics);
 
-  it("keeps the footprint for a gun that points along its cells", () => {
-    expect(at(0)).toEqual({ width: 18, height: 58 });
-    expect(at(1)).toEqual({ width: 18, height: 58 });
+  it("draws the wide gun picture along the long side of the footprint", () => {
+    expect(at(0)).toEqual({ width: 58, height: 18 });
+    expect(at(1)).toEqual({ width: 58, height: 18 });
   });
 
   it("sizes a gun in a cargo row from the cargo cell", () => {
-    expect(iconBox({ ...item("mg", 0), y: 5 }, metrics)).toEqual({ width: 28, height: 88 });
+    expect(iconBox({ ...item("mg", 0), y: 5 }, metrics)).toEqual({ width: 88, height: 28 });
   });
 
-  it("keeps the gun's own proportions inside the footprint when it points across", () => {
-    const { width, height } = at(4);
-    expect(height).toBeCloseTo(18);
-    expect(width).toBeCloseTo(6);
-    expect(at(5).width).toBeCloseTo(6);
-    expect(at(5).height).toBeCloseTo(18);
+  it.each(["mg", "battleRifle", "tankGun"])("fills the footprint of %s along its long side in every pose", (id) => {
+    for (const rot of [0, 1, 2, 3, 4, 5, 6, 7] as Rot[]) {
+      const gun = item(id, rot);
+      const cells = itemSize(gun);
+      const { width, height } = iconBox(gun, metrics);
+      const long = Math.max(cells.w, cells.h) * 20 - 2;
+      expect(Math.max(width, height)).toBe(long);
+      expect(Math.min(width, height)).toBe(Math.min(cells.w, cells.h) * 20 - 2);
+      expect(iconTurn(gun) === 90).toBe(cells.h > cells.w);
+      expect(width).toBe(Math.max(width, height));
+    }
   });
 });
 
@@ -446,5 +455,30 @@ describe("the turns the Rotate button tries", () => {
   it("ends one turn short of the start", () => {
     expect(turnsToTry(item("mg", 0))).toEqual([4, 1, 5, 2, 6, 3, 7]);
     expect(turnsToTry(item("stockEngine", 0))).toEqual([1]);
+  });
+});
+
+describe("the choice of a place for garage storage", () => {
+  const scout = { width: 3, truckHeight: 10, spareHeight: 0, col: 1 };
+  const place = (store: "beside" | "stacked", width: number): FitRoom => ({ columns: 1, width, height: 600, store });
+
+  it("puts storage beside the card while the truck column keeps room for a truck", () => {
+    expect(chooseLayout([place("beside", 120), place("stacked", 300)], scout).store).toBe("beside");
+  });
+
+  it("puts storage under the card when beside leaves the truck column too narrow", () => {
+    const layout = chooseLayout([place("beside", 40), place("stacked", 300)], scout);
+    expect(layout.store).toBe("stacked");
+    expect(layout.pxPerMeter).toBe(42);
+  });
+
+  it("makes the same choice for a tall truck and a short one", () => {
+    const hauler = { width: 3, truckHeight: 40, spareHeight: 0, col: 1 };
+    const rooms = [place("beside", 120), place("stacked", 300)];
+    expect(chooseLayout(rooms, hauler).store).toBe(chooseLayout(rooms, scout).store);
+  });
+
+  it("falls back to the column rule for a single room", () => {
+    expect(chooseLayout([{ columns: 1, width: 300, height: 600 }], scout).store).toBeUndefined();
   });
 });
