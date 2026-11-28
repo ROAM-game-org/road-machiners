@@ -1,3 +1,4 @@
+import { STATE_TURNS } from '../data/npcs';
 import { carriesPart, findClaim, claimOfRelic } from './claims';
 import { playerVehicle, vehicleById } from './damage';
 import { inFeud } from './combat';
@@ -59,7 +60,7 @@ function openBid(world: World): NpcState {
 export function acceptClaimBid(world: World): void {
   const s = openBid(world);
   bidData(s).accepted = true;
-  s.turnsLeft = 20;
+  s.turnsLeft = STATE_TURNS.claimBid;
   meetGoal(world, vehicleById(world, s.holder), playerVehicle(world), 'pullOver');
 }
 

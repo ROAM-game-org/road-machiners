@@ -218,7 +218,10 @@ export function leadOf(stockPos: Vec, from: Vec): { angle: number; distance: num
 }
 
 export function claimRunBy(world: World, vehicle: Vehicle): ClaimContract | null {
-  return liveClaims(world).find((c) => c.rival === vehicle.id && rivalRunning(world, c) === vehicle) ?? null;
+  const goal = vehicle.brain?.goals.find((g) => g.kind === 'claim');
+  if (!goal?.claim) return null;
+  const claim = findClaim(world, goal.claim);
+  return claim?.rival === vehicle.id ? claim : null;
 }
 
 export function claimOfRelic(world: World, rival: Vehicle, carrier: Vehicle): ClaimContract | null {
