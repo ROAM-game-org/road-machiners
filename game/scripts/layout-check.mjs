@@ -706,11 +706,11 @@ const armTruck = async (page) => {
     const { mountPart } = await import('/src/sim/inventory.ts');
     const { mountedParts } = await import('/src/sim/grid.ts');
     const { playerVehicle } = await import('/src/sim/damage.ts');
-    const { partDef } = await import('/src/data/parts.ts');
-    window.__layoutWorld = structuredClone(g.state);
+    const [{ partDef }, { cloneWorld }] = await Promise.all([import('/src/data/parts.ts'), import('/src/sim/world.ts')]);
+    window.__layoutWorld = cloneWorld(g.state);
     window.__layoutBaseDrive = document.querySelector('#ui .hud-drive').getBoundingClientRect().height;
     const before = new Set(g.state.vehicles.map((v) => v.id));
-    const world = structuredClone(runCommand(g.state, 'spawn gunwagon').world);
+    const world = cloneWorld(runCommand(g.state, 'spawn gunwagon').world);
     const donor = world.vehicles.find((v) => !before.has(v.id));
     const me = playerVehicle(world);
     me.chassisId = donor.chassisId;
@@ -1338,10 +1338,10 @@ const heatEngineTo = (heat) => async (page) => {
   await page.evaluate(async (level) => {
     const g = window.__ROAM__;
     const { setEngineHeat } = await import('/src/sim/cheats.ts');
-    const { playerVehicle } = await import('/src/sim/damage.ts');
+    const [{ playerVehicle }, { cloneWorld }] = await Promise.all([import('/src/sim/damage.ts'), import('/src/sim/world.ts')]);
     g.hud.tips.setOn(false);
-    window.__layoutWorld = structuredClone(g.state);
-    const world = setEngineHeat(structuredClone(g.state), level);
+    window.__layoutWorld = cloneWorld(g.state);
+    const world = setEngineHeat(cloneWorld(g.state), level);
     playerVehicle(world).speed = 20;
     g.apply(world);
   }, heat);

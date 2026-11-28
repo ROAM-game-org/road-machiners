@@ -29,8 +29,19 @@
   text-shadow: var(--hud-print-coal-edge);
   text-transform: uppercase;
 }
-.options section + section {
+.options section + section,
+.options section + .options-pair,
+.options .options-pair + section {
   margin-top: var(--space-3);
+}
+.options .options-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: end;
+  gap: var(--space-3);
+}
+.options .options-pair > section + section {
+  margin-top: 0;
 }
 #ui .options-sound {
   --knob-size: 28px;
