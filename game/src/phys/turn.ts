@@ -32,6 +32,7 @@ import { bendField, checkBend, heldBend, poseOf } from '../sim/rig';
 import { planTurns, type PlanFrames } from './plan';
 import { ownExplored } from '../sim/explored';
 import { errorText } from '../stall';
+import { isLiveRequest, LiveWorker, type LiveReply, type LiveRequest } from './live-game';
 
 export type TurnState = Omit<World, 'terrain'>;
 export type WorldTask = { world: TurnState; drive: DriveSnapshot };
@@ -83,7 +84,7 @@ function isRecord(x: unknown): x is Record<string, unknown> {
   return typeof x === 'object' && x !== null;
 }
 
-function sameData(a: unknown, b: unknown): boolean {
+export function sameData(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!isRecord(a) || !isRecord(b)) return false;
   const keys = Object.keys(a);
@@ -135,7 +136,8 @@ export class SentObstacles {
 }
 export type TerrainRequest = { kind: 'terrain'; terrain: PackedTerrain };
 export type WarmRequest = { kind: 'warm'; world: Omit<TurnState, 'obstacles'>; obstacles: ObstacleSync };
-export type WorkerRequest = TurnRequest | PreviewRequest | TerrainRequest | WarmRequest;
+type TurnWorkerRequest = TurnRequest | PreviewRequest | TerrainRequest | WarmRequest;
+export type WorkerRequest = TurnWorkerRequest | LiveRequest;
 export type WorkerFailure = { id: number; error: string };
 export type IdleFailure = { idleError: string };
 export type PostedTurn = Omit<PreparedTurn, 'world'> & { world: Omit<TurnState, 'obstacles'> };
@@ -248,7 +250,8 @@ export function startTurnWorker(): void {
   let terrain: World['terrain'] | null = null;
   let obstacles: Obstacle[] | null = null;
   const ready = initPhysics();
-  self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
+  const live = new LiveWorker((reply: LiveReply) => self.postMessage(reply));
+  const onTurnMessage = async (event: MessageEvent<TurnWorkerRequest>) => {
     const request = event.data;
     if (request.kind === 'terrain') {
       const unpacked = unpackTerrain(request.terrain);
@@ -275,6 +278,11 @@ export function startTurnWorker(): void {
     } finally {
       resetPerf();
     }
+  };
+  self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
+    if (!isLiveRequest(event.data)) return onTurnMessage(event as MessageEvent<TurnWorkerRequest>);
+    await ready;
+    live.handle(event.data, terrain);
   };
 }
 

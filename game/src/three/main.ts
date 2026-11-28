@@ -4,11 +4,9 @@ import { filesOf, formatSupport, recoverBank, reportFailures, SoundBank, startBa
 import { Mixer } from '../audio/mixer';
 import { bankTrackLoader, MusicShelf } from '../audio/music-shelf';
 import { SoundPlayer } from '../audio/player';
-import { CONFIG, ERROR_REPORT_URL, FEEDBACK_URL, GAME_VERSION, PLAY_EASE, SFX_BYTES } from '../config';
-import { driveSnapshotOf } from '../phys/turn';
-import { easedStopSteps } from './play-clock';
-import { Travel } from './travel';
-import { afterBoot, startTurnWorker } from './turn-worker-start';
+import { CONFIG, ERROR_REPORT_URL, FEEDBACK_URL, GAME_VERSION, SFX_BYTES } from '../config';
+import { LiveHost } from './live-host';
+import { afterBoot } from './turn-worker-start';
 import { BANK, BOOT_SOUNDS, CONTROL_CUES, MIX, MUSIC_SOUNDS, SOUNDS } from '../data/sounds';
 import { installControlSounds } from '../ui/control-sound';
 import { bankKitLoader, CombatMusic } from './combat-music';
@@ -328,7 +326,6 @@ await loading;
 stepBoot('loading the map');
 const [map, slots] = await Promise.all([boot.track('map', fetchMap()), openRunSaves()]);
 const importer = saveImporter(slots, map, CONFIG.saveSlots);
-const travel = new Travel(CONFIG.travelHoldMs, easedStopSteps(PLAY_EASE, PHYSICS.stepsPerSecond));
 gameContext.watchSaves(slots);
 flushSaves = () => slots.flush();
 if (!benchMode && !combatPrototype) persistSaves().catch(reportError);
@@ -358,12 +355,13 @@ const radio = new RadioPanel(new RadioStation(Math.random), () => game.loops.nex
 radio.hear(world);
 const overlay = element('overlay');
 let building: Game;
+const live = new LiveHost(world, CONFIG.liveBufferSteps);
 const game = await boot.track('scene', async () => {
   await stepAndPaint('building the renderer');
   const core = sceneCore(surface, gpu, element('game'));
   const views = await runStepped(worldViewPieces(world, { core, drawn, pinOutpost: () => building.screens.pinOutpost() }), stepAndPaint);
   await stepAndPaint('building the HUD');
-  const built = new Game(world, { slots, runId, log, mapHash: world.mapHash, importSave: importer, savedLog: (): SavedLog => building.hud.savedLog() }, element('game'), overlay, soundPlayer, music, soundSettings, radio, core, gpu, travel, musicShelf, views);
+  const built = new Game({ slots, runId, log, mapHash: world.mapHash, importSave: importer, savedLog: (): SavedLog => building.hud.savedLog() }, element('game'), overlay, soundPlayer, music, soundSettings, radio, core, gpu, live, musicShelf, views);
   building = built;
   await stepAndPaint('painting the minimap');
   built.paintMinimap();
@@ -381,7 +379,7 @@ const view = { focus: () => game.rig.focus(), setSpeed: (factor: number) => game
 const opening = startKit(modeKit(world.setup.mode, CONFIG.startKit)).opening;
 if (loadedFrom) game.hud.restoreLog(savedLogOf(storedSave(slots, loadedFrom)));
 if (fresh && opening) for (const line of opening.log) game.hud.note(world, t(`opening.${line}`), "", "notable");
-const debugConsole = new DebugConsole(uiRoot(), game, mountPerfPanel(uiRoot(), () => travel.routeMsOfLastTurn()), mountLookMenu(uiRoot()), new Noclip(game, view, PHYSICS.metersPerTile));
+const debugConsole = new DebugConsole(uiRoot(), game, mountPerfPanel(uiRoot(), () => null), mountLookMenu(uiRoot()), new Noclip(game, view, PHYSICS.metersPerTile));
 keepRunningOnErrors((text) => debugConsole.error(text));
 reportMusicFault = reportError;
 musicFaults.forEach(reportError);
@@ -396,8 +394,7 @@ startBank(mixer.ctx, BOOT_SOUNDS, soundOptions, sounds).loaded.then(soundsArrive
 void afterBank.then(() => preloadPictures('Quest art', townArtKeys().map(questArtPath))).catch(reportError);
 afterBoot(boot.finish(), {
   mark: stepBoot,
-  startTurns: () => startTurnWorker(travel, Promise.resolve(), initPhysics(), map.terrain, () => ({ world: game.state, drive: driveSnapshotOf(game.state) })),
-  warmPlans: () => game.warmPlans(),
+  startTurns: async () => game.startLive(),
   keep: () => baking?.keep(),
   tilesFilled: drawn.tilesFilled,
   end: endMark,

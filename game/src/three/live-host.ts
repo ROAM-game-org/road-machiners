@@ -1,0 +1,283 @@
+import { PHYSICS } from '../data/physics';
+import { currentQuestLanguage } from '../sim/quests';
+import { bendField } from '../sim/rig';
+import { packedBuffers, packTerrain } from '../sim/terrain';
+import type { GameEvent, Obstacle, Vehicle, World } from '../sim/types';
+import type { Break, Stick } from '../phys/drive';
+import type { Crash } from '../phys/contacts';
+import { blendFrames, frameBend, headingOf, toMap, TURN_STEPS, type VehicleFrame } from '../phys/frames';
+import { applyWorldPatch, bodyOf, worldPatch, type LiveBoundary, type LiveReply, type LiveRequest, type LiveStepEntry, type WorldPatch } from '../phys/live-game';
+import { applyObstacles, type LiveSight, type ObstacleSync, type TurnState } from '../phys/turn';
+import type { TimedRecord } from '../sim/timed-combat';
+
+export type LiveFrameNews = { records: TimedRecord[]; destroyed: string[]; crashes: Crash[]; breaks: Break[]; sight: LiveSight | null; events: GameEvent[]; boundaries: number; worldChanged: boolean };
+
+type Sample = { step: number; frame: VehicleFrame };
+type Bracket = { a: Sample; b: Sample; t: number };
+type SyncedReply = Extract<LiveReply, { kind: 'live-synced' }>;
+
+const CATCH_UP_RATE = 1.5;
+
+function blended({ a, b, t }: Bracket): VehicleFrame {
+  return a === b ? a.frame : blendFrames(a.frame, b.frame, t);
+}
+
+function emptyNews(): LiveFrameNews {
+  return { records: [], destroyed: [], crashes: [], breaks: [], sight: null, events: [], boundaries: 0, worldChanged: false };
+}
+
+function mergeSight(into: LiveSight | null, more: LiveSight | null): LiveSight | null {
+  if (!into || !more) return into ?? more;
+  return { steps: [...into.steps, ...more.steps], tiles: [...into.tiles, ...more.tiles], props: [...into.props, ...more.props] };
+}
+
+export class LiveHost {
+  private worker: Worker | null = null;
+  private world_: World;
+  private syncedObstacles: Obstacle[];
+  private readonly queue: LiveStepEntry[] = [];
+  private readonly samples = new Map<string, Sample[]>();
+  private newest = 0;
+  private clock = 0;
+  private begun = false;
+  private buffering = true;
+  private catching = false;
+  private readonly log: WorldPatch[] = [];
+  private logBase = 0;
+  private pausing = false;
+  private syncReply: SyncedReply | null = null;
+  private staleSyncs = 0;
+  private inSync = false;
+  private dirty = false;
+  private failure: Error | null = null;
+
+  constructor(world: World, private readonly bufferSteps: number) {
+    this.world_ = world;
+    this.syncedObstacles = world.obstacles;
+  }
+
+  get world(): World {
+    return this.world_;
+  }
+
+  synced(): boolean {
+    return this.inSync;
+  }
+
+  stepFraction(): number {
+    return (this.clock % TURN_STEPS) / TURN_STEPS;
+  }
+
+  start(): void {
+    if (this.worker) throw new Error('Live host was started twice');
+    const worker = new Worker(new URL('../phys/turn-worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (event: MessageEvent<LiveReply>) => this.receive(event.data);
+    worker.onerror = (event) => this.fail(new Error(`Live worker crashed: ${event.message}`));
+    this.worker = worker;
+    const packed = packTerrain(this.world_.terrain);
+    worker.postMessage({ kind: 'terrain', terrain: packed }, packedBuffers(packed));
+    this.post({ kind: 'live-start', world: bodyOf(this.world_), obstacles: this.world_.obstacles, questLanguage: currentQuestLanguage() });
+  }
+
+  frame(realMs: number, stick: Stick | null, paused: boolean): LiveFrameNews {
+    if (!this.worker) throw new Error('Live host frame ran before start');
+    if (this.failure) throw this.failure;
+    this.switchPause(paused);
+    if (!paused) this.post({ kind: 'live-tick', ms: realMs, stick, questLanguage: currentQuestLanguage() });
+    this.clock = Math.min(this.newest, this.clock + this.stepsPassed(realMs) * this.rate());
+    const news = this.release();
+    this.trim();
+    if (!this.inSync) for (const v of this.world_.vehicles) this.place(v);
+    return news;
+  }
+
+  frameOf(id: string): VehicleFrame | null {
+    const at = this.bracket(id);
+    return at && blended(at);
+  }
+
+  command(next: World): void {
+    const worker = this.worker;
+    if (worker && this.inSync) this.dirty = true;
+    else if (worker) this.sendPatch(worldPatch(this.world_, next));
+    this.world_ = next;
+  }
+
+  private post(request: LiveRequest): void {
+    this.worker!.postMessage(request);
+  }
+
+  private sendPatch(patch: WorldPatch): void {
+    this.log.push(patch);
+    this.post({ kind: 'live-patch', patch });
+  }
+
+  private fail(error: Error): never {
+    this.failure = error;
+    throw error;
+  }
+
+  private receive(reply: LiveReply): void {
+    if ('error' in reply) this.fail(new Error(`Live worker failed: ${reply.error}`));
+    if (reply.kind === 'live-news') return void reply.entries.forEach((entry) => this.take(entry));
+    if (this.staleSyncs > 0) this.staleSyncs--;
+    else this.syncReply = reply;
+  }
+
+  private take(entry: LiveStepEntry): void {
+    if (!this.begun) {
+      this.begun = true;
+      this.clock = entry.step;
+    }
+    this.newest = entry.step;
+    this.queue.push(entry);
+    for (const [id, frame] of Object.entries(entry.frames)) {
+      const list = this.samples.get(id);
+      if (list) list.push({ step: entry.step, frame });
+      else this.samples.set(id, [{ step: entry.step, frame }]);
+    }
+  }
+
+  private switchPause(paused: boolean): void {
+    if (paused === this.pausing) return;
+    this.pausing = paused;
+    if (paused) {
+      this.post({ kind: 'live-pause' });
+      return;
+    }
+    this.post({ kind: 'live-resume', world: this.dirty ? this.resumeWorld() : null });
+    if (!this.syncReply && !this.inSync) this.staleSyncs++;
+    this.syncReply = null;
+    this.inSync = false;
+    this.dirty = false;
+    this.buffering = true;
+  }
+
+  private resumeWorld(): TurnState {
+    const { terrain: _terrain, ...state } = this.world_;
+    return state;
+  }
+
+  private stepsPassed(realMs: number): number {
+    return (realMs * PHYSICS.stepsPerSecond) / 1000;
+  }
+
+  private rate(): number {
+    if (!this.begun || this.inSync) return 0;
+    const lag = this.newest - this.clock;
+    if (lag <= 0) return this.starve();
+    if (this.pausing) return 1;
+    return this.playing(lag);
+  }
+
+  private starve(): number {
+    this.buffering = !this.pausing;
+    return 0;
+  }
+
+  private playing(lag: number): number {
+    if (this.buffering && lag < this.bufferSteps) return 0;
+    this.buffering = false;
+    return this.catchUp(lag) ? CATCH_UP_RATE : 1;
+  }
+
+  private catchUp(lag: number): boolean {
+    if (lag > 2 * this.bufferSteps) this.catching = true;
+    else if (lag <= this.bufferSteps) this.catching = false;
+    return this.catching;
+  }
+
+  private release(): LiveFrameNews {
+    const news = emptyNews();
+    while (this.queue.length > 0 && this.queue[0].step <= this.clock) this.releaseEntry(this.queue.shift()!, news);
+    this.releaseSync(news);
+    return news;
+  }
+
+  private releaseSync(news: LiveFrameNews): void {
+    const reply = this.syncReply;
+    if (this.pausing && reply && this.queue.length === 0 && this.clock >= reply.step) this.adoptSynced(reply, news);
+  }
+
+  private releaseEntry(entry: LiveStepEntry, news: LiveFrameNews): void {
+    news.records.push(...entry.records);
+    news.destroyed.push(...entry.destroyed);
+    news.crashes.push(...entry.crashes);
+    news.breaks.push(...entry.breaks);
+    news.events.push(...entry.events);
+    news.sight = mergeSight(news.sight, entry.sight);
+    if (entry.boundary) this.adoptBoundary(entry.boundary, news);
+    for (const v of entry.hit) this.replaceHit(v, news);
+  }
+
+  private adoptBoundary(boundary: LiveBoundary, news: LiveFrameNews): void {
+    this.install(boundary.world, boundary.obstacles, boundary.patches);
+    news.boundaries++;
+    news.worldChanged = true;
+  }
+
+  private adoptSynced(reply: SyncedReply, news: LiveFrameNews): void {
+    this.install(reply.world, reply.obstacles, reply.patches);
+    this.syncReply = null;
+    this.inSync = true;
+    news.worldChanged = true;
+  }
+
+  private install(body: LiveBoundary['world'], sync: ObstacleSync, applied: number): void {
+    this.syncedObstacles = applyObstacles(this.syncedObstacles, sync);
+    const world = { ...body, obstacles: this.syncedObstacles, terrain: this.world_.terrain } as World;
+    const drop = Math.max(0, applied - this.logBase);
+    this.log.splice(0, drop);
+    this.logBase += drop;
+    for (const patch of this.log) applyWorldPatch(world, { ...patch, events: [], removed: [] });
+    this.world_ = world;
+  }
+
+  private replaceHit(v: Vehicle, news: LiveFrameNews): void {
+    const list = this.world_.vehicles;
+    const at = list.findIndex((x) => x.id === v.id);
+    if (at >= 0) list[at] = v;
+    else list.push(v);
+    news.worldChanged = true;
+  }
+
+  private bracket(id: string): Bracket | null {
+    const list = this.samples.get(id);
+    return list ? this.bracketIn(list) : null;
+  }
+
+  private bracketIn(list: Sample[]): Bracket | null {
+    const last = list[list.length - 1];
+    if (this.clock >= last.step) return last.step >= this.newest ? { a: list.at(-2) ?? last, b: last, t: 1 } : null;
+    const later = list.findIndex((s) => s.step > this.clock);
+    if (later <= 0) return { a: list[0], b: list[0], t: 0 };
+    const a = list[later - 1];
+    const b = list[later];
+    return { a, b, t: (this.clock - a.step) / (b.step - a.step) };
+  }
+
+  private place(v: Vehicle): void {
+    const at = this.bracket(v.id);
+    if (!at) return;
+    const f = blended(at);
+    v.pos = toMap(f.pos);
+    v.heading = headingOf(f.rot);
+    v.speed = this.speedAt(at, v.heading);
+    Object.assign(v, bendField(frameBend(f)));
+  }
+
+  private speedAt({ a, b }: Bracket, heading: number): number {
+    if (a === b) return 0;
+    const from = toMap(a.frame.pos);
+    const to = toMap(b.frame.pos);
+    const along = (to.x - from.x) * Math.cos(heading) + (to.y - from.y) * Math.sin(heading);
+    return (Math.max(0, along) * TURN_STEPS) / (b.step - a.step);
+  }
+
+  private trim(): void {
+    for (const [id, list] of this.samples) {
+      while (list.length > 2 && list[1].step <= this.clock) list.shift();
+      if (list[list.length - 1].step < this.newest && list[list.length - 1].step < this.clock) this.samples.delete(id);
+    }
+  }
+}

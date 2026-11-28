@@ -8,9 +8,8 @@ import {
   type UnitWheels,
   type TurnResult,
 } from "../phys/drive";
-import type { TurnClock } from "./render/hazards";
 import { fitsBody, frameAt, type VehicleFrame } from "../phys/frames";
-import { joinTurn, postLabel, SentObstacles,withTail, type LiveSight, type PreparedTurn, type Tail, type TerrainRequest, type IdleFailure, type TurnRequest, type TurnResponse } from "../phys/turn";
+import { joinTurn, postLabel, SentObstacles,withTail, type PreparedTurn, type Tail, type TerrainRequest, type IdleFailure, type TurnRequest, type TurnResponse } from "../phys/turn";
 import { CONFIG, steppedSpeedIndex } from "../config";
 import { PHYSICS } from "../data/physics";
 import type { QuestLanguage } from "../data/quests";
@@ -27,34 +26,9 @@ import { stopsTravel } from "./travel-stops";
 import { WorkerLoad, workerFailure } from "./worker-load";
 import { packedBuffers, packTerrain } from "../sim/terrain";
 
-export type LiveVision = {
-  visible: Set<number>;
-  explored: Uint8Array;
-  sight: LiveSight;
-  shown: number;
-};
-
-export function nextSightSample(live: LiveVision, step: number): number | null {
-  let k = live.shown;
-  while (k + 1 < live.sight.steps.length && live.sight.steps[k + 1] <= step) k++;
-  if (k === live.shown) return null;
-  for (let i = live.shown + 1; i <= k; i++) for (const t of live.sight.tiles[i]) live.explored[t] = 1;
-  live.shown = k;
-  live.visible = new Set(live.sight.tiles[k]);
-  return k;
-}
-
 const STEP_MS = 1000 / PHYSICS.stepsPerSecond;
 const END_SLACK_MS = 1e-6;
 export const MOVE_MS = TURN_STEPS * STEP_MS;
-
-export function lightTurnOf(world: World, a: Playback | null): number {
-  return a ? world.turn - 1 + Math.min(1, a.elapsed / MOVE_MS) : world.turn;
-}
-
-export function turnClockOf(a: Playback | null): TurnClock | null {
-  return a ? { before: a.before, progress: Math.min(1, a.elapsed / MOVE_MS), moved: a.moved, hookedLines: a.hookedLines } : null;
-}
 
 type Pose = { pos: Vec; heading: number };
 type OpenStop = { tail: Tail; ends: Record<string, Pose> };
@@ -160,10 +134,6 @@ export type Playback = {
   shotAims: Map<string, string>;
   hookedLines: Set<string>;
 };
-
-export function committedWorld(world: World, playback: Playback | null): World {
-  return playback ? playback.before : world;
-}
 
 function entersTheLight(event: GameEvent): boolean {
   return event.t === "info" && (event.note.id === "hazard" || event.note.id === "core");

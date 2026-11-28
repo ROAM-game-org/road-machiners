@@ -26,7 +26,6 @@ export type ControlsHost = {
   world: () => World;
   apply: (next: World) => void;
   commit: (next: World) => void;
-  refreshPlan: () => void;
   doused: () => void;
   note: (text: Msg) => void;
   revved: () => void;
@@ -46,7 +45,6 @@ export class TruckControls {
     const w = this.host.world();
     if (!playerCanAct(w)) return;
     this.host.apply(setDirect(w, !playerVehicle(w).direct));
-    this.host.refreshPlan();
   }
 
   toggleAutoRepair(): void {
@@ -62,7 +60,6 @@ export class TruckControls {
     const on = !inOverdrive(w, me);
     if (on && overdriveBlock(w, me) !== null) return;
     this.host.apply(setOverdrive(w, on));
-    this.host.refreshPlan();
     if (on) this.host.revved();
   }
 
@@ -93,8 +90,6 @@ export class TruckControls {
 
 export type ContextHost = {
   world: () => World;
-  playing: () => boolean;
-  whenTurnEnds: (action: () => void, key?: string) => void;
   apply: (next: World) => void;
   pushEvents: () => void;
   note: (text: Msg) => void;
@@ -112,13 +107,13 @@ export class TruckContext {
   constructor(private host: ContextHost) {}
 
   shown(): { action: ContextAction | null; count: number; index: number; status: Msg | null } {
-    const { actions, status } = getContext(this.host.world(), this.host.playing());
+    const { actions, status } = getContext(this.host.world(), false);
     const action = this.picker.pick(actions);
     return { action, count: actions.length, index: Math.max(0, actions.findIndex((a) => a === action)), status };
   }
 
   cycle(step: 1 | -1): void {
-    this.picker.cycle(getContextActions(this.host.world(), this.host.playing()), step);
+    this.picker.cycle(getContextActions(this.host.world(), false), step);
   }
 
   onCard(action: CardAction, id: string | null): void {
@@ -131,7 +126,7 @@ export class TruckContext {
   private lookOverOrReopen(w: World, id: string): void {
     const target = w.vehicles.find((v) => v.id === id);
     if (!target || !knowsCargo(w, playerVehicle(w), target)) return this.refusable(() => lookOver(w, id));
-    this.host.whenTurnEnds(() => this.host.openLookedOver(id));
+    this.host.openLookedOver(id);
   }
 
   private refusable(next: () => World): void {
@@ -144,10 +139,6 @@ export class TruckContext {
   }
 
   use(): void {
-    this.host.whenTurnEnds(() => this.useNow());
-  }
-
-  private useNow(): void {
     const w = this.host.world();
     if (!playerCanAct(w)) return;
     const action = this.picker.pick(getContextActions(w, false));

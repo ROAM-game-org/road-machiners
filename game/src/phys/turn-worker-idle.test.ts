@@ -153,3 +153,15 @@ it('fails a warm request that comes before any terrain', async () => {
   const worker = turnWorker();
   await expect(worker.warm()).rejects.toThrow('Turn worker has no terrain');
 });
+
+it('sends live requests to the live worker with the terrain it already holds', async () => {
+  const worker = turnWorker();
+  await worker.start();
+  const { terrain: _terrain, obstacles, ...body } = emptyWorld();
+  const send = (data: unknown) => (self as unknown as { onmessage: (event: { data: unknown }) => Promise<void> }).onmessage({ data });
+  await send({ kind: 'live-start', world: body, obstacles, questLanguage: 'en' });
+  await send({ kind: 'live-tick', ms: 100, stick: null, questLanguage: 'en' });
+  const news = (posted as unknown as { live?: boolean; kind?: string; entries?: unknown[] }[]).find((m) => m.live && m.kind === 'live-news');
+  expect(news?.entries).toHaveLength(6);
+  await idleWorkRuns();
+});

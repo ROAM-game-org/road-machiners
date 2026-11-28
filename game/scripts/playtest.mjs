@@ -188,22 +188,17 @@ const russian = await languageReadout();
 if (russian.lang !== 'ru' || !CYRILLIC.test(russian.menu) || !russian.hud.some((label) => CYRILLIC.test(label))) languageProblems.push(`Русский did not switch the menu and HUD: ${JSON.stringify(russian)}`);
 await checkNoStrayControl('in Russian');
 
+await page.keyboard.down('KeyW');
 for (let i = 0; i < turns; i++) {
-  await page.evaluate((i) => {
-    const g = window.__ROAM__;
-    const w = g.state;
-    const v = w.vehicles.find((x) => x.id === w.player.vehicleId);
-    const a = v.heading + Math.sin(i * 0.9) * 0.9;
-    const clamp = (x) => Math.max(1, Math.min(w.size - 1, x));
-    g.apply({ ...w, vehicles: w.vehicles.map((x) => (x.id === v.id ? { ...x, order: { kind: 'through', dest: { x: clamp(v.pos.x + Math.cos(a) * 9.5), y: clamp(v.pos.y + Math.sin(a) * 9.5) } } } : x)) });
-    g.endTurn();
-  }, i);
-  await page.waitForFunction((turn) => {
-    const g = window.__ROAM__;
-    return g.state.turn === turn && !g.travel.isPlaying(g.anim);
-  }, i + 2, { timeout: TURN_LIMIT_MS, polling: 50 }).catch(async (cause) => { await retryAfterBrowserCrash(cause); throw new Error(`Turn ${i + 1} did not finish playing within ${TURN_LIMIT_MS} ms`, { cause }); });
+  const steer = Math.sin(i * 0.9) > 0 ? 'KeyD' : 'KeyA';
+  await page.keyboard.down(steer);
+  const turned = page.evaluate(() => window.__ROAM__.endTurn());
+  const limit = TURN_LIMIT_MS === 0 ? new Promise(() => {}) : new Promise((_, fail) => setTimeout(() => fail(new Error(`no turn within ${TURN_LIMIT_MS} ms`)), TURN_LIMIT_MS));
+  await Promise.race([turned, limit]).catch(async (cause) => { await retryAfterBrowserCrash(cause); throw new Error(`Turn ${i + 1} did not finish playing within ${TURN_LIMIT_MS} ms`, { cause }); });
+  await page.keyboard.up(steer);
   progress(`turn ${i + 1} of ${turns} played`);
 }
+await page.keyboard.up('KeyW');
 await page.screenshot({ path: '.playtest/end.png' });
 
 const logLeaks = await page.evaluate(() => {

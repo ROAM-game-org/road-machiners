@@ -9,7 +9,7 @@ import { dist } from "../sim/vec";
 import { playerVehicle } from "../sim/damage";
 import type { GameEvent, Vehicle, World } from "../sim/types";
 import { endTurn, setMoveOrder } from "../sim/world";
-import { addRopeFrames, canTravel, Creep, MOVE_MS, nextSightSample, overshoots, threatsIn, Travel, TurnPreparation, type Playback, committedWorld } from "./travel";
+import { addRopeFrames, canTravel, Creep, MOVE_MS, overshoots, threatsIn, Travel, TurnPreparation, type Playback } from "./travel";
 import { headingQuat, restFrames, restWheels, type VehicleFrame } from "../phys/frames";
 import { addState, declareFeud } from "../sim/states";
 import { standardWorld } from "../test/world-cache";
@@ -1152,17 +1152,6 @@ describe("a scene or call on view", () => {
   });
 });
 
-describe("nextSightSample", () => {
-  it("shows the latest sight sample the playback reached and explores every sample it passed", () => {
-    const live = { visible: new Set<number>(), explored: new Uint8Array(10), sight: { steps: [0, 3, 6], tiles: [[1], [2, 3], [4]], props: [[], [], []] }, shown: -1 };
-    expect(nextSightSample(live, 0.5)).toBe(0);
-    expect(nextSightSample(live, 2)).toBeNull();
-    expect(nextSightSample(live, 7)).toBe(2);
-    expect([...live.visible]).toEqual([4]);
-    expect([...live.explored]).toEqual([0, 1, 1, 1, 1, 0, 0, 0, 0, 0]);
-  });
-});
-
 describe("the slowdown after a stopped turn", () => {
   const STEP = 1000 / PHYSICS.stepsPerSecond;
   const at = (x: number): VehicleFrame => ({ pos: { x, y: 0, z: 0 }, rot: headingQuat(0), acc: { x: 0, y: 0, z: 0 }, wheels: restWheels("scout").front.map((w) => ({ ...w, spin: x })) });
@@ -1461,14 +1450,5 @@ describe("a world that waits on the player", () => {
     const world = leaveQuest(underScene(GAME_OPENED_QUESTS.roadStretch1));
     const { travel } = travelWithTurns();
     expect(() => travel.beginPlayback(world, preparedFrom(world), 0, {})).not.toThrow();
-  });
-});
-
-describe("the world a save writes", () => {
-  it("is the turn's start while a turn plays and the world outside one", () => {
-    const before = emptyWorld();
-    const after = { ...before, turn: before.turn + 1 };
-    expect(committedWorld(after, { before } as Playback)).toBe(before);
-    expect(committedWorld(after, null)).toBe(after);
   });
 });

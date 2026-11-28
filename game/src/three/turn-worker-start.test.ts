@@ -1,55 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { DriveSnapshot } from '../phys/drive';
-import type { World } from '../sim/types';
-import { afterBoot, startTurnWorker, type AfterBootSteps, type TurnWorkerHost } from './turn-worker-start';
-
-const terrain = { size: 4 } as unknown as World['terrain'];
-const world = { terrain } as unknown as World;
-const drive = {} as DriveSnapshot;
-
-function host(calls: string[]): TurnWorkerHost {
-  return {
-    sendTerrain: () => void calls.push('terrain'),
-    warm: () => {
-      calls.push('warm');
-      return Promise.resolve();
-    },
-  };
-}
+import { afterBoot, type AfterBootSteps } from './turn-worker-start';
 
 function deferred(): { promise: Promise<void>; done: () => void } {
   let done!: () => void;
   const promise = new Promise<void>((resolve) => (done = resolve));
   return { promise, done };
 }
-
-describe('the turn worker start', () => {
-  it('sends no terrain and warms nothing while the boot runs, even with physics ready', async () => {
-    const calls: string[] = [];
-    const boot = deferred();
-
-    const started = startTurnWorker(host(calls), boot.promise, Promise.resolve(), terrain, () => ({ world, drive }));
-    await new Promise((resolve) => setTimeout(resolve));
-
-    expect(calls).toEqual([]);
-    boot.done();
-    await started;
-    expect(calls).toEqual(['terrain', 'warm']);
-  });
-
-  it('sends the terrain before it warms, though physics lands later', async () => {
-    const calls: string[] = [];
-    const physics = deferred();
-
-    const started = startTurnWorker(host(calls), Promise.resolve(), physics.promise, terrain, () => ({ world, drive }));
-    await new Promise((resolve) => setTimeout(resolve));
-
-    expect(calls).toEqual(['terrain']);
-    physics.done();
-    await started;
-    expect(calls).toEqual(['terrain', 'warm']);
-  });
-});
 
 function recordingSteps(calls: string[], jobs: { turns?: Promise<void>; tiles?: Promise<void> } = {}): AfterBootSteps {
   return {
@@ -58,7 +14,6 @@ function recordingSteps(calls: string[], jobs: { turns?: Promise<void>; tiles?: 
       calls.push('turns');
       return jobs.turns ?? Promise.resolve();
     },
-    warmPlans: () => void calls.push('plans'),
     keep: () => void calls.push('keep'),
     tilesFilled: jobs.tiles ?? Promise.resolve(),
     end: () => void calls.push('end'),
@@ -70,7 +25,7 @@ function settle(): Promise<void> {
 }
 
 describe('the boot order', () => {
-  it('marks and runs the turn worker, the plan preview, the cache write and the tile fill, each after the one before, then ends the mark', async () => {
+  it('marks and runs the turn worker, the cache write and the tile fill, each after the one before, then ends the mark', async () => {
     const calls: string[] = [];
     const boot = deferred();
     const turns = deferred();
@@ -84,7 +39,7 @@ describe('the boot order', () => {
     turns.done();
     await ordered;
 
-    expect(calls).toEqual(['mark starting the turn worker', 'turns', 'mark warming the plans', 'plans', 'mark writing the ground cache', 'keep', 'mark filling the ground tiles', 'end']);
+    expect(calls).toEqual(['mark starting the turn worker', 'turns', 'mark writing the ground cache', 'keep', 'mark filling the ground tiles', 'end']);
   });
 
   it('keeps the boot mark while the ground tiles still fill', async () => {
@@ -100,7 +55,7 @@ describe('the boot order', () => {
     expect(calls.at(-1)).toBe('end');
   });
 
-  it('still keeps the bake and ends the mark when the turn worker fails to start, and warms no plans', async () => {
+  it('still keeps the bake and ends the mark when the turn worker fails to start', async () => {
     const calls: string[] = [];
 
     const ordered = afterBoot(Promise.resolve(), { ...recordingSteps(calls), startTurns: () => Promise.reject(new Error('no worker')) });

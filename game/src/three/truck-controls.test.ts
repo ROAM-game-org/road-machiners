@@ -26,7 +26,6 @@ function host(w: World) {
   const calls = { applied: [] as World[], trades: [] as string[], loots: [] as string[], looks: [] as string[], notes: [] as string[] };
   const h = {
     world: () => w,
-    playing: () => false,
     apply: (next: World) => { calls.applied.push(next); },
     pushEvents: () => undefined,
     note: (text) => { calls.notes.push(resolve(text, 'en')); },
@@ -36,7 +35,6 @@ function host(w: World) {
     openDowned: () => undefined,
     openLoot: (id: string) => { calls.loots.push(id); },
     openLookedOver: (id: string) => { calls.looks.push(id); },
-    whenTurnEnds: (action: () => void) => { action(); },
   } satisfies ContextHost;
   return { h, calls };
 }
@@ -145,7 +143,6 @@ function controlsOf(world: World) {
     world: () => host.world,
     apply: (next) => { host.world = next; host.applied++; },
     commit: (next) => { host.world = next; },
-    refreshPlan: () => {},
     doused: () => {},
     note: (text) => { host.notes.push(text); },
     revved: () => { host.revs++; },
@@ -224,7 +221,6 @@ describe('the colored zones in route mode', () => {
       world: () => w,
       apply: (next) => { w = next; },
       commit: (next) => { w = next; },
-      refreshPlan: () => undefined,
       doused: () => undefined,
       note: () => undefined,
       revved: () => undefined,
@@ -271,7 +267,6 @@ describe('lights and auto-patch keys while knocked out', () => {
       world: () => w,
       apply: (next: World) => { applied.push(next); },
       commit: (next: World) => { committed.push(next); },
-      refreshPlan: () => undefined,
     };
     return { controls: new TruckControls(h as never), applied, committed };
   }
@@ -323,16 +318,5 @@ describe('the Look over button', () => {
     expect(calls.looks).toEqual([npc.id]);
     expect(calls.applied).toEqual([]);
     expect(JSON.stringify(w)).toBe(before);
-  });
-
-  it('waits for the turn to end, then opens', () => {
-    const { w, npc } = lookScene();
-    addState(w, 'sizedUp', w.player.vehicleId, npc.id, { kind: 'none' });
-    const { h, calls } = host(w);
-    const waiting: (() => void)[] = [];
-    new TruckContext({ ...h, playing: () => true, whenTurnEnds: (action) => { waiting.push(action); } }).onCard('lookOver', npc.id);
-    expect(calls.looks).toEqual([]);
-    waiting.forEach((action) => action());
-    expect(calls.looks).toEqual([npc.id]);
   });
 });

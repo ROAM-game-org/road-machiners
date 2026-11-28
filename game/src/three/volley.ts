@@ -149,7 +149,14 @@ export function playCrashes(host: CombatHost, cues: CollisionCues | null, step: 
   }
 }
 
-function playCrash(host: CombatHost, e: CollisionEvent): void {
+export type LiveCrash = Pick<CollisionEvent, "a" | "b" | "impact">;
+
+export function playLiveCrashes(host: CombatHost, crashes: readonly LiveCrash[], events: readonly GameEvent[]): void {
+  for (const c of crashes) playCrash(host, c);
+  for (const e of events) if (e.t === "claymore") playBlast(host, e);
+}
+
+function playCrash(host: CombatHost, e: LiveCrash): void {
   const p = host.eventPoint(e.a);
   if (!p) return;
   host.fx.crash(p);
@@ -161,7 +168,7 @@ export function breakEmphasis(world: Pick<World, "player">, vehicle: string, sho
   return mine ? { side: "mine", accent: true } : PLAIN;
 }
 
-function crashEmphasis(world: Pick<World, "player">, e: CollisionEvent): Emphasis {
+function crashEmphasis(world: Pick<World, "player">, e: LiveCrash): Emphasis {
   const mine = sideOf(world, e.a) === "mine" || sideOf(world, e.b) === "mine";
   return mine ? { side: "mine", accent: true } : { side: "theirs", accent: false };
 }

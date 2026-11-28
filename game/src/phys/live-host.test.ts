@@ -1,0 +1,114 @@
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { LiveHost } from '../three/live-host';
+import { addVehicle, emptyWorld } from '../sim/testkit';
+import type { World } from '../sim/types';
+import { update } from '../sim/world';
+import { initPhysics } from './drive';
+import { LiveWorker, type LiveRequest } from './live-game';
+
+const FRAME_MS = 1000 / 60;
+const BUFFER = 6;
+const GAS = { throttle: 1, steer: 0 } as const;
+
+class FakeWorker {
+  static last: FakeWorker;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror: ((event: { message: string }) => void) | null = null;
+  readonly posted: { kind: string }[] = [];
+  private terrain: World['terrain'] | null = null;
+  private readonly inner = new LiveWorker((reply) => this.onmessage?.({ data: reply }));
+
+  constructor(readonly world: World) {
+    FakeWorker.last = this;
+  }
+
+  postMessage(request: { kind: string; terrain?: unknown; ms?: number }): void {
+    this.posted.push(request);
+    if (request.kind === 'terrain') this.terrain = this.world.terrain;
+    else this.inner.handle(request as LiveRequest, this.terrain);
+  }
+}
+
+let source: World;
+
+beforeAll(initPhysics);
+beforeEach(() => {
+  source = emptyWorld();
+  source.vehicles[0].pos = { x: 30, y: 30 };
+  const other = addVehicle(source, 'independent', 'jeep', ['stockEngine'], { x: 36, y: 34 });
+  other.order = { kind: 'through', dest: { x: 120, y: 34 }, pace: 3 };
+  vi.stubGlobal('Worker', function (this: unknown) {
+    return new FakeWorker(source);
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function host(): LiveHost {
+  const h = new LiveHost(source, BUFFER);
+  h.start();
+  return h;
+}
+
+function run(h: LiveHost, frames: number, paused = false) {
+  const all = { boundaries: 0, changed: 0 };
+  const xs: number[] = [];
+  for (let i = 0; i < frames; i++) {
+    const news = h.frame(FRAME_MS, GAS, paused);
+    all.boundaries += news.boundaries;
+    all.changed += news.worldChanged ? 1 : 0;
+    const f = h.frameOf(source.vehicles[0].id);
+    if (f) xs.push(f.pos.x);
+  }
+  return { ...all, xs };
+}
+
+it('moves the player forward every frame without going back, and ticks the world once per second', () => {
+  const h = host();
+  const { boundaries, xs } = run(h, 150);
+  expect(xs.length).toBeGreaterThan(100);
+  for (let i = 1; i < xs.length; i++) expect(xs[i]).toBeGreaterThanOrEqual(xs[i - 1]);
+  expect(xs.at(-1)).toBeGreaterThan(xs[0]);
+  expect(boundaries).toBe(2);
+  expect(h.world.vehicles[0].pos.x).toBeGreaterThan(30);
+  expect(h.stepFraction()).toBeGreaterThan(0);
+});
+
+it('keeps the damage the sim made and gets the order when a command lands mid-second', () => {
+  const h = host();
+  run(h, 20);
+  const target = source.vehicles[1].id;
+  const next = update(h.world, (w) => void (w.vehicles[0].weaponOrders = { gun: { targetId: target, aim: 'body' } }));
+  h.command(next);
+  run(h, 10);
+  h.frame(FRAME_MS, GAS, true);
+  run(h, 20, true);
+  expect(h.synced()).toBe(true);
+  expect(h.world.vehicles[0].weaponOrders.gun.targetId).toBe(target);
+  expect(h.world.vehicles[0].pos.x).toBeGreaterThan(30);
+});
+
+it('plays out to the synced step on pause, applies commands locally, then resumes with the changed world', () => {
+  const h = host();
+  run(h, 40);
+  run(h, 30, true);
+  expect(h.synced()).toBe(true);
+  const turn = h.world.turn;
+  const before = h.frameOf(source.vehicles[0].id);
+  run(h, 5, true);
+  expect(h.frameOf(source.vehicles[0].id)).toEqual(before);
+  const next = update(h.world, (w) => void (w.vehicles[0].lastHitBy = 'raider'));
+  h.command(next);
+  expect(h.world).toBe(next);
+  h.frame(FRAME_MS, GAS, false);
+  expect(h.synced()).toBe(false);
+  expect(FakeWorker.last.posted.map((p) => p.kind)).toContain('live-resume');
+  run(h, 90);
+  expect(h.world.turn).toBeGreaterThan(turn);
+  expect(h.world.vehicles[0].lastHitBy).toBe('raider');
+});
+
+it('fails loudly when the worker reports an error', () => {
+  const h = host();
+  expect(() => FakeWorker.last.postMessage({ kind: 'live-tick', ms: -1 })).toThrow(/Live worker failed/);
+  expect(() => h.frame(FRAME_MS, GAS, false)).toThrow(/Live worker failed/);
+});

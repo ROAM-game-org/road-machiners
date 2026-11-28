@@ -1,10 +1,10 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addVehicle, emptyWorld } from '../sim/testkit';
 import type { World } from '../sim/types';
 import { update } from '../sim/world';
 import { initPhysics } from './drive';
 import { TURN_STEPS } from './frames';
-import { LiveGame } from './live-game';
+import { applyWorldPatch, LiveGame, LiveWorker, worldPatch, type LiveReply, type LiveRequest, type LiveStepEntry } from './live-game';
 
 beforeAll(async () => {
   await initPhysics();
@@ -64,6 +64,15 @@ describe('LiveGame', () => {
     expect(next.vehicles[0].pos).not.toEqual(oldPos);
   });
 
+  it('closes the second after a command that handed over a cloned world', () => {
+    const live = started(scene());
+    live.advance(30, GAS);
+    live.command((w) => update(w, () => {}));
+    const turn = live.world.turn;
+    expect(live.advance(TURN_STEPS, GAS).closed).toHaveLength(1);
+    expect(live.world.turn).toBe(turn + 1);
+  });
+
   it('stops stepping while a radio call is open and resumes once it ends', () => {
     const w = scene();
     const live = started(w);
@@ -72,5 +81,126 @@ describe('LiveGame', () => {
     expect(live.advance(5, GAS).steps).toBe(0);
     live.world.player.call = null;
     expect(live.advance(5, GAS).steps).toBe(5);
+  });
+});
+
+describe('world patch', () => {
+  it('keeps the damage the sim made meanwhile and adds the weapon order', () => {
+    const before = scene();
+    const ordered = update(before, (w) => {
+      w.vehicles[0].weaponOrders = { gun: { targetId: before.vehicles[1].id, aim: 'body' } };
+      w.events.push({ t: 'info', note: { id: 'overdriveCutOut' } });
+    });
+    const patch = worldPatch(before, ordered);
+    expect(patch.ops).toEqual([{ path: ['vehicles', before.vehicles[0].id, 'weaponOrders', 'gun'], value: { targetId: before.vehicles[1].id, aim: 'body' } }]);
+    const live = structuredClone(before);
+    live.vehicles[0].lastHitBy = 'raider';
+    live.vehicles[1].pos = { x: 99, y: 99 };
+    live.events.push({ t: 'info', note: { id: 'setDown' } });
+    applyWorldPatch(live, patch);
+    expect(live.vehicles[0].lastHitBy).toBe('raider');
+    expect(live.vehicles[1].pos).toEqual({ x: 99, y: 99 });
+    expect(live.vehicles[0].weaponOrders.gun.targetId).toBe(before.vehicles[1].id);
+    expect(live.events.map((e) => e.t)).toEqual(['info', 'info']);
+  });
+
+  it('matches vehicles by id, adds new ones, removes gone ones and skips a gone vehicle edit', () => {
+    const before = scene();
+    const [mine, other] = before.vehicles;
+    const after = update(before, (w) => {
+      w.vehicles = [w.vehicles[1], addVehicle(w, 'independent', 'jeep', ['stockEngine'], { x: 50, y: 50 })];
+    });
+    const fresh = after.vehicles[1];
+    const patch = worldPatch(before, after);
+    const live = structuredClone(before);
+    live.vehicles = [live.vehicles[1], live.vehicles[0]];
+    applyWorldPatch(live, patch);
+    expect(live.vehicles.map((v) => v.id)).toEqual([other.id, fresh.id]);
+    const edit = update(before, (w) => void (w.vehicles[0].heading = 2));
+    const gone = structuredClone(before);
+    gone.vehicles = gone.vehicles.filter((v) => v.id !== mine.id);
+    applyWorldPatch(gone, worldPatch(before, edit));
+    expect(gone.vehicles.map((v) => v.id)).toEqual([other.id]);
+  });
+
+  it('replaces a changed array whole and ignores terrain and obstacles', () => {
+    const before = scene();
+    const after = structuredClone(before);
+    after.vehicles[0].trail = [{ x: 1, y: 2, heading: 0 }];
+    after.obstacles = [];
+    after.terrain.size += 1;
+    const patch = worldPatch(before, after);
+    expect(patch.ops.map((op) => op.path.join('/'))).toEqual([`vehicles/${before.vehicles[0].id}/trail`]);
+  });
+});
+
+describe('LiveWorker', () => {
+  const replies: LiveReply[] = [];
+  const language = 'en' as const;
+
+  function worker() {
+    replies.length = 0;
+    const w = scene();
+    const { terrain, obstacles, ...body } = w;
+    const host = new LiveWorker((reply) => void replies.push(reply));
+    const send = (request: LiveRequest) => host.handle(request, terrain);
+    send({ kind: 'live-start', world: body, obstacles, questLanguage: language });
+    return { send, w };
+  }
+
+  const entries = (): LiveStepEntry[] => replies.flatMap((r) => ('entries' in r ? r.entries : []));
+
+  it('steps whole steps for the time of each tick, keeps the remainder and numbers steps globally', () => {
+    const { send } = worker();
+    for (let i = 0; i < 5; i++) send({ kind: 'live-tick', ms: 25, stick: GAS, questLanguage: language });
+    expect(entries().map((e) => e.step)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+  });
+
+  it('owes no time across a slow tick and sends a boundary world with the closed second', () => {
+    const { send } = worker();
+    send({ kind: 'live-tick', ms: 2500, stick: GAS, questLanguage: language });
+    const all = entries();
+    expect(all).toHaveLength(150);
+    expect(all.map((e) => e.step)).toEqual(Array.from({ length: 150 }, (_, i) => i + 1));
+    const boundaries = all.filter((e) => e.boundary);
+    expect(boundaries.map((e) => e.step)).toEqual([TURN_STEPS, 2 * TURN_STEPS]);
+    const world = boundaries[0].boundary!.world;
+    expect('terrain' in world).toBe(false);
+    expect(boundaries[0].boundary!.obstacles.kind).toBe('same');
+    expect(Object.keys(all[0].frames)).toContain(scene().vehicles[0].id);
+  });
+
+  it('answers a pause with the synced world and step, and rejects a tick while paused', () => {
+    const { send } = worker();
+    send({ kind: 'live-tick', ms: 500, stick: GAS, questLanguage: language });
+    send({ kind: 'live-pause' });
+    const synced = replies.find((r) => 'kind' in r && r.kind === 'live-synced');
+    expect(synced).toMatchObject({ step: 30, patches: 0 });
+    send({ kind: 'live-tick', ms: 100, stick: GAS, questLanguage: language });
+    expect(replies.at(-1)).toMatchObject({ live: true, error: expect.stringContaining('while paused') });
+    send({ kind: 'live-resume', world: null });
+    send({ kind: 'live-tick', ms: 100, stick: GAS, questLanguage: language });
+    expect(entries().at(-1)?.step).toBe(36);
+  });
+
+  it('applies a patch without losing the damage made in the open second', () => {
+    const { send, w } = worker();
+    send({ kind: 'live-tick', ms: 500, stick: GAS, questLanguage: language });
+    const ordered = update(w, (d) => void (d.vehicles[0].weaponOrders = { gun: { targetId: w.vehicles[1].id, aim: 'body' } }));
+    send({ kind: 'live-patch', patch: worldPatch(w, ordered) });
+    send({ kind: 'live-pause' });
+    const synced = replies.at(-1);
+    if (!synced || !('world' in synced)) throw new Error('no synced reply');
+    expect(synced.patches).toBe(1);
+    expect(synced.world.vehicles[0].weaponOrders.gun.targetId).toBe(w.vehicles[1].id);
+    expect(synced.world.vehicles[0].pos.x).toBeGreaterThan(30);
+  });
+
+  it('answers a failure as an error reply', () => {
+    const w = new LiveWorker((reply) => void replies.push(reply));
+    replies.length = 0;
+    w.handle({ kind: 'live-tick', ms: 10, stick: null, questLanguage: language }, null);
+    expect(replies).toEqual([{ live: true, error: expect.stringContaining('live-start') }]);
+    vi.restoreAllMocks();
   });
 });

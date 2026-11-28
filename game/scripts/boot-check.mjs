@@ -148,7 +148,7 @@ async function freshGame(browser, viewport) {
   await shot(page, `${SHOT_PREFIX}${viewport.name}-playing.png`);
   expect(await page.evaluate(() => getComputedStyle(document.querySelector('#report .feedback')).display === 'none'), `${viewport.name}: the page report corner is hidden in play`);
   const turn = await page.evaluate(() => window.__ROAM__.state.turn);
-  await page.evaluate(() => window.__ROAM__.endTurn());
+  await page.evaluate(() => { void window.__ROAM__.endTurn(); });
   await page.waitForFunction((from) => window.__ROAM__.state.turn > from || document.body.innerText.includes('The game crashed'), turn, { timeout: BOOT_LIMIT_MS });
   expect(await page.evaluate(() => !document.body.innerText.includes('The game crashed')), `${viewport.name}: no crash screen after the first turn`);
   expect(errors.length === 0, `${viewport.name}: no page errors ${errors.join('; ')}`);
@@ -483,7 +483,7 @@ async function droppedWorker(browser, viewport) {
   await page.route('**/phys/turn-worker.ts*', (route) => (++seen <= 2 ? route.abort('failed') : route.continue()));
   await page.goto(playUrl(url));
   await cleared(page);
-  await page.evaluate(() => window.__ROAM__.endTurn());
+  await page.evaluate(() => { void window.__ROAM__.endTurn(); });
   const played = await page.waitForFunction(() => window.__ROAM__.state.turn > 1, null, { timeout: BOOT_LIMIT_MS }).then(() => true, () => false);
   expect(played, `${viewport.name}: a turn runs after the worker script dropped`);
   expect((await page.locator('.crash-screen').count()) === 0, `${viewport.name}: a short worker drop shows no crash screen`);
@@ -498,7 +498,7 @@ async function lostWorker(browser, viewport) {
   await page.route('**/phys/turn-worker.ts*', (route) => route.abort('failed'));
   await page.goto(playUrl(url));
   await cleared(page);
-  await page.evaluate(() => window.__ROAM__.endTurn());
+  await page.evaluate(() => { void window.__ROAM__.endTurn(); });
   await page.waitForSelector('.crash-screen', { timeout: BOOT_LIMIT_MS });
   await shot(page, `${SHOT_PREFIX}${viewport.name}-worker-lost.png`);
   const title = await page.textContent('.crash-title');

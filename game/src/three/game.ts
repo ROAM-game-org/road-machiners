@@ -1,39 +1,33 @@
-import { combatFrameMs, playedKph, playbackWorld, timedUiStale, shownTimedVehicles, untimedDestroyed, combatEventPoint } from './timed-display';
+import { combatEventPoint } from './timed-display';
 
 import * as THREE from "three";
-import { CONFIG } from "../config";
 import { QUESTS, relanguageQuest } from "../sim/quests";
 import { getSearchAction } from "../ui/hud-readout";
 import { PHYSICS } from "../data/physics";
+import { restFrame, TURN_STEPS, type Break } from "../phys/drive";
+import { kph } from "../ui/units";
 import {
-  restFrame,
-  TURN_STEPS,
-  type DriveSnapshot,
-  type TurnResult,
-} from "../phys/drive";
-import {
-  framePoints, staleFrame,
+  framePoints,
   groundPoint,
   toMap,
-  type TurnFrames,
   type V3,
   type VehicleFrame,
 } from "../phys/frames";
-import { driveSnapshotOf, type PreparedTurn } from "../phys/turn";
+import type { LiveSight } from "../phys/turn";
 import { isPlayerTruck, playerVehicle, vehicleById } from "../sim/damage";
 import { landingScreen } from "./landing-screen";
 
 import { inOverdrive, isStranded, vehicleStats } from "../sim/stats";
-import { zoneHalfAngle, zoneSpeedOf } from "../sim/steering";
-import type { Vehicle, World } from "../sim/types";
+import type { GameEvent, Vehicle, World } from "../sim/types";
 import { playerSeenPropTiles, playerSees, tileOf } from "../sim/vision";
 import type { Vec } from "../sim/vec";
 import { TERRAIN } from "../data/terrain";
 import { isTowed, setBeacon, unhitch } from "../sim/tow";
 import { inCombat } from "../sim/combat";
 import { hearsHorn } from "../sim/road-horn";
+import { radioSpeakers } from "../sim/dialogue";
 import { engineOverheating } from "../sim/engine-heat";
-import { Refused, hostileToPlayer, playerCanAct, setMoveOrder, waitsOnPlayer } from "../sim/world";
+import { Refused, hostileToPlayer, playerCanAct, waitsOnPlayer } from "../sim/world";
 import { refusalText } from "../text/names";
 import { TruckContext, TruckControls } from "./truck-controls";
 import { PAL } from "../render/palette";
@@ -49,18 +43,15 @@ import { Minimap } from "../ui/minimap";
 import { minimapSetting } from "../ui/minimap-setting";
 import type { RadioPanel } from "../ui/radio";
 import { aimActions, HoverHold, InspectPin, SLOT_KEYS, toggleBodyAim, vehicleMarks, WeaponPanel, mountedSelection, weaponsForClick } from "../ui/weapons";
-import { TRAVEL_SPEED_CODES } from "../ui/travel-speed";
 import { type CameraRig, KeyPan, TruckFollow } from "./render/camera";
 import type { FogView } from "./render/fog";
 import { Fx3D, TruckFx } from "./render/fx";
-import { aimedTarget, CollisionCues, HornCues, hornSteps, collisionSteps, scoreEventMs, gunfireSeen, hookLine, playCookOff, playCrashes, playShotFx, playUtilitySounds, posesOf, shotAimsOf, breakEmphasis, volleySeen, type CombatHost } from "./volley";
+import { aimedTarget, playCookOff, playLiveCrashes, playLiveRecords, playUtilitySounds, posesOf, shotAimsOf, breakEmphasis, type CombatHost } from "./volley";
 import { Labels, VehicleMarkers } from "./render/labels";
 import type { ObstacleViews } from "./render/obstacles";
 import type { CraterViews } from "./render/craters";
 import { playBreak } from "./render/partDebris";
-import { BreakCues, shownItems, type PartBreak } from "./breakCues";
-import { PathView } from "./render/path";
-import { firstTurnColor, PlanPreparation, throttleColor } from "./plan-preview";
+import { BreakCues, type PartBreak } from "./breakCues";
 import type { RenderScope, SightLimit } from "./render/scope";
 import type { CellStreamer } from "./render/streamer";import type { SiteLights } from "./render/siteLights";
 import { sightAround, type FirstFrameHost, type SceneCore, type WorldViews } from "./world-views";
@@ -72,7 +63,6 @@ import { TruckViews } from "./truck-views";
 import { HoverArcsView, vehicleOrigins, WeaponRangeView } from "./render/weaponRange";
 import { stormTintStyle, WeatherView } from "./render/weather";
 import { stormShare } from "../sim/weather";
-import { ZonesView } from "./render/zones";
 import { installControlSounds, keyPress } from "../ui/control-sound";
 import type { SoundSettings } from "../ui/sound";
 import { CLOUD_SHADOWS } from "./render/cloudShadows";
@@ -87,9 +77,8 @@ import { BeaconPulseView } from "./render/beaconPulse";
 import { SoundRingView } from "./render/soundRing";
 import { reportError } from "./crash";
 import type { GpuContext } from "./gpu-context";
-import { GameSaves, TURN_FAILED_NOTE, type Run } from "./save";
+import { GameSaves, type Run } from "./save";
 import { GameMenu } from "../ui/game-menu";
-import { TurnWait } from "./turn-wait";
 import { unstuckReason } from "../ui/unstuck-reason";
 import { getUnstuck } from "../sim/unstuck";
 import { abandonRun, canAbandonRun } from "../sim/chaos-highway";
@@ -97,7 +86,7 @@ import { confirmEndRun, DeathScreen, deathShows } from "../ui/death";
 import { MIX } from "../data/sounds";
 import type { CombatMusic } from "./combat-music";
 import type { MusicTracks } from "../audio/music-shelf";
-import { ACCENT, computeEngineGlide, EngineStrain, musicPlaceAt, PLAIN, SoundDirector, SoundLoops, stingOf, PanelSounds, TurnCues } from "./sound";
+import { ACCENT, engineGlide, EngineStrain, musicPlaceAt, scoreEventOf, SoundDirector, SoundLoops, stingOf, PanelSounds, TurnCues, type Strain } from "./sound";
 import type { SoundPlayer } from "../audio/player";
 import { cameraSetting, followRenderScale, renderScaleSetting } from "../ui/camera-setting";
 import { isBrowserChord, uiRoot } from "../ui/dom";
@@ -110,15 +99,18 @@ import { PickRing } from "./render/pick-ring";
 import { RescueAreaView } from "./render/rescue-area";
 import { PointerPicker } from "./pointer";
 import { HostileSighting } from "./hostile-sighting";
-import { lightTurnOf, MOVE_MS, nextSightSample, threatsIn, type Travel, turnClockOf, type Playback, type LiveVision, committedWorld } from "./travel";
-import { heldPlayMs, type PlayClock, playbackFrameCapMs } from "./play-clock";
+import { threatsIn } from "./travel";
+import type { LiveFrameNews, LiveHost } from "./live-host";
+import { LiveKeys } from "./live-keys";
 
 
 const PICK_PX = 30;
 
-type TurnPhase = ReturnType<UiHost["getTurnPhase"]>;
+const WASD_CODES: ReadonlySet<string> = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
 
-const stepMs = (step: number) => (step / PHYSICS.stepsPerSecond) * 1000;
+const SPEED_SMOOTH_S = 0.25;
+
+const TURN_MS = (TURN_STEPS / PHYSICS.stepsPerSecond) * 1000;
 
 const GUN_HEIGHT = 1.6;
 
@@ -128,19 +120,16 @@ type GameKey = {
   run: () => void;
   control: (() => HTMLElement | null) | "none";
   noModal?: true;
-  idle?: true;
   inventoryOk?: true;
   screen?: true;
 };
 
 export class Game {
   private world: World;
-  private drive: DriveSnapshot;
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
   private readonly sun = sunLight();
   private readonly sky = new THREE.HemisphereLight();
-  private readonly play: PlayClock;
   private readonly vehicleLights: VehicleLights;
   private readonly siteLights: SiteLights;
   private readonly vignette = Object.assign(document.createElement("div"), {
@@ -164,13 +153,11 @@ export class Game {
   uiStale = false;
   private readonly weather: WeatherView;
   private readonly labels: Labels;
-  private readonly zones = new ZonesView();
   private readonly contacts = new ContactsView();
   private readonly clouds = new CloudViews();
   private readonly utilityAim = new UtilityAim({ world: () => this.world, apply: (next) => this.apply(next), note: (text) => this.hud.refuse(text) });
   private readonly soundRing = new SoundRingView();
   private readonly beaconPulse = new BeaconPulseView();
-  private readonly path: PathView;
   private readonly rescueAreas: RescueAreaView;
   private readonly fx: Fx3D;
   private readonly truckFx: TruckFx;
@@ -185,19 +172,29 @@ export class Game {
   private readonly trucks: TruckViews;
   private readonly radioLights = new RadioLights();
   private readonly reveal = new CallReveal();
-  private playbackEnded = false;
   private frames: Record<string, VehicleFrame> = {};
-  private anim: Playback | null = null;
-  private beforeIndex: { anim: Playback; byId: Map<string, Vehicle> } | null = null;
-  private turnStart: World | null = null;
-  private crashCues: CollisionCues | null = null;
-  private hornCues: HornCues | null = null;
-  private breakCues = new BreakCues([]);
-  private phase: TurnPhase = null;
+  private readonly liveKeys: LiveKeys;
+  private spacePaused = false;
+  private reloading = false;
+  private liveRunning = false;
+  private lastClock: number;
+  private playedMs = 0;
+  private lastDrive: { at: Vec; chassisId: string } | null = null;
+  private strain: Strain = { from: 0, to: 0 };
+  private radioLines: GameEvent[] = [];
+  private lastCommand: World;
+  private shotAims = new Map<string, string>();
+  private readonly blasted = new Set<string>();
+  private liveVisible: Set<number> | null = null;
+  private liveExplored: Uint8Array;
+  private liveEvents: readonly GameEvent[] = [];
+  private liveBreaks: Break[] = [];
+  private turnWaiters: { from: number; resolve: () => void }[] = [];
+  private previousFrames: Record<string, VehicleFrame> = {};
+  private smoothSpeed = 0;
   private readonly weaponRange = new WeaponRangeView(PAL.select, READY_ARC_BIT);
   private readonly hoverArcs: HoverArcsView;
   private readonly markers: VehicleMarkers;
-  private live: LiveVision | null = null;
   private hoverGround: Vec | null = null;
   private touchPreview: Vec | null = null;
   private readonly touch = new TouchGestures();
@@ -209,13 +206,9 @@ export class Game {
   private selected: readonly string[] = [];
   private readonly sightLimit: SightLimit;
   readonly follow: TruckFollow;
-  private planFor: World | null = null;
-  private readonly plans = new PlanPreparation();
   private last = performance.now();
   private framesSeen = 0;
   readonly pace = new FramePace();
-  private readonly turnWait = new TurnWait(() => this.travel.isPlaying(this.anim));
-  private pressedDuringTurn = false;
 
   readonly hud: Hud;
   private minimap: Minimap | null = null;
@@ -229,31 +222,28 @@ export class Game {
   private readonly death: DeathScreen;
   private readonly saves: GameSaves;
 
-  warmPlans(): void {
-    this.plans.warm(this.world);
-  }
-
-  constructor(world: World, run: Run, private readonly view: HTMLElement, overlay: HTMLElement, player: SoundPlayer, readonly music: CombatMusic, private readonly soundSettings: SoundSettings, radio: RadioPanel, core: SceneCore, readonly gpu: GpuContext, private readonly travel: Travel, tracks: MusicTracks, views: WorldViews) {
-    ({ renderer: this.renderer, scene: this.scene, rig: this.rig, shaders: this.shaders, ground: this.ground, props: this.props, play: this.play, vehicleLights: this.vehicleLights } = core);
+  constructor(run: Run, private readonly view: HTMLElement, overlay: HTMLElement, player: SoundPlayer, readonly music: CombatMusic, private readonly soundSettings: SoundSettings, radio: RadioPanel, core: SceneCore, readonly gpu: GpuContext, private readonly live: LiveHost, tracks: MusicTracks, views: WorldViews) {
+    ({ renderer: this.renderer, scene: this.scene, rig: this.rig, shaders: this.shaders, ground: this.ground, props: this.props, vehicleLights: this.vehicleLights } = core);
     this.trucks = new TruckViews(this.scene, this.rebuilds);
     this.picker = new PointerPicker({ world: () => this.world, hit: (x, y, object) => this.rig.hitDistance(x, y, object), views: this.trucks.views, visible: (v) => this.isVehicleVisible(v), radiusPick: (x, y) => this.pickVehicle(x, y)?.id ?? null });
-    this.travel.onTurnWait = (ms, at) => this.pace.noteTurnWait(ms, at);
     this.gpu.onRestored(() => this.screens.inventory.render());
-    this.world = world;
+    this.world = live.world;
+    this.lastCommand = this.world;
+    this.lastClock = this.dayClock();
+    this.liveExplored = this.world.player.explored.slice();
+    this.liveKeys = new LiveKeys((e) => !this.ignoresKey(e) && !this.modalOpen() && !this.death.isShown());
     this.saves = new GameSaves(run, (text) => this.hud.note(this.world, text, "bad", "attention"), (text) => this.hud.note(this.world, text, "dim", "info"));
-    this.drive = driveSnapshotOf(this.world);
     subscribeInputMode(() => this.refreshUi());
     installTips(uiRoot(), touchMode, [overlay]);
     followRenderScale(this.renderer, () => window.devicePixelRatio, () => this.fitView());
-    this.follow = new TruckFollow(this.rig, new KeyPan(this.ignoresKey), this.renderer.domElement);
+    this.follow = new TruckFollow(this.rig, new KeyPan((e) => this.ignoresKey(e) || WASD_CODES.has(e.code)), this.renderer.domElement);
     this.scene.add(this.sky, this.sun, this.sun.target, this.pickRing.mesh);
 
     ({ sightLimit: this.sightLimit, scopes: this.scopes, craters: this.craters, siteLights: this.siteLights, obstacles: this.obstacles, fog: this.fog, shade: this.shade, streamer: this.streamer } = views);
-    this.path = new PathView(this.world.terrain);
     this.rescueAreas = new RescueAreaView(this.world.terrain);
     this.weather = new WeatherView(this.world);
     this.hoverArcs = new HoverArcsView(overlay, this.rig);
-    this.scene.add(this.ground, this.props, this.shade.mesh, this.weather.root, this.zones.root, this.path.root, this.rescueAreas.root, this.weaponRange.root);
+    this.scene.add(this.ground, this.props, this.shade.mesh, this.weather.root, this.rescueAreas.root, this.weaponRange.root);
     this.shaders.drawWavesFrom(() => this.clouds.pulseWaves());
     this.scene.add(this.hoverArcs.root, this.contacts.root, this.clouds.root, this.utilityAim.root, this.soundRing.root, this.beaconPulse.root);
     this.markers = new VehicleMarkers(overlay, this.rig);
@@ -261,13 +251,11 @@ export class Game {
     this.labels = new Labels(overlay);
     this.fx = new Fx3D(this.scene, overlay, this.rig, () => this.world, (layer) => this.shaders.drawInkLayerThrough(layer));
     this.truckFx = new TruckFx(this.fx);
-    this.controls = new TruckControls({ world: () => this.world, apply: (next) => this.apply(next), commit: (next) => { this.world = next; this.refreshUi(); }, refreshPlan: () => this.refreshPlan(), doused: () => { this.truckFx.douse(); this.sound.ui("engine-douse"); this.hud.pushEvents(this.world); }, note: (text) => this.hud.refuse(text), revved: () => this.loops.rev(playerVehicle(this.world).chassisId) });
+    this.controls = new TruckControls({ world: () => this.world, apply: (next) => this.apply(next), commit: (next) => this.commit(next), doused: () => { this.truckFx.douse(); this.sound.ui("engine-douse"); this.hud.pushEvents(this.lastCommand); }, note: (text) => this.hud.refuse(text), revved: () => this.loops.rev(playerVehicle(this.world).chassisId) });
     this.context = new TruckContext({
       world: () => this.world,
-      playing: () => this.anim !== null,
-      whenTurnEnds: (action, key) => this.whenTurnEnds(action, key),
       apply: (next) => this.apply(next),
-      pushEvents: () => this.hud.pushEvents(this.world),
+      pushEvents: () => this.hud.pushEvents(this.lastCommand),
       note: (text) => this.hud.refuse(text),
       openTrade: (id) => this.screens.trade.openWith(id),
       openTown: () => this.screens.town.open(),
@@ -302,18 +290,18 @@ export class Game {
             : null,
         ),
       endRun: () => this.endRun(),
-      autoTravel: () => this.travel.isAuto(this.world),
-      dialogue: { world: () => this.world, inspected: () => this.inspected(), busy: () => this.anim !== null || this.sceneBusy(), sceneBusy: () => this.sceneBusy(), whenTurnEnds: (action, key) => this.whenTurnEnds(action, key), menuOpen: () => this.menu.isOpen(), talk: (next) => this.runRescue(() => next), commit: (next) => { this.world = next; this.saves.logWorld(next); this.refreshUi(); }, log: (next) => this.hud.pushEvents(next), playHorn: (id, delayMs) => this.playHorn(id, delayMs) },
+      autoTravel: () => false,
+      dialogue: { world: () => this.world, inspected: () => this.inspected(), busy: () => this.sceneBusy(), sceneBusy: () => this.sceneBusy(), whenTurnEnds: (action) => action(), menuOpen: () => this.menu.isOpen(), talk: (next) => this.runRescue(() => next), commit: (next) => { this.commit(next); this.saves.logWorld(next); }, log: (next) => this.hud.pushEvents(next), playHorn: (id, delayMs) => this.playHorn(id, delayMs) },
       recenter: () => this.runKey("KeyF", "button"),
       unpin: () => this.unpin(),
       cardAction: (action) => this.context.onCard(action, this.inspected()),
-      ...aimActions({ world: () => this.world, selected: () => this.selected, canAim: () => playerCanAct(this.world), apply: (next) => this.whenTurnEnds(() => this.applyRefusable(next)) }),
+      ...aimActions({ world: () => this.world, selected: () => this.selected, canAim: () => playerCanAct(this.world), apply: (next) => this.applyRefusable(next) }),
     }, radio, this.weapons.deck, this.renderer, this.gpu);
     minimapSetting().subscribe(() => this.syncMinimap());
     this.hitCard = new HitCard(this.hud.getExchangeRoot());
     this.hoverHold.watch(this.hud.getInspectionRoot());
-    const saves = this.saves.menuActions(() => committedWorld(this.world, this.anim));
-    this.menu = new GameMenu(this.hud.systemKey("menu"), { ...saves, unstuck: { reason: () => unstuckReason(this.world, this.screens.quest.isOpen()), run: () => this.whenTurnEnds(() => this.getUnstuckIfAllowed()) } }, () => this.world.setup, this.hud.tipSwitch(), this.hud.feedbackLinks(), this.soundSettings);
+    const saves = this.saves.menuActions(() => this.world);
+    this.menu = new GameMenu(this.hud.systemKey("menu"), { ...saves, unstuck: { reason: () => unstuckReason(this.world, this.screens.quest.isOpen()), run: () => this.getUnstuckIfAllowed() } }, () => this.world.setup, this.hud.tipSwitch(), this.hud.feedbackLinks(), this.soundSettings);
     this.death = new DeathScreen(saves);
 
     this.bindInput();
@@ -326,12 +314,12 @@ export class Game {
   paintMinimap(): void {
     this.minimapPainted = true;
     this.syncMinimap();
-    this.minimap?.update(this.displayWorld());
+    this.minimap?.update(this.world);
   }
 
   private uiHost(): UiHost {
     return {
-      world: () => this.displayWorld(),
+      world: () => this.world,
       menuOpen: () => this.menu.isOpen(),
       apply: (next) => this.applyCommand(next),
       announce: (next) => {
@@ -341,16 +329,16 @@ export class Game {
         if (sting) this.sound.ui(sting);
       },
       selectedWeapons: () => this.selected,
-      selectWeapons: (ids) => this.whenTurnEnds(() => { if (this.modalOpen()) return; this.selected = ids; this.refreshUi(); }),
+      selectWeapons: (ids) => { if (this.modalOpen()) return; this.selected = ids; this.refreshUi(); },
       selectedUtility: () => this.utilityAim.selectedId,
       selectUtility: (id) => this.selectUtility(id),
-      pressTurn: () => this.pressTurn("button"),
-      releaseTurn: () => this.releaseTurn(),
+      pressTurn: () => this.togglePause("button"),
+      releaseTurn: () => {},
       runKey: (code) => this.runKey(code, "button"),
-      whenTurnEnds: (action, key) => this.whenTurnEnds(action, key),
+      whenTurnEnds: (action) => action(),
       searchStock: (id) => this.searchFromLoot(id),
-      autoTravel: () => this.travel.isAuto(this.world), travelSpeedIndex: () => this.travel.getSpeedIndex(), travelPlaySpeed: () => (this.travel.isAuto(this.world) || this.anim !== null ? this.travel.getSpeed() : null), stepTravelSpeed: (delta) => this.travel.stepSpeed(delta),
-      getTurnPhase: () => this.phase,
+      autoTravel: () => false, travelSpeedIndex: () => 0, travelPlaySpeed: () => null, stepTravelSpeed: () => {},
+      getTurnPhase: () => null,
       garageRenders: () => this.hud.garage,
     };
   }
@@ -380,17 +368,18 @@ export class Game {
     return { renderer, drawn: { width: drawn.x, height: drawn.y }, renderScale: renderScaleSetting().scale(), frames: this.pace.summary(), timeline: this.pace.timeline(performance.now()) };
   }
 
-  get busy(): boolean { return this.anim !== null; }
+  get busy(): boolean { return false; }
 
   private applyCommand(next: World): void {
-    if (this.anim && !this.anim.impacts) throw new Error("UI command while a turn plays");
-    if (this.saves.changeMapIfMoved(next)) return;
+    if (this.saves.changeMapIfMoved(next)) {
+      this.reloading = true;
+      return;
+    }
     this.apply(next);
     this.saves.afterCommand(next);
   }
 
   openFullShop(): void {
-    if (this.anim) return;
     this.screens.closeAll(null);
     this.screens.fullShop.open();
   }
@@ -400,16 +389,21 @@ export class Game {
   }
 
   apply(next: World): void {
-    this.travel.pause();
-    this.world = next;
+    this.commit(next);
     this.saves.logWorld(next);
-    if (this.anim && !this.anim.impacts) return this.refreshUi();
     this.hud.logHeld(next, this.reveal.settle(next));
     this.refreshUi();
   }
 
+  private commit(next: World): void {
+    this.lastCommand = next;
+    this.live.command(next);
+    this.world = this.live.world;
+    this.refreshUi();
+  }
+
   private callShown(): boolean {
-    return this.world.player.call !== null && this.anim === null && !this.reveal.holding();
+    return this.world.player.call !== null && !this.reveal.holding();
   }
 
   private fitView(): void {
@@ -419,7 +413,6 @@ export class Game {
     if (!(width > 0 && height > 0)) return;
     this.renderer.setSize(width, height);
     this.rig.resize();
-    this.path.setDrawSize(width, height);
     this.weaponRange.setDrawSize(width, height);
     this.hoverArcs.setDrawSize(width, height);
   }
@@ -436,30 +429,24 @@ export class Game {
     return this.blockingModalOpen() || this.screens.inventoryTime.refuses(this.world);
   }
 
-  private displayWorld(): World {
-    return playbackWorld(this.world, this.anim);
-  }
-
   private refreshUi(): void {
     this.uiStale = false;
     this.menu.refresh();
     const me = playerVehicle(this.world);
     this.selected = mountedSelection(vehicleStats(this.world, me).weapons, this.selected);
-    if (!this.anim) {
-      timed("fog", () => this.fog.update(this.world, playerSeenPropTiles(this.world)));
-      this.shade.update(this.world);
-    }
+    timed("fog", () => this.fog.update(this.world, playerSeenPropTiles(this.world)));
+    this.shade.update(this.world);
     this.syncMinimap();
-    timed("minimap", () => this.minimap?.update(this.displayWorld()));
-    if (!this.anim || this.anim.impacts) this.obstacles.sync(this.world.obstacles, this.world.salvage, this.world.broken);
+    timed("minimap", () => this.minimap?.update(this.world));
+    this.obstacles.sync(this.world.obstacles, this.world.salvage, this.world.broken);
     this.craters.sync(this.world);
-    this.hud.renderTop(this.displayWorld(), this.world);
-    this.hud.renderRescue(this.displayWorld(), this.callShown());
-    if (!this.anim && deathShows(this.world)) this.death.show(this.world);
+    this.hud.renderTop(this.world, this.world);
+    this.hud.renderRescue(this.world, this.callShown());
+    if (deathShows(this.world)) this.death.show(this.world);
     this.weapons.render();
     this.screens.render();
     const { action, count, index, status } = this.context.shown();
-    this.hud.renderAction(action, count, index, this.displayWorld(), () => this.runKey("KeyE", "button"), (step) => this.runKey(step === 1 ? "ArrowRight" : "ArrowLeft", "button"), status);
+    this.hud.renderAction(action, count, index, this.world, () => this.runKey("KeyE", "button"), (step) => this.runKey(step === 1 ? "ArrowRight" : "ArrowLeft", "button"), status);
     this.refreshInfo();
     this.refreshTargetMarkers();
   }
@@ -470,7 +457,7 @@ export class Game {
   }
 
   private refreshInfo(): void {
-    const w = this.displayWorld();
+    const w = this.world;
     const v = w.vehicles.find((x) => x.id === this.inspected() && playerSees(w, x.pos)) ?? null;
     this.hud.showInfo(w, v, v ? hostileToPlayer(w, v) : false, v !== null && this.pin.id === v.id);
     this.hitCard.render(w, v ? v.id : null, this.selected);
@@ -478,18 +465,13 @@ export class Game {
 
   private placeHitCard(): void {
     const f = this.frames[this.inspected() ?? ""];
-    if (this.anim !== null || this.modalOpen() || !f)
+    if (this.modalOpen() || !f)
       return this.hitCard.hide();
     this.hitCard.show();
   }
 
-  private orderPoint(): V3 | null {
-    const order = playerVehicle(this.anim ? this.anim.before : this.world).order;
-    return order === null || order.kind === "brake" ? null : groundPoint(this.world.terrain, order.dest);
-  }
-
   private refreshTargetMarkers(): void {
-    this.markers.refresh(vehicleMarks(this.displayWorld(), this.inspected()));
+    this.markers.refresh(vehicleMarks(this.world, this.inspected()));
   }
 
   private readonly ignoresKey = (e: KeyboardEvent): boolean => isBrowserChord(e) || this.isEditingControl();
@@ -503,7 +485,7 @@ export class Game {
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
     canvas.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "touch") return this.touchDown(e);
-      if (e.button === 0 && !this.clickUtility(e)) this.onLeftClick(e.clientX, e.clientY, e.shiftKey);
+      if (e.button === 0 && !this.clickUtility(e)) this.onLeftClick(e.clientX, e.clientY);
     });
     canvas.addEventListener("pointermove", (e) => e.pointerType === "touch" && this.touchMove(e));
     canvas.addEventListener("pointerup", (e) => e.pointerType === "touch" && this.touchUp(e));
@@ -515,45 +497,22 @@ export class Game {
     });
     canvas.addEventListener("pointerleave", () => this.picker.moveTo(null));
     canvas.addEventListener("wheel", (e) => this.rig.zoomBy(e.deltaY), { passive: true });
-    window.addEventListener("keyup", (e) => {
-      if (e.code === "Space") this.releaseTurn();
-    });
-    window.addEventListener("blur", () => this.travel.pause());
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) this.travel.pause();
-    });
     window.addEventListener("keydown", (e) => {
       if (this.ignoresKey(e) || this.death.isShown()) return;
       if (e.code === "Space" && !this.turnRefused()) {
         e.preventDefault();
-        if (!e.repeat) this.pressTurn("key");
+        if (!e.repeat) this.togglePause("key");
       }
       if (e.code === "Escape" && e.repeat) return;
       this.runKey(e.code, "key");
     });
   }
 
-  private releaseTurn(): void {
-    const now = performance.now();
-    const tapped = this.pressedDuringTurn && !this.travel.isFast(now);
-    this.pressedDuringTurn = false;
-    this.travel.release(now);
-    if (tapped) this.whenTurnEnds(() => this.tapTurnKey(), "turn");
-  }
-
-  private tapTurnKey(): void {
-    this.pressTurn("button");
-    this.releaseTurn();
-  }
-
-  private pressTurn(from: KeySource): void {
+  private togglePause(from: KeySource): void {
     if (this.death.isShown() || this.turnRefused()) return;
     if (from === "key") keyPress(this.weapons.playKey());
-    this.screens.inventoryTime.press();
-    const playing = this.travel.isPlaying(this.anim);
-    const stopsAuto = this.travel.isAuto(this.world);
-    if (this.travel.pressTurn(playing, this.world)) this.endTurn();
-    this.pressedDuringTurn = playing && !stopsAuto;
+    if (this.screens.inventoryTime.holds()) return this.screens.inventoryTime.press();
+    this.spacePaused = !this.spacePaused;
   }
 
   private searchFromLoot(stockId: string): void {
@@ -565,7 +524,6 @@ export class Game {
   private runKey(code: string, from: KeySource): void {
     const key = this.keys[code];
     if (!key || (key.screen && this.menu.isOpen()) || (key.noModal && (key.inventoryOk ? this.blockingModalOpen() : this.modalOpen()))) return;
-    if (key.idle && this.travel.isPlaying(this.anim)) return this.turnWait.defer(() => this.runKey(code, from));
     if (key.inventoryOk && this.screens.inventory.isOpen()) this.screens.inventory.close();
     if (from === "key" && key.control !== "none") keyPress(key.control());
     key.run();
@@ -575,24 +533,23 @@ export class Game {
     KeyF: { run: () => this.follow.recenter(), control: () => this.hud.recenterKey() },
     KeyV: { run: () => cameraSetting().toggle(), control: () => this.menu.cameraKey() },
     KeyQ: { run: () => this.weapons.toggleAuto(), control: () => this.weapons.autoKey(), noModal: true },
-    ...Object.fromEntries(Object.entries(TRAVEL_SPEED_CODES).map(([code, delta]) => [code, { run: () => this.weapons.stepTravelSpeed(delta), control: () => this.weapons.speedKnob(), noModal: true as const }])),
     Digit0: { run: () => this.weapons.toggleAll(), control: () => this.weapons.allKey(), noModal: true },
-    ...Object.fromEntries(Array.from({ length: SLOT_KEYS }, (_, i) => [`Digit${i + 1}`, { run: () => this.weapons.pressKey(i + 1), control: () => this.weapons.slotControl(i + 1), noModal: true as const, idle: true as const }])),
-    KeyE: { run: () => this.context.use(), control: () => this.hud.actionKey(), noModal: true, inventoryOk: true, idle: true },
-    ArrowLeft: { run: () => this.cycleContext(-1), control: () => this.hud.cycleKey(-1), noModal: true, idle: true },
-    ArrowRight: { run: () => this.cycleContext(1), control: () => this.hud.cycleKey(1), noModal: true, idle: true },
-    KeyR: { run: () => this.controls.toggleManual(), control: () => this.hud.manualSwitch(), noModal: true, idle: true },
-    KeyP: { run: () => this.controls.toggleAutoRepair(), control: "none", noModal: true, idle: true },
-    KeyO: { run: () => this.controls.toggleOverdrive(), control: () => this.hud.overdriveSwitch(), noModal: true, idle: true },
-    KeyG: { run: () => this.controls.douseEngine(), control: () => this.hud.coolKey(), noModal: true, idle: true },
-    KeyU: { run: () => this.controls.firstAid(), control: "none", noModal: true, idle: true },
+    ...Object.fromEntries(Array.from({ length: SLOT_KEYS }, (_, i) => [`Digit${i + 1}`, { run: () => this.weapons.pressKey(i + 1), control: () => this.weapons.slotControl(i + 1), noModal: true as const }])),
+    KeyE: { run: () => this.context.use(), control: () => this.hud.actionKey(), noModal: true, inventoryOk: true },
+    ArrowLeft: { run: () => this.cycleContext(-1), control: () => this.hud.cycleKey(-1), noModal: true },
+    ArrowRight: { run: () => this.cycleContext(1), control: () => this.hud.cycleKey(1), noModal: true },
+    KeyR: { run: () => this.controls.toggleManual(), control: () => this.hud.manualSwitch(), noModal: true },
+    KeyP: { run: () => this.controls.toggleAutoRepair(), control: "none", noModal: true },
+    KeyO: { run: () => this.controls.toggleOverdrive(), control: () => this.hud.overdriveSwitch(), noModal: true },
+    KeyG: { run: () => this.controls.douseEngine(), control: () => this.hud.coolKey(), noModal: true },
+    KeyU: { run: () => this.controls.firstAid(), control: "none", noModal: true },
     KeyL: { run: () => this.controls.toggleHeadlights(), control: () => this.hud.lightsSwitch(), noModal: true },
-    KeyN: { run: () => this.context.onCard('mark', this.inspected()), control: () => this.hud.cardKey("N"), noModal: true, idle: true },
-    KeyB: { run: () => this.context.onCard('lookOver', this.inspected()), control: () => this.hud.cardKey("B"), noModal: true, idle: true },
-    KeyC: { run: () => this.screens.toggleCharacter("skills"), control: () => this.hud.systemKey("character"), idle: true, screen: true },
-    KeyM: { run: () => hasExplorationMap(this.world) && this.screens.toggleCharacter("map"), control: () => this.hud.systemKey("map"), idle: true, screen: true },
-    KeyJ: { run: () => (this.screens.journal.sideForm() ? this.screens.toggle(this.screens.journal) : this.whenTurnEnds(() => this.screens.toggle(this.screens.journal))), control: () => this.hud.systemKey("journal"), screen: true },
-    KeyI: { run: () => (this.screens.inventory.isOpen() ? this.screens.toggle(this.screens.inventory) : this.whenTurnEnds(() => this.screens.toggle(this.screens.inventory))), control: () => this.hud.systemKey("car"), screen: true },
+    KeyN: { run: () => this.context.onCard('mark', this.inspected()), control: () => this.hud.cardKey("N"), noModal: true },
+    KeyB: { run: () => this.context.onCard('lookOver', this.inspected()), control: () => this.hud.cardKey("B"), noModal: true },
+    KeyC: { run: () => this.screens.toggleCharacter("skills"), control: () => this.hud.systemKey("character"), screen: true },
+    KeyM: { run: () => hasExplorationMap(this.world) && this.screens.toggleCharacter("map"), control: () => this.hud.systemKey("map"), screen: true },
+    KeyJ: { run: () => (this.screens.journal.sideForm() ? this.screens.toggle(this.screens.journal) : this.screens.toggle(this.screens.journal)), control: () => this.hud.systemKey("journal"), screen: true },
+    KeyI: { run: () => (this.screens.inventory.isOpen() ? this.screens.toggle(this.screens.inventory) : this.screens.toggle(this.screens.inventory)), control: () => this.hud.systemKey("car"), screen: true },
     Escape: { run: () => this.escape(), control: () => this.escapeControl() },
   };
 
@@ -616,18 +573,10 @@ export class Game {
   }
 
   private selectUtility(id: string | null): void {
-    this.whenTurnEnds(() => {
-      if (id !== null && this.modalOpen()) return;
-      this.utilityAim.select(id);
-      this.refreshUi();
-    });
+    if (id !== null && this.modalOpen()) return;
+    this.utilityAim.select(id);
+    this.refreshUi();
   }
-
-  private updateStopCue(): void {
-    if (this.picker.updateCue(this.canClick())) this.renderer.domElement.style.cursor = this.picker.stopCue ? "pointer" : "";
-  }
-
-  private canClick(): boolean { return !this.anim && this.canOrder(); }
 
   private canOrder(): boolean { return !this.modalOpen() && playerCanAct(this.world); }
 
@@ -666,16 +615,8 @@ export class Game {
       case "tap":
         return this.touchTap(intent.x, intent.y);
       case "hold":
-        return this.touchHold(intent.x, intent.y);
+        return this.touchTap(intent.x, intent.y);
     }
-  }
-
-  private touchHold(x: number, y: number): void {
-    const action = this.picker.action(x, y);
-    const point = this.canOrder() && this.utilityAim.pointPending();
-    if (this.modalOpen() || action.kind !== "ground" || point) return this.touchTap(x, y);
-    const p = this.rig.groundUnder(x, y, this.ground);
-    if (this.canOrder() && p) this.controls.order(p, true);
   }
 
   private touchTap(x: number, y: number): void {
@@ -704,31 +645,17 @@ export class Game {
         return;
       case "place":
         this.hoverGround = null;
-        this.whenTurnEnds(() => this.utilityAim.click(tap.at));
+        this.utilityAim.click(tap.at);
         return;
       case "click":
-        return this.onLeftClick(x, y, false);
+        return this.onLeftClick(x, y);
     }
   }
 
-  private onLeftClick(x: number, y: number, stop: boolean): void {
+  private onLeftClick(x: number, y: number): void {
     if (this.modalOpen()) return;
     const action = this.picker.action(x, y);
-    if (action.kind === "vehicle") return this.clickVehicle(action.id);
-    if (!this.canOrder()) return;
-    switch (action.kind) {
-      case "stop":
-        return this.apply(setMoveOrder(this.world, { kind: "brake" }));
-      case "own":
-        return;
-      case "ground": {
-        const p = this.rig.groundUnder(x, y, this.ground);
-        if (p) this.controls.order(p, stop);
-        return;
-      }
-      default:
-        throw new Error(`Unknown pointer action ${JSON.stringify(action)}`);
-    }
+    if (action.kind === "vehicle") this.clickVehicle(action.id);
   }
 
   private inspected(): string | null { return this.pin.id ?? this.hovered; }
@@ -740,11 +667,7 @@ export class Game {
 
   private clickUtility(e: MouseEvent): boolean {
     if (this.modalOpen() || !playerCanAct(this.world)) return false;
-    const at = this.rig.groundUnder(e.clientX, e.clientY, this.ground);
-    if (!this.travel.isPlaying(this.anim)) return this.utilityAim.click(at);
-    if (!this.utilityAim.pointPending()) return false;
-    this.turnWait.defer(() => this.utilityAim.click(at));
-    return true;
+    return this.utilityAim.click(this.rig.groundUnder(e.clientX, e.clientY, this.ground));
   }
 
   private clickVehicle(id: string): void {
@@ -754,7 +677,7 @@ export class Game {
 
   private aimVehicle(id: string): void {
     if (this.selected.length === 0 || !this.canOrder()) return;
-    this.whenTurnEnds(() => this.aimVehicleNow(id));
+    this.aimVehicleNow(id);
   }
 
   private aimVehicleNow(id: string): void {
@@ -785,7 +708,7 @@ export class Game {
   private isVehicleVisible(v: Vehicle): boolean {
     if (isPlayerTruck(this.world, v)) return true;
     const f = this.frames[v.id];
-    if (this.live && f) return this.live.visible.has(tileOf(this.world, toMap(f.pos)));
+    if (this.liveVisible && f) return this.liveVisible.has(tileOf(this.world, toMap(f.pos)));
     return playerSees(this.world, v.pos);
   }
 
@@ -824,137 +747,28 @@ export class Game {
     if (this.pin.id === null) this.onInspectChange();
   }
 
-  endTurn(): void {
-    if (this.travel.isPlaying(this.anim) || this.turnRefused() || this.world.player.state === "dead") return;
-    this.travel.request(this.world, this.drive);
+  endTurn(): Promise<void> {
+    const from = this.world.turn;
+    this.spacePaused = false;
+    return new Promise((resolve) => this.turnWaiters.push({ from, resolve }));
   }
 
-  private updateTravel(): void {
+  private updateSighting(): void {
     const threats = threatsIn(this.world).filter((v) => this.isVehicleVisible(v)).map((v) => v.id);
     const { sighted } = this.hostileSighting.observe(this.world.turn, threats);
     this.screens.inventoryTime.closeOn(this.world, sighted || this.blockingModalOpen());
     this.sightingToSound ||= sighted;
     this.follow.noteDanger(threats.length > 0);
-    this.travel.updateWorld(this.world, sighted);
   }
 
   holdSaves(): void {
     this.saves.noteError();
   }
 
-  private failTurn(err: unknown): void {
-    this.travel.abandon(this.world);
-    this.saves.noteError();
-    this.hud.note(this.world, TURN_FAILED_NOTE, "bad", "attention");
-    reportError(err);
-    this.refreshUi();
-  }
-
-  private tryBeginTurn(now: number, wasPlaying: boolean): "began" | "none" | "failed" {
-    try {
-      const held = this.holdsTime();
-      const prepared = this.anim ? null : timed("take-ready", () => this.travel.takeReady(this.world, this.drive, now, held));
-      if (prepared) this.beginTurn(prepared, now, this.travel.getRemainder(wasPlaying));
-      return prepared ? "began" : "none";
-    } catch (err) {
-      this.failTurn(err);
-      return "failed";
-    }
-  }
-
-  private beginTurn(prepared: PreparedTurn, now: number, elapsed: number): void {
-    if (this.world.player.quests.live) throw new Error("A turn began under an open scene");
-    const { world: played, playback, towed } = timed("begin-playback", () => this.travel.beginPlayback(this.world, prepared, elapsed, this.frames));
-    const world = timed("relanguage-quest", () => relanguageQuest(played, QUESTS));
-    if (this.saves.changeMapIfMoved(world)) return;
-    this.world = world;
-    timed("log-world", () => this.saves.logWorld(world));
-    this.updateLoops();
-    this.anim = playback;
-    this.turnStart = playback.before;
-    this.saves.beginTurn();
-    this.live = { visible: new Set(this.world.player.visible), explored: playback.before.player.explored.slice(), sight: prepared.sight, shown: -1 };
-    const seen = (id: string) => this.eventPoint(id) !== null;
-    playback.combat = gunfireSeen(this.world.events, seen);
-    playback.volley = volleySeen(this.world.events, seen);
-    const collisions = collisionSteps(world.events, playback.result);
-    this.crashCues = new CollisionCues(collisions);
-    this.hornCues = new HornCues(this.heardRoadHorns(world));
-    playback.shotAims = shotAimsOf(world.events);
-    this.breakCues = new BreakCues(world.events);
-    playback.impactAtMs = Math.max(MOVE_MS, playShotFx(this.combatHost(playback.elapsed), this.breakCues));
-    playUtilitySounds(this.combatHost(), "start");
-    this.sound.timeScoreEvents(world.events, world.player.vehicleId, (e) => scoreEventMs(e, collisions, TURN_STEPS, playback.impactAtMs));
-    if (!towed) this.playDriveSound(playback.result);
-    this.phase = "moving";
-    this.path.clear();
-    this.uiStale = true;
-  }
-
-  private finishMovement(a: Playback, now: number): void {
-    a.moved = true;
-    this.drive = a.result.next;
-    for (const [id, fs] of Object.entries(a.result.frames))
-      this.frames[id] = fs[fs.length - 1];
-    const stopped = this.travel.stopAt(a, this.world, this.frames, now, a.elapsed - MOVE_MS);
-    if (stopped) this.commitStop(stopped);
-    this.live = null;
-    this.phase = a.combat ? "firing" : "results";
-    timed("fog", () => this.fog.update(this.combatFogWorld(), playerSeenPropTiles(this.world)));
-    playCrashes(this.combatHost(), this.crashCues, null);
-    this.playRoadHorns(null);
-    playUtilitySounds(this.combatHost(), "end");
-    this.weapons.render();
-  }
-
-  private commitStop(stopped: { world: World; drive: DriveSnapshot; leftMs: number }): void {
-    [this.world, this.drive] = [stopped.world, stopped.drive];
-    this.saves.logWorld(stopped.world);
-    this.play.stopWithin(stopped.leftMs);
-  }
-
-  private settleLateStop(now: number): void {
-    if (this.anim !== null) return;
-    const stopped = this.travel.settleStop(this.world, this.frames, now);
-    if (!stopped) return;
-    if (!this.play.isMoving()) throw new Error("A late travel stop needs the world clock to move");
-    this.commitStop(stopped);
-  }
-
-  private landImpacts(a: Playback): void {
-    a.impacts = true;
-    this.phase = "results";
-    this.craters.revealAll(this.world.turn);
-    for (const e of this.world.events) {
-      if (!untimedDestroyed(this.world, e)) continue;
-      const p = this.eventPoint(e.vehicle);
-      if (p) this.fx.explode(p);
-    }
-    this.playImpactSounds();
-    this.hud.pushEvents(this.world, this.reveal.landed(this.world));
-    this.openLandingScreen();
-    this.uiStale = true;
-    for (const b of this.breakCues.rest()) this.playBreak(b, null);
-  }
-
   private openLandingScreen(): void {
     const screen = landingScreen(this.world);
     if (screen?.kind === "loot") this.screens.inventory.openLoot(screen.id);
     if (screen?.kind === "look") this.screens.inventory.openLookedOver(this.world, screen.id);
-  }
-
-  private finishPlayback(): void {
-    this.anim = null;
-    this.playbackEnded = true;
-    this.sound.clearScoreEvents();
-    this.crashCues = null;
-    this.breakCues = new BreakCues([]);
-    this.phase = null;
-    this.saves.afterTurn(this.world);
-    this.hud.flushHorn();
-    this.turnWait.release();
-    this.shade.update(this.world);
-    this.uiStale = true;
   }
 
   private getUnstuckIfAllowed(): void {
@@ -965,7 +779,6 @@ export class Game {
   private getUnstuck(): void {
     this.screens.closeAll(null);
     this.runRescue(getUnstuck);
-    this.endTurn();
   }
 
   private endRun(): void {
@@ -977,76 +790,23 @@ export class Game {
 
   private rescueCommand(fn: (w: World) => World | null): void {
     if (this.modalOpen()) return;
-    this.whenTurnEnds(() => {
-      if (this.modalOpen()) return;
-      this.runRescue(fn);
-    });
+    this.runRescue(fn);
   }
 
   private sceneBusy(): boolean {
     return this.screens.quest.isOpen() || (this.world.player.call !== null && !this.callShown());
   }
 
-  whenTurnEnds(action: () => void, key?: string): void {
-    if (this.travel.isPlaying(this.anim)) this.turnWait.defer(action, key);
-    else action();
-  }
-
   private runRescue(fn: (w: World) => World | null): void {
     const next = fn(this.world);
     if (!next) return this.refreshUi();
     this.apply(next);
-    this.hud.pushEvents(this.world);
+    this.hud.pushEvents(next);
   }
 
-  private playHorn(id: string, delayMs: number): void {
+  private playHorn(id: string, delayMs: number, label?: string): void {
     const v = vehicleById(this.world, id), f = this.frames[v.id] ?? restFrame(this.world, v);
-    this.sound.honk({ x: f.pos.x, y: f.pos.y + GUN_HEIGHT, z: f.pos.z }, delayMs, v.chassisId);
-  }
-
-  private heardRoadHorns(world: World) {
-    const me = playerVehicle(world);
-    const hears = (e: { vehicle: string }): boolean => {
-      const honker = world.vehicles.find((v) => v.id === e.vehicle);
-      return !!honker && hearsHorn(me, honker);
-    };
-    return hornSteps(world.events, hears, Math.random);
-  }
-
-  private playRoadHorns(step: number | null): void {
-    for (const e of this.hornCues?.due(step) ?? []) {
-      if (!this.world.vehicles.some((v) => v.id === e.vehicle)) continue;
-      const v = vehicleById(this.world, e.vehicle), f = this.frames[v.id] ?? restFrame(this.world, v);
-      this.sound.honk({ x: f.pos.x, y: f.pos.y + GUN_HEIGHT, z: f.pos.z }, 0, v.chassisId, `${e.cause} ${e.vehicle}`);
-    }
-  }
-
-  private playImpactSounds(): void {
-    for (const e of this.world.events) {
-      const p = untimedDestroyed(this.world, e) && this.eventPoint(e.vehicle);
-      if (p) this.sound.event("explosion", p, 0, 1, ACCENT);
-    }
-    for (const cue of this.turnCues.after(this.world)) this.sound.ui(cue);
-  }
-
-  private playDriveSound(result: Pick<TurnResult, "frames">): void {
-    const me = playerVehicle(this.world);
-    const frames = result.frames[me.id];
-    const g = computeEngineGlide(frames, MOVE_MS / 1000, MIX, inOverdrive(this.world, me));
-    const strain = this.engineStrain.next(this.world.turn, engineOverheating(this.world));
-    const running = g && !isStranded(this.world, me) ? g : null;
-    this.loops.drive(running, me.chassisId, strain);
-    if (running) this.sound.engineStrain(strain);
-    if (g?.brake) this.sound.event("air-brake", frames[0].pos, 0, 1, PLAIN);
-  }
-
-  private updateLoops(): void {
-    const me = playerVehicle(this.world);
-    const at = this.frames[me.id] ? toMap(this.frames[me.id].pos) : me.pos;
-    this.loops.update({ stormShare: stormShare(me), inCombat: inCombat(this.world, me), inQuest: this.screens.quest.isOpen(), place: musicPlaceAt(this.world.terrain, at) });
-    this.loops.engineAt(turnClockOf(this.anim)?.progress ?? 1);
-    if (this.sightingToSound) this.sound.scoreEvent("sighted", 0);
-    this.sightingToSound = false;
+    this.sound.honk({ x: f.pos.x, y: f.pos.y + GUN_HEIGHT, z: f.pos.z }, delayMs, v.chassisId, label);
   }
 
   private playPanelSounds(): void {
@@ -1071,72 +831,28 @@ export class Game {
 
   private eventPoint = (id: string): V3 | null => combatEventPoint(this.world, this.frames, id, GUN_HEIGHT, v => this.canShowCombatVehicle(v));
 
-  private combatHost(startMs = 0): CombatHost {
-    const frames = this.anim?.result.frames ?? {};
-    const poses = posesOf(this.world, frames, { moveMs: MOVE_MS, stepMs: stepMs(1), gunHeight: GUN_HEIGHT }, (v) => this.canShowCombatVehicle(v));
-    return { world: this.world, fx: this.fx, sound: this.sound, eventPoint: (id) => this.eventPoint(id), onBurst: (p) => this.craters.reveal(p), views: this.trucks.views, breakPart: (b, shooter) => this.playBreak(b, shooter), poses, startMs, lineHooked: (shooter, weapon) => hookLine(this.world, this.anim, shooter, weapon) };
+  private combatHost(events: readonly GameEvent[] = this.world.events): CombatHost {
+    const frames = Object.fromEntries(Object.entries(this.frames).map(([id, f]) => [id, [f]]));
+    const poses = posesOf(this.world, frames, { moveMs: TURN_MS, stepMs: TURN_MS / TURN_STEPS, gunHeight: GUN_HEIGHT }, (v) => this.canShowCombatVehicle(v));
+    return { world: { ...this.world, events: [...events] }, fx: this.fx, sound: this.sound, eventPoint: (id) => this.eventPoint(id), onBurst: (p) => this.craters.reveal(p), views: this.trucks.views, breakPart: (b, shooter) => this.playBreak(b, shooter), poses, startMs: 0, lineHooked: () => {} };
   }
 
   private playBreak(b: PartBreak, shooter: string | null): void {
     if (this.eventPoint(b.vehicle) === null) return;
-    if (!this.turnStart) throw new Error(`Part ${b.part} of ${b.vehicle} broke before any turn played`);
-    const p = playBreak(this.world, this.turnStart, this.obstacles.parts, this.fx, this.trucks.views.get(b.vehicle), b);
+    const p = playBreak(this.world, this.world, this.obstacles.parts, this.fx, this.trucks.views.get(b.vehicle), b);
     if (p) this.sound.event("part-broken", p, 0, 1, breakEmphasis(this.world, b.vehicle, shooter));
-    playCookOff(this.combatHost(), b);
-  }
-
-  private refreshPlan(): void {
-    if (this.travel.isAdvancing(this.anim, this.last) || this.planFor === this.world) return;
-    this.planFor = this.world;
-    if (!playerCanAct(this.world)) return this.path.clear();
-    const me = playerVehicle(this.world);
-    if (!me.order && me.speed === 0) return this.path.clear();
-    this.plans.request(this.world, this.drive, me.id);
-  }
-
-  private showPlan(): void {
-    const plan = this.plans.take(this.world);
-    if (plan) this.path.set(plan.turns, firstTurnColor(this.world, playerVehicle(this.world)), plan.course, plan.waypoint);
+    playCookOff(this.combatHost(this.liveEvents), b);
   }
 
   private revealDueCall(): void {
-    const now = performance.now();
-    if (this.playbackEnded) this.reveal.ended(now);
-    this.playbackEnded = false;
-    const due = this.reveal.due(now);
+    const due = this.reveal.due(performance.now());
     if (!due) return;
     this.hud.logHeld(this.world, due);
     this.uiStale = true;
   }
 
-  private flushUi(began: string, phase: TurnPhase): void {
-    if (this.uiStale && began !== "began" && this.phase === phase) this.refreshUi();
-  }
-
-  private advanceTurn(now: number, dt: number): { at: number | null; playMs: number; combatMs: number } {
-    const held = this.holdsTime();
-    if (held) this.travel.pause();
-    const speed = this.travel.paceSpeed(this.world, now, held ? 0 : dt, CONFIG.travelFastSpeed);
-    const clock = this.tickWorldClock(heldPlayMs(dt, this.play.isHeld(), playbackFrameCapMs(speed, CONFIG.playbackHitchMs, MOVE_MS)), speed, now);
-    const wasPlaying = this.anim !== null;
-    const phase = this.phase;
-    this.revealDueCall();
-    this.travel.tickCreep(clock.playMs);
-    let at = this.animStep(now, speed, clock.playMs);
-    this.updateLiveVision(at);
-    this.updateTravel();
-    const began = this.tryBeginTurn(now, wasPlaying);
-    if (began === "failed") return { at, ...clock };
-    if (began === "began") {
-      clock.combatMs = 0;
-      at = this.animStep(now, speed, 0);
-      this.updateTravel();
-    }
-    this.settleLateStop(now);
-    if (!this.travel.isPlaying(this.anim)) this.turnWait.release();
-    if (began !== "began") this.travel.prepareNext(this.world, this.anim, now, this.drive);
-    timed("flush-ui", () => this.flushUi(began, phase));
-    return { at, ...clock };
+  private timePaused(): boolean {
+    return this.spacePaused || this.reloading || this.holdsTime() || this.turnRefused() || this.death.isShown();
   }
 
   private holdsTime(): boolean {
@@ -1147,10 +863,8 @@ export class Game {
     return this.screens.inventoryTime.holds() || this.screens.blockingOpen() || this.menu.isOpen() || this.isEditingControl() || document.hidden || this.gpu.lost();
   }
 
-  private tickWorldClock(realMs: number, speed: number, now: number): { playMs: number; combatMs: number } {
-    const wanted = (this.anim !== null && !this.anim.moved) || this.travel.timeWanted(this.world, now);
-    this.play.coast(realMs, wanted, wanted ? speed : 1);
-    return { playMs: this.play.frameMs(), combatMs: combatFrameMs(this.anim, this.play.frameMs(), MOVE_MS) };
+  private dayClock(): number {
+    return this.world.turn + this.live.stepFraction();
   }
 
   private tick(now: number): void {
@@ -1160,15 +874,33 @@ export class Game {
     if (import.meta.env.DEV) requestAnimationFrame((t) => this.tick(t));
   }
 
-  private showPlayedSpeed(at: number | null): void {
-    this.hud.showSpeed(playedKph(this.anim?.result.frames[playerVehicle(this.world).id], at));
-  }
-
   private drawFrame(): void {
     this.shaders.render(this.timeHeld());
-    this.hud.stepPortraits(this.travel.isPlaying(this.anim), this.screens.inventory.isOpen());
-    this.refreshPlan();
-    this.showPlan();
+    this.hud.stepPortraits(!this.timePaused(), this.screens.inventory.isOpen());
+  }
+
+  startLive(): void {
+    this.live.start();
+    this.liveRunning = true;
+    this.lastClock = this.dayClock();
+  }
+
+  private advanceLive(dt: number): number {
+    if (!this.liveRunning) return 0;
+    const news = timed("live-frame", () => this.live.frame(dt, this.liveKeys.stick(), this.timePaused()));
+    this.world = this.live.world;
+    if (news.worldChanged && news.boundaries === 0) this.uiStale = true;
+    const clock = this.dayClock();
+    const playMs = Math.max(0, clock - this.lastClock) * TURN_MS;
+    this.lastClock = clock;
+    this.playedMs += playMs;
+    this.liveEvents = news.events;
+    this.revealDueCall();
+    this.playNews(news);
+    if (news.boundaries > 0) this.landSecond();
+    this.updateSighting();
+    if (this.uiStale) timed("flush-ui", () => this.refreshUi());
+    return playMs;
   }
 
   private frame(now: number): void {
@@ -1179,42 +911,47 @@ export class Game {
     if (this.framesSeen++ > 0) this.pace.note(dt, now, this.renderer.info.programs?.length ?? 0);
     this.rig.readPlace();
     this.touchIntent(this.touch.tick(now));
-    this.play.beginFrame(this.timeHeld());
-    const { at, playMs, combatMs } = timed("turn-frame", () => {
-      const turn = this.advanceTurn(now, dt);
+    const playMs = timed("live", () => {
+      const ms = this.advanceLive(dt);
       this.shade.advance();
-      return turn;
+      return ms;
     });
     const playDt = playMs / 1000;
-    const step = at === null ? null : Math.floor(at);
-    this.syncVehicles(at, playDt);
-    this.obstacles.play(this.anim, step, this.world, this.frames, playDt);
-    if (step !== null) {
-      playCrashes(this.combatHost(), this.crashCues, step);
-      this.playRoadHorns(step);
-    }
-    this.showPlayedSpeed(at);
+    this.syncVehicles(playDt);
+    this.obstacles.play(this.smashes(playDt), 1, this.world, this.frames, playDt);
+    this.hud.showSpeed(this.liveKph(playDt));
     const truck = this.frames[playerVehicle(this.world).id].pos;
     const sightRadius = sightAround(this.sightLimit, this.streamer, this.world, truck);
     this.rig.leash(truck, sightRadius);
-    this.follow.update(truck, cameraSetting().mode() === "auto" ? this.orderPoint() : null, dt, playMs);
+    this.follow.update(truck, null, dt, playMs);
     this.drawOverlays();
     this.hud.showRecenter(!this.follow.isFollowing());
-    const daylight = daylightAt(lightTurnOf(this.world, this.anim));
-    lightScene(this.sun, this.sky, this.rig.focus(), daylight, this.rig.groundReach(), daylightAt(this.world.turn));    this.scene.background = this.sightLimit.fadeTo(backdropAt(daylight));
-    this.craters.graffiti.light(daylight.sunIntensity);
-    this.fx.light({ sun: this.sun, sky: this.sky });
-    CLOUD_SHADOWS.sync(this.world, lightTurnOf(this.world, this.anim), this.play.frameMs());
-    this.vehicleLights.sync(this.world, this.frames, lightTurnOf(this.world, this.anim), (pos) => this.sightLimit.reaches(pos), truck);
-    this.siteLights.sync(!sunAt(this.world.turn), lightTurnOf(this.world, this.anim), this.rig.camera, (pos) => this.sightLimit.reaches(pos), this.rig.focus(), now, this.world);
-    Object.assign(this.stormTint.style, stormTintStyle(stormShare(playerVehicle(this.world))));
-    this.fx.tick(this.play.frameMs(), dt, this.world, combatMs);
+    this.lightWorld(now, truck, playMs, dt);
     this.playPanelSounds();
-    this.updateLoops();
-    this.weather.sync(this.world, turnClockOf(this.anim));
-    this.weather.advance(this.play.frameMs());
+    this.updateLoops(playDt);
+    this.weather.sync(this.world, null);
+    this.weather.advance(playMs);
     this.labels.update(this.world, this.rig, this.sightLimit);
     for (const scope of this.scopes) scope.update(this.rig.camera, sunCasters(this.sun));
+  }
+
+  private lightWorld(now: number, truck: V3, playMs: number, dt: number): void {
+    const clock = this.dayClock();
+    const daylight = daylightAt(clock);
+    lightScene(this.sun, this.sky, this.rig.focus(), daylight, this.rig.groundReach(), daylightAt(this.world.turn));
+    this.scene.background = this.sightLimit.fadeTo(backdropAt(daylight));
+    this.craters.graffiti.light(daylight.sunIntensity);
+    this.fx.light({ sun: this.sun, sky: this.sky });
+    CLOUD_SHADOWS.sync(this.world, clock, playMs);
+    this.vehicleLights.sync(this.world, this.frames, clock, (pos) => this.sightLimit.reaches(pos), truck);
+    this.siteLights.sync(!sunAt(this.world.turn), clock, this.rig.camera, (pos) => this.sightLimit.reaches(pos), this.rig.focus(), now, this.world);
+    Object.assign(this.stormTint.style, stormTintStyle(stormShare(playerVehicle(this.world))));
+    this.fx.tick(playMs, dt, this.world, playMs);
+  }
+
+  private liveKph(playDt: number): number | null {
+    const speed = this.driveSpeed(playerVehicle(this.world).id, playDt);
+    return speed === null ? null : kph((speed * PHYSICS.turnSeconds) / PHYSICS.metersPerTile);
   }
 
   firstFrame(): FirstFrameHost {
@@ -1232,121 +969,232 @@ export class Game {
   }
 
   private openMap(): void {
-    this.whenTurnEnds(() => this.screens.openCharacter("map"));
+    this.screens.openCharacter("map");
   }
 
-  private updateLiveVision(step: number | null): void {
-    const live = this.live;
+  private updateLiveVision(sight: LiveSight): void {
+    const k = sight.tiles.length - 1;
     const f = this.frames[playerVehicle(this.world).id];
-    if (!live || step === null || !f) return;
-    const k = nextSightSample(live, step);
-    if (k === null) return;
-    const at = toMap(f.pos);
-    const player = { ...this.world.player, visible: live.sight.tiles[k], explored: live.explored };
-    timed("fog", () => this.fog.updateSight({ ...this.world, player }, live.sight.props[k]));
-    timed("minimap", () => this.minimap?.update({ ...this.world, player }, { pos: at, heading: playerVehicle(this.world).heading }));
+    if (k < 0 || !f) return;
+    for (const tiles of sight.tiles) for (const t of tiles) this.liveExplored[t] = 1;
+    this.liveVisible = new Set(sight.tiles[k]);
+    const player = { ...this.world.player, visible: sight.tiles[k], explored: this.liveExplored };
+    timed("fog", () => this.fog.updateSight({ ...this.world, player }, sight.props[k]));
+    timed("minimap", () => this.minimap?.update({ ...this.world, player }, { pos: toMap(f.pos), heading: playerVehicle(this.world).heading }));
   }
 
-  private animStep(now: number, speed: number, ms: number): number | null {
-    const a = this.anim;
-    if (!a) return null;
-    const elapsed = (a.elapsed += ms);
-    this.uiStale = timedUiStale(this.world, elapsed, ms, this.uiStale);
-    this.sound.playDueScoreEvents(elapsed, speed);
-    if (elapsed < MOVE_MS)
-      return (elapsed / 1000) * PHYSICS.stepsPerSecond - 1;
-    if (!a.moved) timed("finish-movement", () => this.finishMovement(a, now));
-    if (elapsed < a.impactAtMs && this.play.isMoving()) return null;
-    if (!a.impacts) timed("land-impacts", () => this.landImpacts(a));
-    this.travel.finishClock(elapsed, Math.min(elapsed, a.impactAtMs));
-    timed("finish-playback", () => this.finishPlayback());
-    return null;
-  }
-
-  private syncVehicles(at: number | null, playDt: number): void {
-    const frames: TurnFrames | null = at === null || !this.anim ? null : this.anim.result.frames;
-    const landed = !this.anim || this.anim.impacts;
-    const glass = daylightAt(lightTurnOf(this.world, this.anim)).glass;
+  private syncVehicles(playDt: number): void {
+    const glass = daylightAt(this.dayClock()).glass;
     const now = performance.now();
     this.radioLights.note(this.world, now, this.callShown());
-    const shown = shownTimedVehicles(this.world, landed, this.anim);
     const hidden: Vehicle[] = [];
-    for (const [i, v] of shown.entries()) {
+    this.previousFrames = this.frames;
+    this.frames = { ...this.frames };
+    for (const [i, v] of this.world.vehicles.entries()) {
       this.pin.note(v, i < this.world.vehicles.length);
-      const f = this.shownFrame(v, this.travel.playedFrame(v, this.anim, at));
+      const f = this.live.frameOf(v.id) ?? restFrame(this.world, v);
       this.frames[v.id] = f;
-      const seen = landed ? this.isVehicleVisible(v) : this.canShowCombatVehicle(v);
+      const seen = this.isVehicleVisible(v);
       if (seen) this.lastSeen.set(v.id, this.world.turn);
       const look = this.lookOf(v, f, seen);
       if (!look) { hidden.push(v); continue; }
-      const before = !landed && this.beforeTruck(v.id);
-      const display = before ? { ...v, items: shownItems(before.items, v.items, this.breakCues.shown(v.id)) } : v;
-      const view = this.trucks.viewOf(v.id, display, seen, this.world.player.paint);
+      const view = this.trucks.viewOf(v.id, v, seen, this.world.player.paint);
       if (!view) continue;
-      view.lamps(vehicleLampsOn(this.world, v, lightTurnOf(this.world, this.anim)));
+      view.lamps(vehicleLampsOn(this.world, v, this.dayClock()));
       view.radio(this.radioLights.lit(v.id, now));
       view.outline(look === "dark");
       view.windows(glass);
       view.pose(f, playDt);
-      view.aim((partId) => this.turretAim(v.id, (before || v).weaponOrders, f, partId));
-      this.truckFx.emit(this.world, display, f, this.travel.trucksRoll(frames !== null), playDt, seen);
+      view.aim((partId) => this.turretAim(v.id, v.weaponOrders, f, partId));
+      this.truckFx.emit(this.world, v, f, playDt > 0, playDt, seen);
     }
     this.pin.settle();
     this.trucks.park(this.world, hidden);
     this.trucks.prune(now, this.world.events);
   }
 
-  private beforeTruck(id: string): Vehicle | undefined {
-    const anim = this.anim!;
-    if (this.beforeIndex?.anim !== anim) this.beforeIndex = { anim, byId: new Map(anim.before.vehicles.map((x) => [x.id, x])) };
-    return this.beforeIndex.byId.get(id);
-  }
-
-  private shownFrame(v: Vehicle, played: VehicleFrame | null | undefined): VehicleFrame {
-    const kept = this.frames[v.id];
-    return played ?? (kept && !staleFrame(kept, v, this.anim !== null) ? kept : restFrame(this.world, v));
-  }
-
   private lookOf(v: Vehicle, f: VehicleFrame, seen: boolean): "full" | "dark" | null {
     if (seen || this.lingers(v)) return "full";
-    return vehicleLampsOn(this.world, v, lightTurnOf(this.world, this.anim)) && this.sightLimit.reaches(f.pos) ? "dark" : null;
+    return vehicleLampsOn(this.world, v, this.dayClock()) && this.sightLimit.reaches(f.pos) ? "dark" : null;
   }
 
   private turretAim(vehicleId: string, orders: Vehicle["weaponOrders"], f: VehicleFrame, partId: string): number | null {
-    const target = this.frames[aimedTarget(this.anim?.shotAims, vehicleId, orders, partId) ?? ""];
+    const target = this.frames[aimedTarget(this.shotAims, vehicleId, orders, partId) ?? ""];
     return target
       ? Math.atan2(target.pos.z - f.pos.z, target.pos.x - f.pos.x)
       : null;
   }
 
+  private smashes(playDt: number): { result: { breaks: Break[]; frames: Record<string, VehicleFrame[]> } } | null {
+    if (playDt <= 0) return null;
+    const frames: Record<string, VehicleFrame[]> = {};
+    for (const b of this.liveBreaks) frames[b.vehicle] ??= this.breakFrames(b.vehicle, playDt);
+    return { result: { breaks: this.liveBreaks.map((b) => ({ ...b, step: 1 })), frames } };
+  }
+
+  private breakFrames(id: string, playDt: number): VehicleFrame[] {
+    const now = this.frames[id];
+    const was = this.previousFrames[id] ?? now;
+    const k = 1 / PHYSICS.stepsPerSecond / playDt;
+    const pos = { x: was.pos.x + (now.pos.x - was.pos.x) * k, y: was.pos.y + (now.pos.y - was.pos.y) * k, z: was.pos.z + (now.pos.z - was.pos.z) * k };
+    return [was, { ...was, pos }];
+  }
+
+  private playNews(news: LiveFrameNews): void {
+    this.liveBreaks = news.breaks;
+    if (news.sight) this.updateLiveVision(news.sight);
+    this.playShots(news);
+    this.playImpacts(news);
+    this.playEvents(news.events, news.destroyed);
+  }
+
+  private playShots(news: LiveFrameNews): void {
+    if (news.records.length + news.destroyed.length + news.events.length === 0) return;
+    const aimed = news.records.flatMap((r) => (r.event ? [r.event] : []));
+    for (const [gun, target] of shotAimsOf([...news.events, ...aimed])) this.shotAims.set(gun, target);
+    const cues = new BreakCues([...news.events]);
+    const host = this.combatHost(news.events);
+    playLiveRecords(host, news.records, news.destroyed, cues);
+    for (const b of cues.rest()) this.playBreak(b, null);
+    for (const id of news.destroyed) this.blasted.add(id);
+    this.scoreShots(aimed);
+  }
+
+  private scoreShots(shots: readonly GameEvent[]): void {
+    const me = this.world.player.vehicleId;
+    for (const e of shots) {
+      const pick = scoreEventOf(e, me);
+      if (pick) this.sound.scoreEvent(pick.kind, 0);
+    }
+  }
+
+  private playImpacts(news: LiveFrameNews): void {
+    const crashes = [...news.crashes, ...news.breaks.map((b) => ({ a: b.vehicle, b: b.prop, impact: b.impact }))];
+    if (crashes.length === 0 && news.events.length === 0) return;
+    const host = this.combatHost(news.events);
+    playLiveCrashes(host, crashes, news.events);
+    playUtilitySounds(host, "start");
+    playUtilitySounds(host, "end");
+  }
+
+  private playEvents(events: readonly GameEvent[], destroyed: readonly string[]): void {
+    if (events.length === 0) return;
+    const me = this.world.player.vehicleId;
+    const radio = events.filter((e) => radioSpeakers([e], me).length > 0);
+    this.radioLines.push(...radio);
+    this.hud.logHeld(this.world, events.filter((e) => !radio.includes(e)));
+    for (const e of events) this.playEventCue(e, me, destroyed);
+  }
+
+  private playEventCue(e: GameEvent, me: string, destroyed: readonly string[]): void {
+    if (e.t === "roadHorn") return this.playRoadHorn(e);
+    if (e.t === "destroyed") this.blastUntimed(e.vehicle, destroyed);
+    if (e.t === "shot") return;
+    const pick = scoreEventOf(e, me);
+    if (pick) this.sound.scoreEvent(pick.kind, 0);
+  }
+
+  private blastUntimed(id: string, destroyed: readonly string[]): void {
+    if (this.blasted.has(id) || destroyed.includes(id)) return;
+    this.blasted.add(id);
+    const p = this.eventPoint(id);
+    if (!p) return;
+    this.fx.explode(p);
+    this.sound.event("explosion", p, 0, 1, ACCENT);
+  }
+
+  private playRoadHorn(e: Extract<GameEvent, { t: "roadHorn" }>): void {
+    const honker = this.world.vehicles.find((v) => v.id === e.vehicle);
+    if (!honker || !hearsHorn(playerVehicle(this.world), honker)) return;
+    this.playHorn(honker.id, 0, `${e.cause} ${e.vehicle}`);
+  }
+
+  private landSecond(): void {
+    this.liveVisible = null;
+    this.liveExplored = this.world.player.explored.slice();
+    this.shotAims.clear();
+    if (this.saves.changeMapIfMoved(this.world)) {
+      this.reloading = true;
+      return;
+    }
+    const world = this.world;
+    this.saves.logWorld(world);
+    timed("fog", () => this.fog.update(this.combatFogWorld(), playerSeenPropTiles(world)));
+    this.craters.revealAll(world.turn);
+    this.strain = this.engineStrain.next(world.turn, engineOverheating(world));
+    for (const cue of this.turnCues.after(world)) this.sound.ui(cue);
+    this.landRadio();
+    this.openLandingScreen();
+    this.saves.afterTurn(world);
+    this.saves.beginTurn();
+    this.hud.flushHorn();
+    this.shade.update(world);
+    this.settleTurnWaiters(world.turn);
+    this.refreshUi();
+  }
+
+  private landRadio(): void {
+    const shown = this.reveal.landed({ ...this.world, events: this.radioLines });
+    this.radioLines = [];
+    this.hud.pushEvents(this.world, shown);
+    this.reveal.ended(performance.now());
+  }
+
+  private settleTurnWaiters(turn: number): void {
+    const due = this.turnWaiters.filter((w) => turn > w.from);
+    this.turnWaiters = this.turnWaiters.filter((w) => !due.includes(w));
+    for (const w of due) w.resolve();
+  }
+
+  private driveSpeed(id: string, playDt: number): number | null {
+    const was = this.previousFrames[id]?.pos;
+    const now = this.frames[id]?.pos;
+    if (!was || !now || !(playDt > 0)) return null;
+    const measured = Math.hypot(now.x - was.x, now.z - was.z) / playDt;
+    const share = 1 - Math.exp(-playDt / SPEED_SMOOTH_S);
+    this.smoothSpeed += (measured - this.smoothSpeed) * share;
+    return this.smoothSpeed;
+  }
+
+  private playDriveSound(playDt: number): void {
+    const me = playerVehicle(this.world);
+    const speed = playDt > 0 ? this.smoothSpeed : 0;
+    const glide = engineGlide(speed, speed, 1, MIX, inOverdrive(this.world, me));
+    const running = glide && !isStranded(this.world, me) && !isTowed(this.world) ? glide : null;
+    this.loops.drive(running, me.chassisId, this.strain);
+    this.loops.engineAt(1);
+  }
+
+  private updateLoops(playDt: number): void {
+    const me = playerVehicle(this.world);
+    const at = this.frames[me.id] ? toMap(this.frames[me.id].pos) : me.pos;
+    this.loops.update({ stormShare: stormShare(me), inCombat: inCombat(this.world, me), inQuest: this.screens.quest.isOpen(), place: musicPlaceAt(this.world.terrain, at) });
+    this.playDriveSound(playDt);
+    if (this.sightingToSound) this.sound.scoreEvent("sighted", 0);
+    this.sightingToSound = false;
+  }
+
   private drawOverlays(): void {
-    this.updateStopCue();
-    const hide =
-      this.travel.isAdvancing(this.anim, this.last) || this.modalOpen();
-    const steer = !hide && playerCanAct(this.world);
-    this.zones.root.visible = steer;
-    this.path.show(steer, this.displayWorld(), this.modalOpen());
+    const hide = this.modalOpen();
     this.rescueAreas.show(this.world, { width: window.innerWidth, height: window.innerHeight });
     this.weaponRange.root.visible = false;
-    this.hoverArcs.follow(this.displayWorld(), this.inspected(), this.frames, this.modalOpen());
+    this.hoverArcs.follow(this.world, this.inspected(), this.frames, hide);
     this.markers.place(this.frames, hide, this.modalOpen());
     this.placeHitCard();
     this.pickRing.follow(this.world, this.hovered, this.frames, hide);
     this.contacts.update(this.world.terrain, this.world.player.contacts, playerVehicle(this.world).pos, this.world.turn, performance.now());
-    this.clouds.update(this.world, this.trucks.views, this.play.nowMs(), turnClockOf(this.anim), this.rig.camera, this.fx.cards);
-    this.utilityAim.draw(this.world, this.world.terrain, this.hoverGround, !steer);
+    this.clouds.update(this.world, this.trucks.views, this.playedMs, null, this.rig.camera, this.fx.cards);
+    this.utilityAim.draw(this.world, this.world.terrain, this.hoverGround, hide || !playerCanAct(this.world));
     const meFrame = this.frames[playerVehicle(this.world).id];
     const listener = meFrame ? toMap(meFrame.pos) : playerVehicle(this.world).pos;
     this.soundRing.update(this.world.terrain, this.world.player.contacts, listener, this.world.turn, performance.now());
     this.beaconPulse.update(this.world.terrain, this.world.player.beacon, listener, performance.now());
-    if (hide) return;
+    if (!hide) this.showWeaponRange();
+  }
+
+  private showWeaponRange(): void {
     const me = playerVehicle(this.world);
-    const s = vehicleStats(this.world, me);
-    const sel = s.weapons.filter((m) => this.selected.includes(m.part.id));
-    this.weaponRange.set(this.world.terrain, vehicleOrigins(me), sel);
-    this.zones.update(this.world.terrain, me.pos, me.heading, zoneSpeedOf(me), zoneHalfAngle(s, me.speed));
-    const hover = this.hoverGround;
-    const color = hover ? throttleColor(this.world, me, hover) : PAL.plan;
-    this.zones.hover(this.world.terrain, hover, color);
+    const selected = vehicleStats(this.world, me).weapons.filter((m) => this.selected.includes(m.part.id));
+    this.weaponRange.set(this.world.terrain, vehicleOrigins(me), selected);
   }
 }
