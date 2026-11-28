@@ -274,6 +274,7 @@ export class TimedDrive {
   rebind(world: World): void {
     this.world = world;
     this.starts?.rebind(world);
+    this.far?.rebind(world);
   }
   step(): void {
     if (!this.state) return;

@@ -2,7 +2,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { PHYSICS } from '../data/physics';
 import { isNear } from '../sim/far';
 import type { World } from '../sim/types';
-import { carsFor, freshResult, isGround, obstacleMap, ownersOf, dropControllers, renewCars, replanCar, stepWindow, syncDrive, Window, type Car, type Drive, type Stepping, type Stick, type TurnResult } from './drive';
+import { carsFor, freshResult, isGround, obstacleMap, ownersOf, dropControllers, renewCars, replanCar, stepWindow, syncDrive, Window, type Break, type Car, type Drive, type Stepping, type Stick, type TurnResult } from './drive';
+import type { Crash } from './contacts';
 import { TURN_STEPS, type VehicleFrame } from './frames';
 import { noteGrounded, WindowStarts, writePose } from './units';
 
@@ -30,6 +31,10 @@ export class LiveRun {
     const frames = this.recent.get(id);
     if (!frames) throw new Error(`Vehicle ${id} has no stepped frame yet`);
     return frames;
+  }
+
+  windowContacts(): { crashes: readonly Crash[]; breaks: readonly Break[] } {
+    return this.window?.contacts ?? { crashes: [], breaks: [] };
   }
 
   step(stickOf: (id: string) => Stick | null): void {

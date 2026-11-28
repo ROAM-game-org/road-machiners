@@ -101,6 +101,11 @@ Approach: build the live game bottom up. PH1 makes physics persistent. PH2 makes
 
 UK1 measured, on the real map with 23 trucks, steady seconds: NPC thinking in `planNpcOrders` about 19 ms, far truck moves in `advanceFar` about 30 ms, `sightAlong` over 60 frames about 10 ms, the rest of `closeTurn` about 9 ms with `discoverSites` the largest part, 60 physics steps about 3 ms. UK2 measured: `prepareRouteTerrain` takes under 1 ms. Route cells build lazily, and the first build near a new place took about 650 ms.
 
+Host decision rule, written before the steady-state measurement in `game/tmp/live-bench7.ts`:
+- If the only steps over a frame that do not overlap a GC pause are spawns and `resync`: `LiveGame` stays on the main thread, spawn gear comes from a worker pool, and `resync` gets fixed.
+- If warm route searches or sight samples still take over a frame on steps with no GC pause, or if steady-state GC pauses exceed 2 frames: `LiveGame` moves into a worker unchanged, and the main thread renders behind a buffer sized from the measured worker spikes.
+- The spawn gear pool runs on its own worker in either case. One gear choice takes about 100 ms.
+
 Frame budget: one 60 Hz frame is 16.7 ms. The tick boundary gets at most half of it, 8 ms, so rendering keeps the other half. Work that does not fit is spread per vehicle over the 60 steps of the second.
 
 ### PH1 — Persistent physics stepper
@@ -140,19 +145,30 @@ Frame budget: one 60 Hz frame is 16.7 ms. The tick boundary gets at most half of
 - Respects: IV1-IV4, PC1.
 - Commit: LiveGame: continuous physics with a per-second rule tick
 
+### PH3b — LiveGame runs in the turn worker
+Measured in `game/tmp/live-bench7.ts` after a full warm-up, with a steady population of 56 to 59 trucks: 1714 of 7200 steps took over 8 ms. NPC thinking took over a frame 369 times, with a median of 14 ms and a maximum of 359 ms. Sight samples did so 355 times, median 10 ms, maximum 538 ms. Every boundary close did, with a median of 47 ms. The host rule therefore picks the worker.
+- 3b.1 `game/src/phys/turn.ts` `startTurnWorker` (modify): live requests go to a `LiveWorker` that holds one `LiveGame`. The worker steps whole steps for the time each tick message brings, and it never drops owed time. It runs `warmUntil` in idle time between ticks.
+  - Requests: `live-start {world, obstacles, questLanguage}`, `live-tick {ms, stick}`, `live-pause`, `live-resume {world | null}`, `live-patch {patch}`.
+  - Replies: `live-news` per tick, carrying per-step frames, combat records, wrecks, crashes, breaks, sight, events and hit vehicles, each tagged with its step. A boundary reply also carries the closed second's world. `live-synced {world, step}` answers a pause.
+- 3b.2 `game/src/phys/live-game.ts` (modify): `worldPatch(before, after)` and `applyWorldPatch(world, patch)` diff and apply at leaf fields. A changed array is replaced whole.
+- 3b.3 `game/src/three/live-host.ts` (create): `LiveHost` is the main-thread side, IF4. It keeps a render clock `LIVE_BUFFER_STEPS` behind the worker, interpolates poses from the buffered step frames, and releases news when the render clock reaches its step.
+  - While running, a command becomes a patch posted to the worker, and the host keeps the command's world optimistically.
+  - A pause stops the worker. The render clock plays out to the worker's last step, and then the synced world becomes exact, so commands behind a modal apply locally. Resume posts the world back if it changed.
+- `LIVE_BUFFER_STEPS` lives in `game/src/config.ts` as 6 steps (100 ms), which covers the 47 ms median boundary close.
+- Respects: IV4, IV5.
+
 ### PH4 — Browser game runs LiveGame
-- 4.1 `game/src/three/game.ts` (modify):
-  - The frame loop adds real time to an accumulator and calls `LiveGame.advance`, unless Space paused it or `turnRefused`, a modal, a call, a scene or the death screen holds time.
-  - Poses come from `LiveGame.frameOf(id, alpha)`.
+- 4.1 `game/src/three/game.ts` (modify), against IF4 only:
+  - The frame loop calls `LiveHost.frame`, unless Space paused it or `turnRefused`, a modal, a call, a scene or the death screen holds time.
+  - Poses come from `LiveHost.frameOf(id)`.
   - Step news plays at once: `playLiveRecords`, wreck blasts, crash sounds, prop smashes through the obstacle views, horns and utility sounds. Projectiles advance by played time.
   - The engine loop follows the player's speed every frame.
   - At each boundary it does what `finishMovement`, `landImpacts` and `finishPlayback` did, minus the per-turn autosave: fog, craters, explosions, `hud.pushEvents`, the call reveal, `openLandingScreen`, shade, the UI refresh and the map change check.
-  - Commands go through `LiveGame.command`.
+  - Commands go through `LiveHost.command`.
   - Time of day reads `turn` plus the step fraction.
   - Removed: `anim`, `Playback`, `beginTurn`, `tryBeginTurn`, `animStep`, `finishMovement`, `landImpacts`, `finishPlayback`, `pressTurn`, `releaseTurn`, `endTurn`, `refreshPlan`, move-order clicks, the path preview, `toggleLive`, `tickLive` and the K key.
   - Space toggles pause.
-- 4.2 `game/src/three/main.ts:331-399` (modify): load Rapier and the route terrain on the main thread, build `LiveGame` from the loaded world, and stop starting the turn worker for play.
-- 4.3 Delete `game/src/three/live-clock.ts` and `game/src/phys/live-second.ts`. Revert the live branch in `startTurnWorker` (`game/src/phys/turn.ts:247-292`).
+- 4.2 `game/src/three/main.ts:331-399` (modify): build `LiveHost` on the turn worker with the loaded world.
 - 4.4 `game/src/three/travel.ts`: delete the parts only the removed playback used, along with their tests. Keep anything other files still import: `TurnFailure`, `isIdleFailure`, `noteIdleFailure` and `workerError`.
 - 4.5 The `window.__ROAM__` debug API: `endTurn()` unpauses and resolves once `turn` rises. Point `game/scripts/boot-check.mjs` and `game/scripts/playtest.mjs` at it.
 - Respects: IV5, IV6.
@@ -180,13 +196,15 @@ Frame budget: one 60 Hz frame is 16.7 ms. The tick boundary gets at most half of
 ### Interfaces
 - IF1 — `LiveRun`: `step(stickOf)`, `takeSecond(): TurnResult`, `resync(w)`, `replan(id)`, `adopt(w)`, `frames` of the last two steps per car.
 - IF2 — `planNpcOrder(world, v)`, `npcPlanners(world)`, `openLiveSecond(w): OpenedTurn`, `closeLiveSecond(w, opened)`, `spreadOverSecond(ids, steps)`.
-- IF3 — `LiveGame`: `advance(stepsDue, stick): LiveStepNews`, `command(fn)`, `frameOf(id, alpha)`, `world`.
+- IF3 — `LiveGame`: `advance(steps, stick | null): LiveStepNews`, `command(fn)`, `frameOf(id, alpha)`, `warmUntil(deadline)`, `world`.
+- IF4 — `LiveHost`: `start()`, `frame(realMs, stick | null, paused): LiveFrameNews`, `world`, `frameOf(id)`, `command(next)`, `synced()`.
 
 ### Interface graph
 - PH1 -> IF1 @ game/src/phys/drive.ts, game/src/phys/units.ts, game/src/phys/live-run.ts, game/src/phys/live-run.test.ts
 - PH2 -> IF2 @ game/src/sim/ai.ts, game/src/sim/world.ts, game/src/sim/live-schedule.ts, game/src/sim/*.test.ts
 - PH3 IF1, IF2 -> IF3 @ game/src/phys/live-game.ts, game/src/phys/live-game.test.ts
-- PH4 IF3 -> @ game/src/three/, game/src/phys/turn.ts, game/src/phys/live-second.ts, game/scripts/
+- PH3b IF3 -> IF4 @ game/src/phys/turn.ts, game/src/phys/live-game.ts, game/src/three/live-host.ts, game/src/config.ts
+- PH4 IF4 -> @ game/src/three/game.ts, game/src/three/main.ts, game/src/three/travel.ts, game/src/three/volley.ts, game/scripts/
 
 ## Conclusion
 
@@ -194,4 +212,5 @@ Frame budget: one 60 Hz frame is 16.7 ms. The tick boundary gets at most half of
 - uplan: plan auto-approved.
 - uplan: per-vehicle NPC thinking and far moves spread over the 60 steps of each second, because both together cost about 50 ms per second.
 - uplan: the tick boundary budget is 8 ms, half of one 60 Hz frame, so rendering keeps the other half.
+- uexecute: `LiveGame` runs in the turn worker behind a 100 ms render buffer, chosen by the host rule written before the steady-state bench. 24% of steps ran over 8 ms on the main thread.
 - uplan: `npm run perf` stays broken, because it measures automatic travel, which real-time play removes.

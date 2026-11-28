@@ -441,6 +441,13 @@ export class FarCombatMotion {
     this.wholeTurn = moving.filter(v => !steps(v));
   }
 
+  rebind(world: World): void {
+    const now = (v: Vehicle): Vehicle => world.vehicles.find(x => x.id === v.id) ?? v;
+    this.world = world;
+    this.moves = this.moves.map(move => ({ ...move, v: now(move.v) }));
+    this.wholeTurn = this.wholeTurn.map(now);
+  }
+
   at(phase: number): void {
     const fraction = phase - this.phase;
     if (fraction < 0) throw new Error('Coarse combat movement cannot go backward');

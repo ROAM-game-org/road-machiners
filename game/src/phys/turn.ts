@@ -69,7 +69,7 @@ export function sightAlong(world: World, points: readonly Vec[]): LiveSight {
   return sight;
 }
 
-function exploreSight(w: World, sight: LiveSight): void {
+export function exploreSight(w: World, sight: LiveSight): void {
   for (const tiles of sight.tiles) for (const idx of tiles) if (w.player.explored[idx] === 0) ownExplored(w.player)[idx] = 1;
 }
 export type PreviewTask = LanguageTask & { meId: string };
@@ -396,7 +396,7 @@ function playerSight(w: World, frames: readonly VehicleFrame[] | undefined): Liv
   return sight;
 }
 
-function exploreBodiless(w: World): void {
+export function exploreBodiless(w: World): void {
   const me = playerVehicle(w);
   if (isNear(w, me)) throw new Error(`Player ${me.id} has a physics body but no frames this turn`);
   exploreSight(w, sightAlong(w, me.trail));
