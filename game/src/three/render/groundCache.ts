@@ -23,6 +23,10 @@ export function groundCacheUniforms(): GroundCacheUniforms {
   };
 }
 
+export function cachePlan(viewChanged: boolean, contentChanged: boolean): { reanchor: boolean; whole: boolean } {
+  return { reanchor: viewChanged, whole: viewChanged || contentChanged };
+}
+
 export class GroundCache {
   private readonly targets = new Map<number, THREE.WebGLRenderTarget>();
   private density = 1;
@@ -38,6 +42,7 @@ export class GroundCache {
   private readonly drawSize = new THREE.Vector2();
   private shift = { x: 0, y: 0 };
   private view = "";
+  private content = "";
   private drawing = false;
 
   constructor(
@@ -93,6 +98,7 @@ export class GroundCache {
 
   forget(): void {
     this.view = "";
+    this.content = "";
     this.lens = "";
   }
 
@@ -113,9 +119,10 @@ export class GroundCache {
     const meterY = 2 / (p[5] * height);
     this.right.setFromMatrixColumn(camera.matrixWorld, 0);
     this.up.setFromMatrixColumn(camera.matrixWorld, 1);
-    const view = `${lens}|${this.density}|${this.signature()}`;
-    const fresh = view !== this.view;
-    if (fresh) this.reanchor(camera);
+    const view = `${lens}|${this.density}`;
+    const content = this.signature();
+    const plan = cachePlan(view !== this.view, content !== this.content);
+    if (plan.reanchor) this.reanchor(camera);
     const offset = this.offset.copy(camera.position).sub(this.anchor);
     const x = Math.round(offset.dot(this.right) / meterX);
     const y = Math.round(offset.dot(this.up) / meterY);
@@ -124,8 +131,9 @@ export class GroundCache {
     camera.updateMatrixWorld();
     const target = this.targetFor(width + 2 * HAZE_REACH_PX, height + 2 * HAZE_REACH_PX);
     const now = visibleArea(x, y, width, height, HAZE_REACH_PX);
-    const areas = fresh ? [now] : exposedAreas(visibleArea(this.shift.x, this.shift.y, width, height, HAZE_REACH_PX), now);
+    const areas = plan.whole ? [now] : exposedAreas(visibleArea(this.shift.x, this.shift.y, width, height, HAZE_REACH_PX), now);
     this.view = view;
+    this.content = content;
     this.shift = { x, y };
     this.uniforms.groundCacheShift.value.set(mod(x, target.width), mod(y, target.height));
     if (areas.length) timed("ground-fill", () => this.fill(camera, target, areas, x, y, width, height));

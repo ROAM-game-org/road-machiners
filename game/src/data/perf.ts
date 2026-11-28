@@ -6,5 +6,5 @@ export const PERF = {
   lone: { every: LONE_THINK_EVERY, playerReach: 300 },
   stream: { budgetMs: 4, leadTiles: 32 },
   boot: { modelsAtOnce: 6 },
-  routes: { idleSliceMs: 8 },
+  routes: { idleSliceMs: 8, playSliceMs: 1 },
 };

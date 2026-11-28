@@ -648,7 +648,7 @@ export class LiveWorker {
     const live = this.live;
     if (token !== this.warming || !live) return;
     try {
-      live.warmUntil(performance.now() + PERF.routes.idleSliceMs);
+      live.warmUntil(performance.now() + (this.paused ? PERF.routes.idleSliceMs : PERF.routes.playSliceMs));
     } catch (error) {
       this.post({ live: true, error: errorText(error) });
       return;
