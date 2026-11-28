@@ -178,16 +178,16 @@ async function optionsKeepsTheReticle(pad) {
 
 async function aSetsRoute(pad) {
   await pad.steerTo(pad.size.width / 2 + 120, pad.size.height / 2 - 90);
-  await pad.press('a');
+  await pad.press('rt');
   await pad.page.waitForTimeout(300);
-  if ((await pad.world()).order === null) pad.fail('A on the ground set no order');
+  if ((await pad.world()).order === null) pad.fail('RT on the ground set no order');
   await pad.shot('order');
 }
 
 async function rtPlaysTurn(pad) {
   const turn = (await pad.world()).turn;
-  await pad.press('rt');
-  await pad.page.waitForFunction((t) => window.__ROAM__.state.turn > t, turn, { timeout: 60000 }).catch(() => pad.fail('RT did not play a turn'));
+  await pad.press('a');
+  await pad.page.waitForFunction((t) => window.__ROAM__.state.turn > t, turn, { timeout: 60000 }).catch(() => pad.fail('A did not play a turn'));
 }
 
 async function mouseLeavesPadMode(pad) {
@@ -210,27 +210,27 @@ async function wakingPressOnlyWakes(pad) {
   if (!(await pad.reticleOn('.system-menu'))) pad.fail(`the reticle did not land on the Menu button at ${JSON.stringify(menu)}, it is at ${JSON.stringify(await pad.reticle())} over ${await pad.page.evaluate(() => { const r = document.querySelector('.pad-reticle').getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.className; })}`);
   await pad.page.mouse.move(pad.size.width / 4, pad.size.height / 4);
   await pad.page.waitForTimeout(200);
-  await pad.press('a');
+  await pad.press('rt');
   await pad.frames(3);
-  if (!(await pad.padMode())) pad.fail('A did not wake pad mode');
-  if (await pad.page.evaluate(() => window.__ROAM__.menu.isOpen())) pad.fail('the A press that woke pad mode also pressed the control under the reticle');
-  await pad.press('a');
+  if (!(await pad.padMode())) pad.fail('RT did not wake pad mode');
+  if (await pad.page.evaluate(() => window.__ROAM__.menu.isOpen())) pad.fail('the RT press that woke pad mode also pressed the control under the reticle');
+  await pad.press('rt');
   await pad.frames(3);
-  if (!(await pad.page.evaluate(() => window.__ROAM__.menu.isOpen()))) pad.fail('A after waking did not press the Menu button');
+  if (!(await pad.page.evaluate(() => window.__ROAM__.menu.isOpen()))) pad.fail('RT after waking did not press the Menu button');
   await pad.press('b');
   await pad.frames(3);
 }
 
-async function leavingReleasesRt(pad) {
+async function leavingReleasesTurn(pad) {
   await pad.tilt([0.5, 0, 0, 0], 2);
-  await pad.setButton('rt', true);
+  await pad.setButton('a', true);
   await pad.page.waitForTimeout(1200);
   await pad.page.mouse.move(pad.size.width / 3, pad.size.height / 2);
   await pad.page.waitForTimeout(200);
   const held = await pad.page.evaluate(() => window.__ROAM__.travel.isFast(performance.now()));
-  await pad.setButton('rt', false);
+  await pad.setButton('a', false);
   await pad.frames(2);
-  if (held) pad.fail('leaving pad mode with RT held kept the turn key held');
+  if (held) pad.fail('leaving pad mode with A held kept the turn key held');
 }
 
 async function heldADragsAnItem(pad) {
@@ -251,7 +251,7 @@ async function heldADragsAnItem(pad) {
   await pad.frames(3);
 }
 
-const STEPS = [startsPadMode, radialSwitchesLights, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesRt];
+const STEPS = [startsPadMode, radialSwitchesLights, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
 
 async function openGame(width, height) {
   const page = await browser.newPage({ viewport: { width, height } });

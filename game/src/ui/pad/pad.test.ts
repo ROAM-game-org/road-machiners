@@ -7,6 +7,7 @@ import {
   nearestTarget,
   padGlyphFor,
   padKeyOf,
+  padRole,
   PadTracker,
   RADIAL_ENTRIES,
   radialPick,
@@ -170,7 +171,22 @@ describe("pad bindings", () => {
     expect(padKeyOf("x", "screen")?.code).toBe("KeyR");
   });
 
+  it("clicks with RT everywhere and plays the turn with A in the world", () => {
+    expect(padRole("rt", "world")).toBe("click");
+    expect(padRole("a", "world")).toBe("turn");
+    expect(padRole("a", "screen")).toBe("click");
+    expect(padRole("rt", "screen")).toBe("click");
+    expect(padRole("lb", "world")).toBeNull();
+  });
+
+  it("leaves the stick clicks off the camera, so a hard push mid-pan never recenters it", () => {
+    expect(padKeyOf("r3", "world")).toBeNull();
+    expect(RADIAL_ENTRIES.some((entry) => entry.code === "KeyF")).toBe(true);
+  });
+
   it("names a glyph only for keys a pad button sends", () => {
+    expect(padGlyphFor("Space")).toBe("A");
+    expect(padGlyphFor("F")).toBeNull();
     expect(padGlyphFor("Esc")).toBe("B");
     expect(padGlyphFor("E")).toBe("X");
     expect(padGlyphFor("C")).toBeNull();

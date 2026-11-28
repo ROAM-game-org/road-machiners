@@ -62,6 +62,14 @@ function openScreens(): Element[] {
   return [...document.querySelectorAll(SCREENS)].filter(onTop);
 }
 
+export function screensNow(): readonly Element[] {
+  return openScreens();
+}
+
+export function sameScreens(before: readonly Element[], now: readonly Element[]): boolean {
+  return before.length === now.length && before.every((screen, i) => screen === now[i]);
+}
+
 function controlTarget(node: Element): PadTarget | null {
   const rect = node.getBoundingClientRect();
   const at = centreOf(rect);

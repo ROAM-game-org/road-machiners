@@ -1,6 +1,6 @@
 import { PAD } from "../../config";
 import { setPadMode } from "../input-mode";
-import { controlTargets, emulatePadCapture, hoverAt, landingTarget, storyOnTop, PadDrag, PadPress, PadRadial, PadReticle, pressKey, scrollAt, sendKey, stepTab, zoomAt } from "./pad-dom";
+import { controlTargets, emulatePadCapture, hoverAt, landingTarget, sameScreens, screensNow, storyOnTop, PadDrag, PadPress, PadRadial, PadReticle, pressKey, scrollAt, sendKey, stepTab, zoomAt } from "./pad-dom";
 import {
   cycledTarget,
   framesActive,
@@ -8,6 +8,7 @@ import {
   movedCursor,
   nearestTarget,
   padKeyOf,
+  padRole,
   PadTracker,
   RADIAL_ENTRIES,
   radialPick,
@@ -54,8 +55,11 @@ export class PadInput {
   private worldAt: Point | null = null;
   private lost: PadTarget | null = null;
   private stuckTarget: PadTarget | null = null;
+  private stuckScreens: readonly Element[] = [];
   private relanding = false;
   private waking = new Set<PadButton>();
+  private clicking: PadButton | null = null;
+  private turning: PadButton | null = null;
   private last = 0;
 
   constructor(private readonly pads: Gamepads) {}
@@ -108,7 +112,9 @@ export class PadInput {
   private leave(): void {
     if (!this.active) return;
     this.active = false;
-    if (this.tracker.frame().down.has("rt") && !this.waking.has("rt")) sendKey("keyup", turnKey());
+    if (this.turning) sendKey("keyup", turnKey());
+    this.turning = null;
+    this.clicking = null;
     this.press.up(false);
     this.drag.end();
     this.radial.close();
@@ -163,14 +169,18 @@ export class PadInput {
     }
     this.stuck = null;
     if (this.place !== "screen") return;
-    this.lost = this.stuckTarget;
+    this.lost = sameScreens(this.stuckScreens, screensNow()) ? this.stuckTarget : null;
     this.relanding = true;
     this.reland();
   }
 
   private reland(): void {
-    const land = this.sameAsLost() ?? landingTarget(this.targets) ?? this.fallback();
+    const land = this.sameAsLost() ?? this.opening() ?? this.fallback();
     if (land) this.moveTo(land);
+  }
+
+  private opening(): PadTarget | null {
+    return this.lost === null ? landingTarget(this.targets) : null;
   }
 
   private sameAsLost(): PadTarget | null {
@@ -178,14 +188,16 @@ export class PadInput {
   }
 
   private fallback(): PadTarget | null {
-    if (this.lost !== null && storyOnTop()) return null;
-    return nearestTarget(this.reticle.where(), this.targets, Infinity);
+    if (this.lost === null) return nearestTarget(this.reticle.where(), this.targets, Infinity);
+    if (storyOnTop()) return null;
+    return nearestTarget(this.reticle.where(), this.targets, PAD.snapPx);
   }
 
 
   private moveTo(target: PadTarget): void {
     this.stuck = target.key;
     this.stuckTarget = target;
+    this.stuckScreens = screensNow();
     this.reticle.place({ x: target.x, y: target.y }, true);
     this.hover();
   }
@@ -203,16 +215,25 @@ export class PadInput {
   }
 
   private pressed(button: PadButton): void {
-    if (button === "a") return this.pressA();
-    if (button === "rt") return sendKey("keydown", turnKey());
+    const role = padRole(button, this.place);
+    if (role === "click") return this.pressClick(button);
+    if (role === "turn") return this.pressTurn(button);
     if (button === "y") return;
     if (this.place === "world") return this.pressedInWorld(button);
     this.pressedOnScreen(button);
   }
 
-  private pressA(): void {
+  private pressClick(button: PadButton): void {
+    if (this.clicking) return;
+    this.clicking = button;
     this.reticle.pressed(true);
     this.press.down(this.reticle.where());
+  }
+
+  private pressTurn(button: PadButton): void {
+    if (this.turning) return;
+    this.turning = button;
+    sendKey("keydown", turnKey());
   }
 
   private pressedInWorld(button: PadButton): void {
@@ -244,19 +265,24 @@ export class PadInput {
     const trucks = this.targets.filter((t) => t.kind === "truck");
     const own = this.targets.find((t) => t.kind === "own") ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 };
     const next = cycledTarget(trucks, own, this.stuck, step);
-    if (!next) return;
-    this.moveTo(next);
-    this.press.down(this.reticle.where());
-    this.press.up(true);
+    if (next) this.moveTo(next);
   }
 
   private released(button: PadButton, held: boolean): void {
-    if (button === "a") {
-      this.reticle.pressed(false);
-      return this.press.up(!held);
-    }
-    if (button === "rt") return sendKey("keyup", turnKey());
+    if (button === this.clicking) return this.releaseClick(held);
+    if (button === this.turning) return this.releaseTurn();
     if (button === "y" && !held) pressKey(INVENTORY_KEY);
+  }
+
+  private releaseClick(held: boolean): void {
+    this.clicking = null;
+    this.reticle.pressed(false);
+    this.press.up(!held);
+  }
+
+  private releaseTurn(): void {
+    this.turning = null;
+    sendKey("keyup", turnKey());
   }
 
   private steerRadial(frame: PadFrame, edges: PadEdges): void {

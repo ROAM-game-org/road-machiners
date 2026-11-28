@@ -102,7 +102,6 @@ const WORLD_KEYS: Partial<Record<PadButton, PadKey>> = {
   x: { code: "KeyE", key: "e" },
   view: { code: "KeyM", key: "m" },
   l3: { code: "KeyV", key: "v" },
-  r3: { code: "KeyF", key: "f" },
   lt: { code: "Digit0", key: "0" },
   left: { code: "ArrowLeft", key: "ArrowLeft" },
   right: { code: "ArrowRight", key: "ArrowRight" },
@@ -118,6 +117,14 @@ export function padKeyOf(button: PadButton, place: PadPlace): PadKey | null {
   return (place === "world" ? WORLD_KEYS : SCREEN_KEYS)[button] ?? null;
 }
 
+export type PadRole = "click" | "turn";
+
+export function padRole(button: PadButton, place: PadPlace): PadRole | null {
+  if (button === "rt") return "click";
+  if (button !== "a") return null;
+  return place === "world" ? "turn" : "click";
+}
+
 export function turnKey(): PadKey {
   return TURN;
 }
@@ -127,10 +134,9 @@ const GLYPHS: Readonly<Record<string, string>> = {
   E: "X",
   I: "Y",
   M: "View",
-  F: "R3",
   V: "L3",
   "0": "LT",
-  Space: "RT",
+  Space: "A",
 };
 
 export function padGlyphFor(keyCap: string): string | null {
@@ -152,6 +158,7 @@ export const RADIAL_ENTRIES: readonly RadialEntry[] = [
   { code: "KeyC", key: "c", label: "help.does.character" },
   { code: "KeyJ", key: "j", label: "help.does.journal" },
   { code: "KeyV", key: "v", label: "help.does.camera" },
+  { code: "KeyF", key: "f", label: "help.does.center" },
 ];
 
 export type Point = { x: number; y: number };

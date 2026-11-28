@@ -78,7 +78,7 @@ describe("key label", () => {
     it("names the pad button for a key the pad has", () => {
       watchPad();
       expect(resolve(keyLabel(t("menu.close"), "Esc"), "en")).toBe("Close [B]");
-      expect(resolve(keyLabel(t("menu.close"), "Space"), "en")).toBe("Close [RT]");
+      expect(resolve(keyLabel(t("menu.close"), "Space"), "en")).toBe("Close [A]");
     });
 
     it("drops the cap of a key no pad button sends", () => {
