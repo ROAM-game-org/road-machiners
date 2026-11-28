@@ -2,7 +2,9 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addVehicle, emptyWorld } from '../sim/testkit';
 import type { World } from '../sim/types';
 import { getResources } from '../sim/resources';
-import { vehicleStats } from '../sim/stats';
+import { isStranded, vehicleStats } from '../sim/stats';
+import { corePart, mountedParts } from '../sim/grid';
+import { addState } from '../sim/states';
 import { update } from '../sim/world';
 import { give } from '../sim/cheats';
 import { initPhysics } from './drive';
@@ -114,9 +116,14 @@ describe('LiveGame', () => {
     expect(live.world.turn).toBe(turn + 1);
   });
 
-  it('lets the stick crawl a stranded truck at its limp speed', () => {
+  it.each([
+    ['an empty tank', (w: World) => (getResources(w, w.vehicles[0]).fuel = 0)],
+    ['a broken engine', (w: World) => (mountedParts(w.vehicles[0], 'engine')[0].hp = 0)],
+    ['a broken transmission', (w: World) => (corePart(w.vehicles[0], 'transmission').hp = 0)],
+  ])('lets the stick crawl a truck stranded by %s at its limp speed', (_cause, strand) => {
     const w = scene();
-    getResources(w, w.vehicles[0]).fuel = 0;
+    strand(w);
+    expect(isStranded(w, w.vehicles[0])).toBe(true);
     const limp = vehicleStats(w, w.vehicles[0]).limpSpeed;
     const live = started(w);
     live.advance(2 * TURN_STEPS, GAS);
@@ -125,6 +132,16 @@ describe('LiveGame', () => {
     const crawled = Math.hypot(live.world.vehicles[0].pos.x - start.x, live.world.vehicles[0].pos.y - start.y) / 2;
     expect(crawled).toBeGreaterThan(limp * 0.5);
     expect(crawled).toBeLessThan(limp * 1.1);
+  });
+
+  it('does not drive the player with the stick while a rope holds the truck', () => {
+    const w = scene();
+    w.vehicles[1].order = null;
+    addState(w, 'drag', w.vehicles[1].id, w.vehicles[0].id, { kind: 'drag', drop: { ...w.vehicles[0].pos } });
+    const live = started(w);
+    const start = { ...live.world.vehicles[0].pos };
+    live.advance(TURN_STEPS, GAS);
+    expect(Math.hypot(live.world.vehicles[0].pos.x - start.x, live.world.vehicles[0].pos.y - start.y)).toBeLessThan(0.3);
   });
 
   it('stops stepping while a radio call is open and resumes once it ends', () => {
