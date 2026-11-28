@@ -1106,7 +1106,7 @@ async function nestedScrollFaults(page) {
     const page = root.querySelector('.ink-scroll');
     if (page && scrolls(page)) faults.push('the town page scrolls as a whole');
     const body = root.querySelector('.shop-body');
-    const tabs = root.querySelector('.town-shop > .tabs');
+    const tabs = root.querySelector('.town-band > .tabs');
     if (body && tabs) {
       const before = tabs.getBoundingClientRect().top;
       body.scrollTop = body.scrollHeight;
@@ -1127,8 +1127,51 @@ function goodsRowFaults(page) {
   });
 }
 
+async function bandFaults(page) {
+  const found = await page.evaluate(() => {
+    const root = document.querySelector('.town-page, .modal:not([style*="display: none"])');
+    if (!root || innerWidth < 1000) return [];
+    const probe = document.createElement('div');
+    document.body.append(probe);
+    const step = (token) => {
+      probe.style.cssText = `position:absolute;visibility:hidden;height:var(${token})`;
+      return probe.getBoundingClientRect().height;
+    };
+    const tight = step('--space-2'), wide = step('--space-4');
+    probe.remove();
+    const faults = [];
+    const rows = (band) => [...band.children].filter((n) => n.getBoundingClientRect().height > 0);
+    for (const split of root.querySelectorAll('.town-split.banded')) {
+      for (const band of split.querySelectorAll('.town-band')) {
+        const top = band.getBoundingClientRect().top;
+        const [first] = rows(band);
+        const off = first ? first.getBoundingClientRect().top - top : 0;
+        if (off > 1) faults.push(`${first.className} starts ${Math.round(off)} px below its band top`);
+      }
+      const shopBand = split.querySelector('.town-shop > .town-band');
+      const body = split.querySelector('.shop-body');
+      if (shopBand && body) {
+        const last = rows(shopBand).pop();
+        const gap = last ? body.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 0;
+        if (gap > wide + 1) faults.push(`${Math.round(gap)} px of bare metal between the band rows and the shop screen, more than ${Math.round(wide)}`);
+        const [tabs, filters] = rows(shopBand);
+        if (tabs && filters) {
+          const between = filters.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom;
+          if (between > tight + 1) faults.push(`${Math.round(between)} px between the tab row and the filter row, more than ${Math.round(tight)}`);
+        }
+      }
+    }
+    return faults;
+  });
+  return found.map((text) => ({ kind: 'band-gap', path: '', text, sizes: '' }));
+}
+
+async function shopFaults(page) {
+  return [...await nestedScrollFaults(page), ...await bandFaults(page)];
+}
+
 async function marketFaults(page) {
-  return [...await nestedScrollFaults(page), ...await goodsRowFaults(page)];
+  return [...await nestedScrollFaults(page), ...await bandFaults(page), ...await goodsRowFaults(page)];
 }
 
 async function openGarageStorage(page) {
@@ -1293,7 +1336,7 @@ const closeOutpost = async (page) => {
 
 const OUTPOST_STATES = Object.fromEntries(
   ['market', 'buyParts', 'sellParts', 'trucks', 'paint'].flatMap((tab) =>
-    ['truck', 'hauler'].map((truck) => [`outpost-${tab}-${truck}`, { setup: (page) => openOutpost(page, tab, truck), teardown: closeOutpost, viewports: ONE_WINDOW, check: nestedScrollFaults }]),
+    ['truck', 'hauler'].map((truck) => [`outpost-${tab}-${truck}`, { setup: (page) => openOutpost(page, tab, truck), teardown: closeOutpost, viewports: ONE_WINDOW, check: shopFaults }]),
   ),
 );
 
@@ -1416,9 +1459,9 @@ const STATES = {
   inventory: { setup: openInventory, teardown: escape, check: inventoryBenchFaults, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL] },
   'quest-page': { setup: openQuestPage, teardown: closeQuestPage, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL] },
   'quest-inventory': { setup: openQuestInventory, teardown: async (page) => { await escape(page); await closeQuestPage(page); } },
-  shop: { setup: (page) => openTown(page, 'buyParts'), teardown: closeTown, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: nestedScrollFaults },
+  shop: { setup: (page) => openTown(page, 'buyParts'), teardown: closeTown, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: shopFaults },
   trade: { setup: (page) => openTown(page, 'market'), teardown: closeTown, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: marketFaults },
-  'full-shop': { setup: (page) => page.evaluate(() => window.__ROAM__.openFullShop()), teardown: escape, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: nestedScrollFaults },
+  'full-shop': { setup: (page) => page.evaluate(() => window.__ROAM__.openFullShop()), teardown: escape, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: shopFaults },
   'trade-untraded': { setup: openUntradedMarket, teardown: closeTown, check: marketFaults },
   'trade-shortage': { setup: openShortMarket, teardown: closeTown, check: marketFaults },
   charts: { setup: (page) => openTown(page, 'charts'), teardown: closeTown, check: nestedScrollFaults },
@@ -1432,9 +1475,9 @@ const STATES = {
   'journal-over-scene': { setup: openJournalOverScene, teardown: closeJournalOverScene, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
   'world-map': { setup: (page) => key(page, 'KeyM'), teardown: escape },
   minimap: { setup: (page) => setMinimap(page, true), teardown: (page) => setMinimap(page, false) },
-  'garage-full': { setup: openFullYard(null), teardown: closeFullYard, viewports: [...VIEWPORTS, TALL, COMPACT], check: nestedScrollFaults },
-  'garage-full-sorokonoga': { setup: openFullYard('sorokonoga'), teardown: closeFullYard, viewports: [...VIEWPORTS, TALL, COMPACT], check: nestedScrollFaults },
-  garage: { setup: (page) => openTown(page, 'trucks'), teardown: closeTown, check: nestedScrollFaults },
+  'garage-full': { setup: openFullYard(null), teardown: closeFullYard, viewports: [...VIEWPORTS, TALL, COMPACT], check: shopFaults },
+  'garage-full-sorokonoga': { setup: openFullYard('sorokonoga'), teardown: closeFullYard, viewports: [...VIEWPORTS, TALL, COMPACT], check: shopFaults },
+  garage: { setup: (page) => openTown(page, 'trucks'), teardown: closeTown, check: shopFaults },
   'garage-storage': { setup: openGarageStorage, teardown: closeGarageStorage, check: hostedColumnFaults },
   'town-front': { setup: (page) => openTown(page, 'front'), teardown: closeTown, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL] },
   'town-board': { setup: (page) => openTown(page, 'contracts'), teardown: closeTown, viewports: JOURNAL_VIEWPORTS, check: boardFaults },
@@ -1443,7 +1486,7 @@ const STATES = {
   'board-full': { setup: openBoardKinds({ offerKinds: ['haul', 'claim', 'survey'], heldCount: 3 }), teardown: closeBoardKinds, viewports: JOURNAL_VIEWPORTS, check: boardFaults },
   'town-nav': { setup: openTownClear, teardown: closeTown, check: townNavFaults, viewports: [...VIEWPORTS, TALL, PHONE, PHONE_SMALL] },
   'town-people': { setup: (page) => openTown(page, 'people'), teardown: closeTown },
-  paint: { setup: (page) => openTown(page, 'paint'), teardown: closeTown, check: nestedScrollFaults },
+  paint: { setup: (page) => openTown(page, 'paint'), teardown: closeTown, check: shopFaults },
   'call-hub': { setup: (page) => openCall(page, 'hub'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
   'call-group': { setup: (page) => openCall(page, 'group'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
   'call-attacker': { setup: (page) => openCall(page, 'attacker'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
