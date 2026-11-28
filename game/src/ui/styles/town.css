@@ -215,3 +215,7 @@
 .town-page.ink-page .ink-head .quest-place {
   padding-top: var(--space-1);
 }
+
+#ui .town-page .ink-scroll:has(> .ink-panel.wide) > .ink-head .qt-line {
+  margin-bottom: var(--space-3);
+}
