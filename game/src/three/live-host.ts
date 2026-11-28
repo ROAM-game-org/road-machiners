@@ -43,6 +43,7 @@ export class LiveHost {
   private readonly unanswered: number[] = [];
   private clock = 0;
   private pace = 1;
+  private scale = 1;
   private begun = false;
   private readonly log: WorldPatch[] = [];
   private logBase = 0;
@@ -97,16 +98,22 @@ export class LiveHost {
     this.post({ kind: 'live-start', world: bodyOf(this.world_), obstacles: this.world_.obstacles, questLanguage: currentQuestLanguage() });
   }
 
-  frame(realMs: number, stick: Stick | null, paused: boolean): LiveFrameNews {
-    if (!this.worker) throw new Error('Live host frame ran before start');
-    if (this.failure) throw this.failure;
+  frame(realMs: number, stick: Stick | null, paused: boolean, scale = 1): LiveFrameNews {
+    this.checkFrame(scale);
+    this.scale = scale;
     this.switchPause(paused);
-    if (!paused) this.sendTick(realMs, stick);
-    this.clock = Math.min(this.newest, this.clock + this.stepsPassed(realMs) * this.rate(realMs));
+    if (!paused) this.sendTick(realMs * scale, stick);
+    this.clock = Math.min(this.newest, this.clock + this.stepsPassed(realMs * scale) * this.rate(realMs));
     const news = this.release();
     this.trim();
     if (!this.inSync) for (const v of this.world_.vehicles) this.place(v);
     return news;
+  }
+
+  private checkFrame(scale: number): void {
+    if (!this.worker) throw new Error('Live host frame ran before start');
+    if (this.failure) throw this.failure;
+    if (!(scale >= 1)) throw new Error(`Live time scale must be 1 or more, got ${scale}`);
   }
 
   frameOf(id: string): VehicleFrame | null {
@@ -123,7 +130,7 @@ export class LiveHost {
 
   private sendTick(realMs: number, stick: Stick | null): void {
     const waiting = this.unanswered.reduce((sum, ms) => sum + ms, 0);
-    if (waiting + realMs > (this.bufferSteps * 1000) / PHYSICS.stepsPerSecond) return;
+    if (waiting > 0 && waiting + realMs > (this.buffer() * 1000) / PHYSICS.stepsPerSecond) return;
     this.unanswered.push(realMs);
     this.post({ kind: 'live-tick', ms: realMs, stick, questLanguage: currentQuestLanguage() });
   }
@@ -209,8 +216,12 @@ export class LiveHost {
     return this.pace;
   }
 
+  private buffer(): number {
+    return this.bufferSteps * this.scale;
+  }
+
   private followRate(lag: number): number {
-    const wanted = 1 + (lag - this.bufferSteps) / (2 * this.bufferSteps);
+    const wanted = 1 + (lag - this.buffer()) / (2 * this.buffer());
     return Math.min(RATE_LIMITS.fastest, Math.max(RATE_LIMITS.slowest, wanted));
   }
 

@@ -1,5 +1,5 @@
 import { combatEventPoint } from './timed-display';
-import { RULES } from "../data/rules";
+import { RULES } from "../data/rules"; import { CONFIG, steppedSpeedIndex } from "../config";
 
 import * as THREE from "three";
 import { QUESTS, relanguageQuest } from "../sim/quests";
@@ -202,7 +202,7 @@ export class Game {
     hud: () => this.hud,
     fx: () => this.fx,
   });
-  private turnWaiters: { from: number; resolve: () => void }[] = [];
+  private turnWaiters: { from: number; resolve: () => void }[] = []; private speedIndex = 0;
   private previousFrames: Record<string, VehicleFrame> = {};
   private smoothSpeed = 0;
   private readonly weaponRange = new WeaponRangeView(PAL.select, READY_ARC_BIT);
@@ -350,7 +350,7 @@ export class Game {
       runKey: (code) => this.runKey(code, "button"),
       whenTurnEnds: (action) => action(),
       searchStock: (id) => this.searchFromLoot(id),
-      autoTravel: () => false, travelSpeedIndex: () => 0, travelPlaySpeed: () => null, stepTravelSpeed: () => {},
+      autoTravel: () => false, travelSpeedIndex: () => this.speedIndex, travelPlaySpeed: () => (this.timePaused() ? null : CONFIG.travelSpeeds[this.speedIndex]), stepTravelSpeed: (delta) => void (this.speedIndex = steppedSpeedIndex(this.speedIndex, delta)),
       getTurnPhase: () => null,
       garageRenders: () => this.hud.garage,
     };
@@ -931,7 +931,7 @@ export class Game {
 
   private advanceLive(dt: number): number {
     if (!this.liveRunning) return 0;
-    const news = timed("live-frame", () => this.live.frame(dt, this.liveKeys.stick(), this.timePaused()));
+    const news = timed("live-frame", () => this.live.frame(dt, this.liveKeys.stick(), this.timePaused(), CONFIG.travelSpeeds[this.speedIndex]));
     this.world = this.live.world;
     if (news.worldChanged && news.boundaries === 0) this.panelsStale = true;
     const clock = this.dayClock();
