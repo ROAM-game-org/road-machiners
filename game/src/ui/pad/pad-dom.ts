@@ -51,12 +51,21 @@ function keyOf(node: Element): string {
 
 const SCREENS = ".modal, .dialog, [role=dialog], [role=alertdialog], [role=menu]";
 
+const ON_TOP_SAMPLES: readonly Point[] = [
+  { x: 0.5, y: 0.5 },
+  { x: 0.25, y: 0.25 },
+  { x: 0.75, y: 0.25 },
+  { x: 0.25, y: 0.75 },
+  { x: 0.75, y: 0.75 },
+];
+
 function onTop(node: Element): boolean {
   const rect = node.getBoundingClientRect();
   if (!shown(rect)) return false;
-  const at = centreOf(rect);
-  const hit = document.elementFromPoint(at.x, at.y);
-  return hit !== null && node.contains(hit);
+  return ON_TOP_SAMPLES.some((share) => {
+    const hit = document.elementFromPoint(rect.left + rect.width * share.x, rect.top + rect.height * share.y);
+    return hit !== null && node.contains(hit);
+  });
 }
 
 function openScreens(): Element[] {

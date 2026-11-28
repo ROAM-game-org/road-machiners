@@ -98,7 +98,6 @@ export const INVENTORY_KEY: PadKey = { code: "KeyI", key: "i" };
 
 const WORLD_KEYS: Partial<Record<PadButton, PadKey>> = {
   b: ESCAPE,
-  menu: ESCAPE,
   x: { code: "KeyE", key: "e" },
   view: { code: "KeyM", key: "m" },
   l3: { code: "KeyV", key: "v" },

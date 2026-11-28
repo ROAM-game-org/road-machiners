@@ -801,7 +801,7 @@ export class Game {
   private pickVehicle(cx: number, cy: number): Vehicle | null { return pickVehicleAt(this.pickScene(), cx, cy, PICK_PX); }
 
   padWorld(): PadWorld {
-    return { open: () => !this.modalOpen() && !this.death.isShown(), targets: () => worldPadTargets(this.pickScene(), { width: window.innerWidth, height: window.innerHeight }), surface: this.renderer.domElement };
+    return { open: () => !this.modalOpen() && !this.death.isShown(), menu: () => this.menu.toggle(), targets: () => worldPadTargets(this.pickScene(), { width: window.innerWidth, height: window.innerHeight }), surface: this.renderer.domElement };
   }
 
   private groundFor(x: number, y: number): Vec | null {

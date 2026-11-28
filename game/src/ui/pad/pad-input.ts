@@ -27,6 +27,7 @@ import {
 
 export type PadWorld = {
   open: () => boolean;
+  menu: () => void;
   targets: () => PadTarget[];
   surface: HTMLElement;
 };
@@ -237,12 +238,21 @@ export class PadInput {
   }
 
   private pressedInWorld(button: PadButton): void {
+    if (button === "menu") return this.openMenu();
     const cycle = CYCLE[button];
     if (cycle) return this.cycleTrucks(cycle);
     const zoom = ZOOM[button];
-    if (zoom && this.world) return zoomAt(this.world.surface, zoom * PAD.zoomStep);
+    if (zoom) return this.zoom(zoom);
     const key = padKeyOf(button, "world");
     if (key) pressKey(key);
+  }
+
+  private openMenu(): void {
+    this.world?.menu();
+  }
+
+  private zoom(step: number): void {
+    if (this.world) zoomAt(this.world.surface, step * PAD.zoomStep);
   }
 
   private pressedOnScreen(button: PadButton): void {
