@@ -29,8 +29,8 @@ function supplyLevel(e: Extract<GameEvent, { t: 'supply' }>): LogLevel {
 }
 
 function jobLevel(_: World, e: Extract<GameEvent, { t: 'job' }>): LogLevel {
-  if (e.outcome === 'started' || e.outcome === 'skipped') return 'info';
-  return e.outcome === 'cancelled' && e.job.kind === 'repair' ? 'info' : 'notable';
+  const quiet = e.outcome === 'started' || e.outcome === 'skipped' || (e.outcome === 'cancelled' && e.job.kind === 'repair');
+  return quiet ? 'info' : 'notable';
 }
 
 const EVENT_LEVELS: { [K in GameEvent['t']]: Leveled<K> } = {
