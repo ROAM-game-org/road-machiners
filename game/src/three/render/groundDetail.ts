@@ -9,6 +9,10 @@ export function holdGroundDetail(uniforms: Record<string, THREE.IUniform>, camer
   if (!detail) throw new Error("Ground uniforms have no drawnDetailPx to hold the detail level");
   if (!(camera instanceof THREE.OrthographicCamera)) throw new Error("Ground detail reads meters per pixel, which only holds for an orthographic camera");
   detail.value = groundDetailPx(camera, drawWidth, drawHeight);
+  const toward = uniforms.drawnToward;
+  if (!toward) throw new Error("Ground uniforms have no drawnToward to turn the ground marks with the view");
+  detailBack.setFromMatrixColumn(camera.matrixWorld, 2);
+  (toward.value as THREE.Vector2).set(detailBack.x, detailBack.z).normalize();
 }
 
 export function groundDetailPx(camera: THREE.OrthographicCamera, drawWidth: number, drawHeight: number): number {

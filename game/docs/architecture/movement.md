@@ -59,6 +59,12 @@ Every truck that `followsTraffic()` in `src/sim/ai.ts` obeys these rules on a ro
 - `frameAt()` in `src/phys/frames.ts` blends the two nearest steps at the exact play time, so a truck moves evenly at any frame rate.
 - Crashes and prop breaks fire on whole steps.
 
+## Player pedals
+
+- In live play W is the gas pedal and S the brake pedal. `stickStep` in `src/phys/drive.ts` drives the player's wheels directly, not through the NPC speed controller. Numbers live in `PHYSICS.pedals`.
+- W gives the full engine force up to the top speed on that ground. With nothing held the truck coasts down at 2.5 m/s squared and parks under the stall speed, so it never cruises or rolls away. S brakes while the truck rolls forward and backs it up once it is under 0.5 m/s. W brakes a truck rolling backward the same way. S wins when both are held.
+- Steering turns in at 2.5 and back to center at 5 shares of full lock per second. `pedalSteerShare()` in `src/sim/stats.ts` cuts the lock with speed, to 0.35 at 30 m/s.
+
 ## Driver clearance
 
 - `src/sim/clearance.ts` owns the body footprint test.
@@ -277,14 +283,14 @@ Trucks ease to a stop when travel pauses. That motion is real physics.
 - The rig opens at `DEFAULT_ZOOM` from `src/data/view.ts`, 1.15, and wheel and pinch zoom stay within `ZOOM`.
 - The canvas fills `#game`. `Game.fitView()` sizes the renderer from `#game` on window resize and on any change to its size. The camera measures the canvas for its frustum, rays, `screenOf()` and pans, so the drawn picture and the tap ray share one box.
 - `TruckFollow` decides when the camera follows the truck.
-- While following, the camera turns to sit behind the truck at the same elevation, so the way the truck faces points up the screen. It eases toward the truck's heading on the same clock as the follow. A pan keeps the last turn.
+- The view is Isometric or Third person, the `roam.view` setting in Options, owned by `src/ui/camera-setting.ts`. V flips it. Isometric never turns. Third person keeps the same elevation and zoom and turns the view behind the truck. `ViewYaw` in `src/three/render/view-yaw.ts` aims it along the direction of travel above 6 m/s and along the body below 2 m/s, so steering wobble does not swing the view. It keeps the body heading in reverse, so the view never flips. It waits for a 3 degree gap before it turns, holds while the truck spins faster than 90 degrees a second, eases with a 0.4 s half-life and turns at most 90 degrees a second, on the world clock. A pan stops the turning until the follow resumes. The ground marks that point up the screen turn with it through the `drawnToward` uniform.
 - While following, the truck stays inside the inner 80% of the view: when the follow lag, a zoom or a window resize would push it out, the view moves the least that keeps it at that edge, also between turns. The look-ahead is a share of the view, so it keeps the truck halfway to the edge at any zoom or window shape.
 - A pan stops following until F, the recenter button, danger in sight, or the truck driving out of view.
 - F and the recenter button put the truck at the screen center by dropping the look-ahead. The look-ahead grows back while turns play in auto mode.
 - Danger in sight and the truck leaving the view resume following and keep the look-ahead.
 - In auto mode the camera leads along the way the truck is driving, read from the playing turn's frames. With an order but no motion it keeps its lead, and with no order it eases back to center.
 - The follow chase runs on the world clock, so it slows and stops with the world instead of halting in one frame. Recentering and pans run on real time.
-- Auto or Centered is the camera setting in Options, owned by `src/ui/camera-setting.ts`. V flips it.
+- Auto or Centered is the camera setting in Options, owned by `src/ui/camera-setting.ts`.
 
 ## Touch
 

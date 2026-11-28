@@ -1,9 +1,10 @@
 
 import * as THREE from 'three';
 import { PHYSICS } from '../../data/physics';
-import { DEFAULT_ZOOM, VIEW } from '../../data/view';
+import { DEFAULT_ZOOM, TURNING_VIEW, VIEW } from '../../data/view';
 import type { V3 } from '../../phys/frames';
-import type { Vec } from '../../sim/vec';
+import { angleDiff, type Vec } from '../../sim/vec';
+import type { ViewMode } from '../../ui/camera-setting';
 
 const S = PHYSICS.metersPerTile;
 export const VIEW_METERS = 72;
@@ -15,7 +16,6 @@ const FOLLOW_TAU_MS = 250;
 const LEAD = 0.5;
 const LEAD_TAU_MS = 3000;
 const VIEW_EDGE = 0.8;
-const FACE_TAU_MS = 500;
 export const OPENING_YAW = Math.atan2(-OFFSET.z, -OFFSET.x);
 const OFFSET_ACROSS = Math.hypot(OFFSET.x, OFFSET.z);
 export const SIN_ELEVATION = OFFSET.y / OFFSET.length();
@@ -27,8 +27,6 @@ export class CameraRig {
   private chase = new THREE.Vector3();
   private target: V3 | null = null;
   private heading: number | null = null;
-  private yaw = OPENING_YAW;
-  private facing: number | null = null;
   private groundRight = new THREE.Vector3();
   private groundUp = new THREE.Vector3();
   private offset = new THREE.Vector3();
@@ -71,21 +69,10 @@ export class CameraRig {
     console.warn(`Camera ignored an unusable ${what} number from the browser: ${value}`);
   }
 
-  private turnTo(yaw: number): void {
-    this.yaw = yaw;
+  turnTo(yaw: number): void {
     this.groundUp.set(Math.cos(yaw), 0, Math.sin(yaw));
     this.groundRight.set(-Math.sin(yaw), 0, Math.cos(yaw));
     this.offset.set(-Math.cos(yaw) * OFFSET_ACROSS, OFFSET.y, -Math.sin(yaw) * OFFSET_ACROSS);
-  }
-
-  face(heading: number | null): void {
-    this.facing = heading;
-  }
-
-  private turnToward(dtMs: number): void {
-    if (this.facing === null) return;
-    const gap = Math.atan2(Math.sin(this.facing - this.yaw), Math.cos(this.facing - this.yaw));
-    this.turnTo(this.yaw + gap * (1 - Math.exp(-dtMs / FACE_TAU_MS)));
   }
 
   follow(p: V3 | null, heading: number | null = null, moveLead = true): void {
@@ -238,7 +225,6 @@ export class CameraRig {
     } else {
       this.chase.copy(this.center);
     }
-    this.turnToward(dtMs);
     this.camera.position.copy(this.center).add(this.offset);
     this.camera.lookAt(this.center);
   }
@@ -252,6 +238,7 @@ export function leadAim(auto: boolean, onOrder: boolean, heading: number | null)
 }
 
 export class TruckFollow {
+  private readonly yaw = new ViewYaw(OPENING_YAW);
   private following = true;
   private recentering = true;
   private dangerSeen = false;
@@ -301,18 +288,24 @@ export class TruckFollow {
     this.dangerSeen = danger;
   }
 
-  update(truck: V3, facing: number, aim: LeadAim, dtMs: number, worldMs: number): void {
+  update(truck: TruckPose, aim: LeadAim, dtMs: number, worldMs: number, view: ViewMode): void {
     const playing = worldMs > 0;
     if (this.keyPan.pan(this.rig, dtMs)) this.following = false;
     if (playing) this.recentering = false;
-    this.track(truck, facing, aim, playing);
+    this.turn(truck, view, dtMs, worldMs);
+    this.track(truck.pos, aim, playing);
     this.rig.tick(this.recentering ? dtMs : worldMs);
-    if (this.rig.pointLeftView(truck)) this.resume();
+    if (this.rig.pointLeftView(truck.pos)) this.resume();
   }
 
-  private track(truck: V3, facing: number, aim: LeadAim, playing: boolean): void {
-    this.rig.face(this.following ? facing : null);
+  private track(truck: V3, aim: LeadAim, playing: boolean): void {
     if (this.following) this.aim(truck, aim, playing);
+  }
+
+  private turn(truck: TruckPose, view: ViewMode, dtMs: number, worldMs: number): void {
+    if (view === "isometric") return this.rig.turnTo(this.yaw.fix(dtMs));
+    if (this.following) return this.rig.turnTo(this.yaw.follow(truck, worldMs));
+    this.yaw.hold();
   }
 
   private aim(truck: V3, aim: LeadAim, playing: boolean): void {
@@ -359,4 +352,64 @@ export class KeyPan {
     rig.panBy((-x / len) * px, (-y / len) * px);
     return true;
   }
+}
+
+export type TruckPose = { pos: V3; heading: number };
+
+const LN2 = Math.log(2);
+
+export class ViewYaw {
+  private yaw: number;
+  private last: TruckPose | null = null;
+  private turning = false;
+
+  constructor(private readonly fixed: number) {
+    this.yaw = fixed;
+  }
+
+  get value(): number {
+    return this.yaw;
+  }
+
+  fix(frameMs: number): number {
+    this.last = null;
+    this.turning = false;
+    return this.ease(angleDiff(this.yaw, this.fixed), frameMs);
+  }
+
+  hold(): void {
+    this.last = null;
+  }
+
+  follow(pose: TruckPose, worldMs: number): number {
+    const last = this.last;
+    if (!(worldMs > 0)) return this.yaw;
+    this.last = { pos: { ...pose.pos }, heading: pose.heading };
+    if (!last) return this.yaw;
+    const spin = Math.abs(angleDiff(last.heading, pose.heading)) / (worldMs / 1000);
+    if (spin > TURNING_VIEW.holdSpinRadPerS) return this.yaw;
+    return this.chase(angleDiff(this.yaw, travelHeading(last, pose, worldMs)), worldMs);
+  }
+
+  private chase(gap: number, ms: number): number {
+    if (Math.abs(gap) > TURNING_VIEW.startTurnRad) this.turning = true;
+    if (Math.abs(gap) < TURNING_VIEW.settleRad) this.turning = false;
+    return this.turning ? this.ease(gap, ms) : this.yaw;
+  }
+
+  private ease(gap: number, ms: number): number {
+    const share = 1 - Math.exp((-LN2 * ms) / TURNING_VIEW.halfLifeMs);
+    const cap = (TURNING_VIEW.maxTurnRadPerS * ms) / 1000;
+    this.yaw += Math.max(-cap, Math.min(cap, gap * share));
+    return this.yaw;
+  }
+}
+
+function travelHeading(last: TruckPose, now: TruckPose, ms: number): number {
+  const vx = ((now.pos.x - last.pos.x) * 1000) / ms;
+  const vz = ((now.pos.z - last.pos.z) * 1000) / ms;
+  const forward = vx * Math.cos(now.heading) + vz * Math.sin(now.heading);
+  if (forward <= TURNING_VIEW.travelBelowMps) return now.heading;
+  const share = Math.min(1, (forward - TURNING_VIEW.travelBelowMps) / (TURNING_VIEW.travelAboveMps - TURNING_VIEW.travelBelowMps));
+  return now.heading + angleDiff(now.heading, Math.atan2(vz, vx)) * share;
 }

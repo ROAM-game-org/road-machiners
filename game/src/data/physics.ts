@@ -96,6 +96,18 @@ export const PHYSICS = {
     clearCrawl: 3,
     blockFacing: 0.5,
   },
+  pedals: {
+    coastDecel: 2.5,
+    gearSwitchSpeed: 0.5,
+    steerInPerSecond: 2.5,
+    steerOutPerSecond: 5,
+    steerShareBySpeed: [
+      { mps: 0, share: 1 },
+      { mps: 10, share: 0.7 },
+      { mps: 20, share: 0.45 },
+      { mps: 30, share: 0.35 },
+    ],
+  },
   rockHeight: 3,
   rockSink: 0.5,
   truckRoof: 2.3,

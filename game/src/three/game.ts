@@ -9,7 +9,7 @@ import { restFrame, TURN_STEPS, type Break } from "../phys/drive";
 import { kph } from "../ui/units";
 import {
   framePoints,
-  groundPoint,
+  groundPoint, headingOf,
   toMap,
   type V3,
   type VehicleFrame,
@@ -87,7 +87,7 @@ import type { CombatMusic } from "./combat-music";
 import type { MusicTracks } from "../audio/music-shelf";
 import { engineGlide, EngineStrain, musicPlaceAt, SoundDirector, SoundLoops, stingOf, PanelSounds, TurnCues, type Strain } from "./sound";
 import type { SoundPlayer } from "../audio/player";
-import { cameraSetting, followRenderScale, renderScaleSetting } from "../ui/camera-setting";
+import { cameraSetting, followRenderScale, renderScaleSetting, viewSetting } from "../ui/camera-setting";
 import { isBrowserChord, uiRoot } from "../ui/dom";
 import { subscribeInputMode, touchMode } from "../ui/input-mode";
 import { installTips } from "../ui/touch-tip";
@@ -576,7 +576,7 @@ export class Game {
 
   private readonly keys: Record<string, GameKey> = {
     KeyF: { run: () => this.follow.recenter(), control: () => this.hud.recenterKey() },
-    KeyV: { run: () => cameraSetting().toggle(), control: () => this.menu.cameraKey() },
+    KeyV: { run: () => viewSetting().toggle(), control: () => this.menu.viewKey() },
     KeyQ: { run: () => this.weapons.toggleAuto(), control: () => this.weapons.autoKey(), noModal: true },
     Digit0: { run: () => this.weapons.toggleAll(), control: () => this.weapons.allKey(), noModal: true },
     ...Object.fromEntries(Array.from({ length: SLOT_KEYS }, (_, i) => [`Digit${i + 1}`, { run: () => this.weapons.pressKey(i + 1), control: () => this.weapons.slotControl(i + 1), noModal: true as const }])),
@@ -979,7 +979,7 @@ export class Game {
     const truck = this.frames[playerVehicle(this.world).id].pos;
     const sightRadius = sightAround(this.sightLimit, this.streamer, this.world, truck);
     this.rig.leash(truck, sightRadius);
-    this.follow.update(truck, playerVehicle(this.world).heading, this.cameraAim(), dt, playMs);
+    this.follow.update({ pos: truck, heading: headingOf(this.frames[playerVehicle(this.world).id].rot) }, this.cameraAim(), dt, playMs, viewSetting().mode());
     this.drawOverlays();
     this.hud.showRecenter(!this.follow.isFollowing());
     this.lightWorld(now, truck, playMs, dt);

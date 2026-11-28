@@ -44,6 +44,50 @@ export function cameraSetting(): CameraSetting {
   return active;
 }
 
+export const VIEW_KEY = "roam.view";
+
+export type ViewMode = "isometric" | "third";
+
+export class ViewSetting {
+  private current: ViewMode;
+  private readonly subscribers = new Set<() => void>();
+
+  constructor(private readonly storage: SettingStore | null) {
+    this.current = storage?.getItem(VIEW_KEY) === "third" ? "third" : "isometric";
+  }
+
+  mode(): ViewMode {
+    return this.current;
+  }
+
+  set(mode: ViewMode): void {
+    if (mode === this.current) return;
+    this.current = mode;
+    this.storage?.setItem(VIEW_KEY, mode);
+    for (const fn of this.subscribers) fn();
+  }
+
+  toggle(): void {
+    this.set(this.current === "isometric" ? "third" : "isometric");
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.subscribers.add(fn);
+    return () => this.subscribers.delete(fn);
+  }
+}
+
+let activeView = new ViewSetting(null);
+
+export function loadViewSetting(storage: SettingStore): ViewSetting {
+  activeView = new ViewSetting(storage);
+  return activeView;
+}
+
+export function viewSetting(): ViewSetting {
+  return activeView;
+}
+
 export const RENDER_SCALE_KEY = "roam.renderScale";
 
 export const RENDER_SCALES = [1, 0.75, 0.5] as const;

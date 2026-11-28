@@ -5,7 +5,7 @@ import { keyPress } from "./control-sound";
 import { el, panel } from "./dom";
 import { LanguageSwitch } from "./language-switch";
 import { OptionSwitch } from "./option-switch";
-import { cameraSetting, RENDER_SCALES, renderScaleSetting, type CameraMode, type RenderScale } from "./camera-setting";
+import { cameraSetting, RENDER_SCALES, renderScaleSetting, viewSetting, type CameraMode, type RenderScale, type ViewMode } from "./camera-setting";
 import { minimapSetting } from "./minimap-setting";
 import { damageNumbersSetting } from "./damage-numbers-setting";
 import { logViewSetting } from "./log-setting";
@@ -27,6 +27,7 @@ export class OptionsPanel {
   private damageNumbersSwitch: OptionSwitch<boolean> | null = null;
   private logSwitch: OptionSwitch<LogView> | null = null;
   private cameraSwitch: OptionSwitch<CameraMode> | null = null;
+  private viewSwitch: OptionSwitch<ViewMode> | null = null;
   private renderScaleSwitch: OptionSwitch<RenderScale> | null = null;
   private soundView: SoundView | null = null;
   private closeKey: HTMLElement | null = null;
@@ -37,9 +38,9 @@ export class OptionsPanel {
     return this.root !== null;
   }
 
-  cameraKey(): HTMLElement | null {
-    const other: CameraMode = cameraSetting().mode() === "auto" ? "centered" : "auto";
-    return this.cameraSwitch?.buttonFor(other) ?? null;
+  viewKey(): HTMLElement | null {
+    const other: ViewMode = viewSetting().mode() === "isometric" ? "third" : "isometric";
+    return this.viewSwitch?.buttonFor(other) ?? null;
   }
 
   open(): void {
@@ -60,12 +61,14 @@ export class OptionsPanel {
     this.logSwitch = this.logView(logSection);
     const cameraSection = el("section", { class: "options-camera" }, el("h4", {}, t("options.camera")));
     this.cameraSwitch = this.camera(cameraSection);
+    const viewSection = el("section", { class: "options-view" }, el("h4", {}, t("options.view")));
+    this.viewSwitch = this.view(viewSection);
     const renderScaleSection = el("section", { class: "options-render-scale" }, el("h4", {}, t("options.renderScale")));
     this.renderScaleSwitch = this.renderScale(renderScaleSection);
     this.soundView = soundSection(this.sound);
     const soundBlock = el("section", { class: "options-sound" }, el("h4", {}, t("options.sound")), this.soundView.root);
     this.closeKey = el("button", { class: "close", onclick: () => this.dismiss() }, t("menu.close"));
-    root.append(el("h3", {}, t("options.title")), section, sizeSection, minimapSection, damageNumbersSection, logSection, cameraSection, renderScaleSection, soundBlock, this.closeKey);
+    root.append(el("h3", {}, t("options.title")), section, sizeSection, minimapSection, damageNumbersSection, logSection, viewSection, cameraSection, renderScaleSection, soundBlock, this.closeKey);
     this.root = root;
     window.addEventListener("keydown", this.onKey, true);
     root.querySelector<HTMLElement>('.option-switch > [aria-pressed="true"]')?.focus();
@@ -137,6 +140,19 @@ export class OptionsPanel {
     });
   }
 
+  private view(parent: HTMLElement): OptionSwitch<ViewMode> {
+    const setting = viewSetting();
+    return new OptionSwitch(parent, {
+      label: t("options.view"),
+      choices: [{ value: "isometric", label: t("setting.viewIsometric") }, { value: "third", label: t("setting.viewThird") }],
+      current: () => setting.mode(),
+      pick: (mode) => setting.set(mode),
+      off: () => null,
+      subscribe: (fn) => setting.subscribe(fn),
+      rootClass: "view-switch",
+    });
+  }
+
   private renderScale(parent: HTMLElement): OptionSwitch<RenderScale> {
     const setting = renderScaleSetting();
     return new OptionSwitch(parent, {
@@ -166,16 +182,22 @@ export class OptionsPanel {
   }
 
   private disposeViewSwitches(): void {
+    this.disposeScreenSwitches();
+    this.cameraSwitch?.dispose();
+    this.cameraSwitch = null;
+    this.viewSwitch?.dispose();
+    this.viewSwitch = null;
+    this.renderScaleSwitch?.dispose();
+    this.renderScaleSwitch = null;
+  }
+
+  private disposeScreenSwitches(): void {
     this.minimapSwitch?.dispose();
     this.minimapSwitch = null;
     this.damageNumbersSwitch?.dispose();
     this.damageNumbersSwitch = null;
     this.logSwitch?.dispose();
     this.logSwitch = null;
-    this.cameraSwitch?.dispose();
-    this.cameraSwitch = null;
-    this.renderScaleSwitch?.dispose();
-    this.renderScaleSwitch = null;
   }
 
   private dismiss(): void {

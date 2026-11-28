@@ -57,7 +57,8 @@ export const CONTROLS: ControlGroup[] = [
     controls: [
       { keys: [click], on: t("help.on.ground"), does: t("help.does.driveByRoad") },
       { keys: [t("help.key.shift"), click], on: t("help.on.ground"), does: t("help.does.stopThere") },
-      { keys: [t("help.key.space")], does: t("help.does.driveOrPause") },
+      { keys: ["W", "A", "S", "D"], does: t("help.does.drive") },
+      { keys: [t("help.key.space")], does: t("help.does.pause") },
       { keys: [t("help.key.holdSpace")], does: t("help.does.fastForward") },
       { keys: [SLOWER_KEY, FASTER_KEY], does: t("help.does.travelSpeed") },
       { keys: [click], on: t("help.on.yourTruck"), does: t("help.does.brake") },
@@ -88,11 +89,10 @@ export const CONTROLS: ControlGroup[] = [
   {
     title: t("help.group.view"),
     controls: [
-      { keys: ["W", "A", "S", "D"], does: t("help.does.pan") },
       { keys: [t("help.key.rightDrag")], does: t("help.does.pan") },
       { keys: [t("help.key.wheel")], does: t("help.does.zoom") },
       { keys: ["F"], does: t("help.does.center") },
-      { keys: ["V"], does: t("help.does.camera") },
+      { keys: ["V"], does: t("help.does.view") },
       { keys: ["I"], does: t("help.does.inventory") },
       { keys: ["R"], on: t("help.on.inventory"), does: t("help.does.turnItem") },
       { keys: ["C"], does: t("help.does.character") },
@@ -259,8 +259,8 @@ export class GameMenu {
     this.refresh();
   }
 
-  cameraKey(): HTMLElement | null {
-    return this.options.cameraKey();
+  viewKey(): HTMLElement | null {
+    return this.options.viewKey();
   }
 
   isOpen(): boolean {

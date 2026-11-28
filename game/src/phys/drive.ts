@@ -11,7 +11,7 @@ import { fuelLimited, isNear } from '../sim/far';
 import { blockingBoxes, propBase } from '../sim/mapgen';
 import { propsAroundInOrder } from '../sim/prop-index';
 import { playerVehicle } from '../sim/damage';
-import { groundSpeed, unpavedTopShare, vehicleStats, type VehicleStats } from '../sim/stats';
+import { groundSpeed, pedalSteerShare, unpavedTopShare, vehicleStats, type VehicleStats } from '../sim/stats';
 import { followRoute, type KeptRoute, type SizedRoute } from '../sim/path';
 import { backsToDestination, brakeDecel, brakeImpulse, driveMode, orderSpeed, setSpeedTarget } from '../sim/steering';
 import { givesWayTo, routeBlockers, standingBlockers, yieldsToTraffic } from '../sim/ai';
@@ -40,6 +40,7 @@ import { OIL } from '../data/utilities';
 const S = PHYSICS.metersPerTile;
 const T = PHYSICS.truck;
 const D = PHYSICS.driver;
+const P = PHYSICS.pedals;
 const DT = 1 / PHYSICS.stepsPerSecond;
 const TELEPORT_TILES = 0.5;
 const WALL = 50;
@@ -560,14 +561,46 @@ function stickStep(c: Car, stick: Stick, speed: number): void {
   c.mem.stall = 0;
   c.mem.reverse = false;
   c.mem.backFrom = null;
-  turnWheels(c, stick.steer * c.plan.maxSteer);
-  applyPedals(c, groundTarget(c, stickTarget(c, stick, speed)), speed);
+  steerByHand(c, stick.steer, speed);
+  pressPedals(c, pedalOf(stick, speed), speed);
 }
 
-function stickTarget(c: Car, stick: Stick, speed: number): number {
-  if (stick.throttle === 1) return speed < -D.stallSpeed ? 0 : toMps(c.s.maxSpeed);
-  if (stick.throttle === -1) return speed > D.stallSpeed ? 0 : -D.reverseSpeed;
-  return speed;
+type Pedal = 'gas' | 'reverse' | 'brake' | 'coast' | 'park';
+
+function pedalOf(stick: Stick, speed: number): Pedal {
+  if (stick.throttle === 0) return Math.abs(speed) > D.stallSpeed ? 'coast' : 'park';
+  const along = speed * stick.throttle;
+  if (along < -P.gearSwitchSpeed) return 'brake';
+  return stick.throttle === 1 ? 'gas' : 'reverse';
+}
+
+function steerByHand(c: Car, steer: -1 | 0 | 1, speed: number): void {
+  const lock = c.plan.maxSteer * pedalSteerShare(speed);
+  const goal = steer * lock;
+  const outward = steer !== 0 && Math.sign(goal - c.mem.steer) === steer;
+  const step = (outward ? P.steerInPerSecond : P.steerOutPerSecond) * c.plan.maxSteer * DT;
+  c.mem.steer = clamp(goal, c.mem.steer - step, c.mem.steer + step);
+  c.ctl.setWheelSteering(0, -c.mem.steer);
+  c.ctl.setWheelSteering(1, -c.mem.steer);
+}
+
+function pressPedals(c: Car, pedal: Pedal, speed: number): void {
+  const force = c.plan.engine ? engineForceFor(c, pedal, speed) : 0;
+  c.holding = pedal === 'park';
+  setBrakes(c, brakeFor(c, pedal));
+  for (const i of [2, 3]) c.ctl.setWheelEngineForce(i, force);
+}
+
+function engineForceFor(c: Car, pedal: Pedal, speed: number): number {
+  if (pedal === 'gas') return clamp((toMps(c.s.maxSpeed) * c.topShare - speed) * D.throttleGain, 0, 1) * climbForce(c, 1);
+  if (pedal === 'reverse') return clamp((-D.reverseSpeed - speed) * D.throttleGain, -1, 0) * climbForce(c, -1);
+  return 0;
+}
+
+function brakeFor(c: Car, pedal: Pedal): number {
+  if (pedal === 'brake' || pedal === 'park') return c.plan.brakeForce * c.grip;
+  if (pedal === 'coast') return c.plan.mass * P.coastDecel * DT;
+  return 0;
 }
 
 function groundTarget(c: Car, target: number): number {

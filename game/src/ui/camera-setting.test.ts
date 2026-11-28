@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAMERA_KEY, CameraSetting, RENDER_SCALE_KEY, RenderScaleSetting, cameraSetting, followRenderScale, loadCameraSetting, loadRenderScaleSetting, renderScaleSetting } from "./camera-setting";
+import { CAMERA_KEY, CameraSetting, RENDER_SCALE_KEY, RenderScaleSetting, VIEW_KEY, ViewSetting, cameraSetting, followRenderScale, loadCameraSetting, loadRenderScaleSetting, loadViewSetting, renderScaleSetting, viewSetting } from "./camera-setting";
 
 function store(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
@@ -42,6 +42,43 @@ describe("camera setting", () => {
     const loaded = loadCameraSetting(store({ [CAMERA_KEY]: "centered" }));
     expect(cameraSetting()).toBe(loaded);
     expect(cameraSetting().mode()).toBe("centered");
+  });
+});
+
+describe("view setting", () => {
+  it("is isometric with nothing stored or with a value it does not know", () => {
+    expect(new ViewSetting(store()).mode()).toBe("isometric");
+    expect(new ViewSetting(store({ [VIEW_KEY]: "chase" })).mode()).toBe("isometric");
+    expect(new ViewSetting(store({ [VIEW_KEY]: "third" })).mode()).toBe("third");
+  });
+
+  it("stores the pick and tells subscribers until they leave", () => {
+    const saved = store();
+    const setting = new ViewSetting(saved);
+    const seen: string[] = [];
+    const leave = setting.subscribe(() => seen.push(setting.mode()));
+    setting.set("third");
+    setting.set("third");
+    leave();
+    setting.set("isometric");
+    expect(saved.data.get(VIEW_KEY)).toBe("isometric");
+    expect(seen).toEqual(["third"]);
+  });
+
+  it("flips between the two views and stores each", () => {
+    const saved = store();
+    const setting = new ViewSetting(saved);
+    setting.toggle();
+    expect(setting.mode()).toBe("third");
+    expect(saved.data.get(VIEW_KEY)).toBe("third");
+    setting.toggle();
+    expect(setting.mode()).toBe("isometric");
+  });
+
+  it("makes the loaded setting the one the camera reads", () => {
+    const loaded = loadViewSetting(store({ [VIEW_KEY]: "third" }));
+    expect(viewSetting()).toBe(loaded);
+    expect(viewSetting().mode()).toBe("third");
   });
 });
 

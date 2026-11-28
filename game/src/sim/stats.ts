@@ -439,6 +439,17 @@ export function maxTurn(s: VehicleStats, speed: number): number {
   return s.turnSlow + (s.turnFast - s.turnSlow) * k;
 }
 
+export function pedalSteerShare(mps: number): number {
+  const curve = PHYSICS.pedals.steerShareBySpeed;
+  const speed = Math.abs(mps);
+  const next = curve.findIndex((p) => p.mps > speed);
+  if (next === -1) return curve[curve.length - 1].share;
+  if (next === 0) return curve[0].share;
+  const a = curve[next - 1];
+  const b = curve[next];
+  return a.share + ((b.share - a.share) * (speed - a.mps)) / (b.mps - a.mps);
+}
+
 export function gunReach(world: World, v: Vehicle): number {
   return Math.max(RULES.arriveRadius, ...vehicleStats(world, v).weapons.map((mw) => mw.def.range));
 }

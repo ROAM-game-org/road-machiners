@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CameraRig, KeyPan, OPENING_YAW, TruckFollow, VIEW_METERS, ZOOM, leadAim, type LeadAim } from './camera';
+import { CameraRig, KeyPan, TruckFollow, ViewYaw, VIEW_METERS, ZOOM, leadAim, type LeadAim } from './camera';
 import { PHYSICS } from '../../data/physics';
-import { DEFAULT_ZOOM, VIEW } from '../../data/view';
+import { DEFAULT_ZOOM, TURNING_VIEW, VIEW } from '../../data/view';
 import { daylightAt, lightScene, sunLight } from './daylight';
 
 const S = PHYSICS.metersPerTile;
@@ -305,7 +305,7 @@ describe('truck follow', () => {
     const canvas = new EventTarget();
     const rig = new CameraRig(container);
     const follow = new TruckFollow(rig, new KeyPan(() => false), canvas as HTMLElement);
-    follow.update(truck, OPENING_YAW, CENTER, 0, 0);
+    follow.update({ pos: truck, heading: 0 }, CENTER, 0, 0, 'isometric');
     return { follow, canvas };
   }
 
@@ -317,34 +317,11 @@ describe('truck follow', () => {
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it('turns to sit behind the truck, so the way it drives points up the screen', () => {
-    vi.stubGlobal('window', new EventTarget());
-    const rig = new CameraRig(container);
-    const follow = new TruckFollow(rig, new KeyPan(() => false), new EventTarget() as HTMLElement);
-    for (let i = 0; i < 100; i++) follow.update(truck, 0, CENTER, 100, 100);
-    rig.camera.updateMatrixWorld();
-    const here = rig.screenOf(truck);
-    const ahead = rig.screenOf({ x: 10, y: 0, z: 0 });
-    expect(ahead.y).toBeLessThan(here.y - 50);
-    expect(Math.abs(ahead.x - here.x)).toBeLessThan(1);
-  });
-
-  it('keeps its turn after a pan stops the follow', () => {
-    const { follow, canvas } = setup();
-    drag(canvas);
-    follow.update(truck, 0, CENTER, 100, 100);
-    const rig = (follow as unknown as { rig: CameraRig }).rig;
-    const before = rig.camera.position.clone().sub(new THREE.Vector3(...Object.values(rig.focus()) as [number, number, number]));
-    for (let i = 0; i < 20; i++) follow.update(truck, 0, CENTER, 100, 100);
-    const after = rig.camera.position.clone().sub(new THREE.Vector3(...Object.values(rig.focus()) as [number, number, number]));
-    expect(after.distanceTo(before)).toBeLessThan(1e-6);
-  });
-
   it('stops following on a right drag and keeps the pan through later frames', () => {
     const { follow, canvas } = setup();
 
     drag(canvas);
-    for (let i = 0; i < 10; i++) follow.update(truck, OPENING_YAW, CENTER, 100, 100);
+    for (let i = 0; i < 10; i++) follow.update({ pos: truck, heading: 0 }, CENTER, 100, 100, 'isometric');
 
     expect(follow.isFollowing()).toBe(false);
   });
@@ -371,9 +348,9 @@ describe('truck follow', () => {
   it('follows again when the truck drives out of view', () => {
     const { follow, canvas } = setup();
     drag(canvas);
-    follow.update(truck, OPENING_YAW, CENTER, 16, 16);
+    follow.update({ pos: truck, heading: 0 }, CENTER, 16, 16, 'isometric');
 
-    follow.update({ x: 500, y: 0, z: -500 }, OPENING_YAW, CENTER, 16, 16);
+    follow.update({ pos: { x: 500, y: 0, z: -500 }, heading: 0 }, CENTER, 16, 16, 'isometric');
 
     expect(follow.isFollowing()).toBe(true);
   });
@@ -398,18 +375,18 @@ describe('truck follow while planning', () => {
   it('brings the view to the truck at boot', () => {
     const { follow, rig } = setup();
 
-    follow.update({ x: 10, y: 0, z: 10 }, OPENING_YAW, CENTER, Number.POSITIVE_INFINITY, 0);
+    follow.update({ pos: { x: 10, y: 0, z: 10 }, heading: 0 }, CENTER, Number.POSITIVE_INFINITY, 0, 'isometric');
 
     expect(rig.focus().x).toBeCloseTo(10, 3);
   });
 
   it('holds the view still after a turn while the view still lags the truck', () => {
     const { follow, rig } = setup();
-    follow.update({ x: 0, y: 0, z: 0 }, OPENING_YAW, CENTER, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
-    follow.update({ x: 10, y: 0, z: 0 }, OPENING_YAW, CENTER, 100, 100);
+    follow.update({ pos: { x: 0, y: 0, z: 0 }, heading: 0 }, CENTER, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, 'isometric');
+    follow.update({ pos: { x: 10, y: 0, z: 0 }, heading: 0 }, CENTER, 100, 100, 'isometric');
     const lagging = rig.focus();
 
-    follow.update({ x: 10, y: 0, z: 0 }, OPENING_YAW, CENTER, 5000, 0);
+    follow.update({ pos: { x: 10, y: 0, z: 0 }, heading: 0 }, CENTER, 5000, 0, 'isometric');
 
     expect(rig.focus().x).toBeCloseTo(lagging.x, 6);
     expect(lagging.x).toBeLessThan(10);
@@ -417,11 +394,11 @@ describe('truck follow while planning', () => {
 
   it('keeps closing the lag on world time as the world slows after a turn, instead of halting in one frame', () => {
     const { follow, rig } = setup();
-    follow.update({ x: 0, y: 0, z: 0 }, OPENING_YAW, CENTER, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
-    follow.update({ x: 10, y: 0, z: 0 }, OPENING_YAW, CENTER, 100, 100);
+    follow.update({ pos: { x: 0, y: 0, z: 0 }, heading: 0 }, CENTER, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, 'isometric');
+    follow.update({ pos: { x: 10, y: 0, z: 0 }, heading: 0 }, CENTER, 100, 100, 'isometric');
     const steps = [12, 8, 4, 1, 0].map((worldMs) => {
       const from = rig.focus().x;
-      follow.update({ x: 10, y: 0, z: 0 }, OPENING_YAW, CENTER, 16, worldMs);
+      follow.update({ pos: { x: 10, y: 0, z: 0 }, heading: 0 }, CENTER, 16, worldMs, 'isometric');
       return rig.focus().x - from;
     });
     steps.slice(0, 4).forEach((step) => expect(step).toBeGreaterThan(0));
@@ -431,11 +408,11 @@ describe('truck follow while planning', () => {
 
   it('brings the view to the truck on recenter while planning', () => {
     const { follow, rig } = setup();
-    follow.update({ x: 0, y: 0, z: 0 }, OPENING_YAW, CENTER, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
-    follow.update({ x: 10, y: 0, z: 0 }, OPENING_YAW, CENTER, 100, 100);
+    follow.update({ pos: { x: 0, y: 0, z: 0 }, heading: 0 }, CENTER, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, 'isometric');
+    follow.update({ pos: { x: 10, y: 0, z: 0 }, heading: 0 }, CENTER, 100, 100, 'isometric');
 
     follow.recenter();
-    follow.update({ x: 10, y: 0, z: 0 }, OPENING_YAW, CENTER, Number.POSITIVE_INFINITY, 0);
+    follow.update({ pos: { x: 10, y: 0, z: 0 }, heading: 0 }, CENTER, Number.POSITIVE_INFINITY, 0, 'isometric');
 
     expect(rig.focus().x).toBeCloseTo(10, 3);
   });
@@ -444,8 +421,8 @@ describe('truck follow while planning', () => {
 
   function driveWithLead(): { follow: TruckFollow; rig: CameraRig } {
     const made = setup();
-    made.follow.update(truck, OPENING_YAW, CENTER, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
-    for (let i = 0; i < 300; i++) made.follow.update(truck, OPENING_YAW, EAST, 100, 100);
+    made.follow.update({ pos: truck, heading: 0 }, CENTER, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, 'isometric');
+    for (let i = 0; i < 300; i++) made.follow.update({ pos: truck, heading: 0 }, EAST, 100, 100, 'isometric');
     return made;
   }
 
@@ -459,7 +436,7 @@ describe('truck follow while planning', () => {
     follow.pan(300, 200);
 
     follow.recenter();
-    follow.update(truck, OPENING_YAW, CENTER, Number.POSITIVE_INFINITY, 0);
+    follow.update({ pos: truck, heading: 0 }, CENTER, Number.POSITIVE_INFINITY, 0, 'isometric');
 
     expect(offsetFromCenter(rig)).toBeLessThan(1);
   });
@@ -469,10 +446,10 @@ describe('truck follow while planning', () => {
     const old = offsetFromCenter(rig);
 
     follow.recenter();
-    for (let i = 0; i < 60; i++) follow.update(truck, OPENING_YAW, EAST, 16, 16);
+    for (let i = 0; i < 60; i++) follow.update({ pos: truck, heading: 0 }, EAST, 16, 16, 'isometric');
     expect(offsetFromCenter(rig)).toBeLessThan(old * 0.35);
 
-    for (let i = 0; i < 200; i++) follow.update(truck, OPENING_YAW, EAST, 100, 100);
+    for (let i = 0; i < 200; i++) follow.update({ pos: truck, heading: 0 }, EAST, 100, 100, 'isometric');
     expect(offsetFromCenter(rig)).toBeGreaterThan(old * 0.95);
   });
 
@@ -482,7 +459,7 @@ describe('truck follow while planning', () => {
     follow.pan(300, 200);
 
     follow.noteDanger(true);
-    for (let i = 0; i < 300; i++) follow.update(truck, OPENING_YAW, EAST, 100, 100);
+    for (let i = 0; i < 300; i++) follow.update({ pos: truck, heading: 0 }, EAST, 100, 100, 'isometric');
 
     expect(offsetFromCenter(rig)).toBeCloseTo(old, 0);
   });
@@ -490,8 +467,8 @@ describe('truck follow while planning', () => {
   it('leads along the motion, not toward a far point, at 80 degrees off', () => {
     const { follow, rig } = setup();
     const heading = (80 * Math.PI) / 180;
-    follow.update(truck, OPENING_YAW, CENTER, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
-    for (let i = 0; i < 300; i++) follow.update(truck, OPENING_YAW, { kind: 'along', heading }, 100, 100);
+    follow.update({ pos: truck, heading: 0 }, CENTER, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, 'isometric');
+    for (let i = 0; i < 300; i++) follow.update({ pos: truck, heading: 0 }, { kind: 'along', heading }, 100, 100, 'isometric');
     const at = rig.screenOf(truck);
     const ahead = rig.screenOf({ x: Math.cos(heading), y: 0, z: Math.sin(heading) });
     const towardCenter = (ahead.x - at.x) * (640 - at.x) + (ahead.y - at.y) * (360 - at.y);
@@ -502,14 +479,14 @@ describe('truck follow while planning', () => {
   it('keeps the lead while held for a long time', () => {
     const { follow, rig } = driveWithLead();
     const old = rig.focus();
-    for (let i = 0; i < 100; i++) follow.update(truck, OPENING_YAW, { kind: 'hold' }, 100, 100);
+    for (let i = 0; i < 100; i++) follow.update({ pos: truck, heading: 0 }, { kind: 'hold' }, 100, 100, 'isometric');
     expect(rig.focus().x).toBeCloseTo(old.x, 2);
     expect(rig.focus().z).toBeCloseTo(old.z, 2);
   });
 
   it('eases to the center with no order', () => {
     const { follow, rig } = driveWithLead();
-    for (let i = 0; i < 300; i++) follow.update(truck, OPENING_YAW, CENTER, 100, 100);
+    for (let i = 0; i < 300; i++) follow.update({ pos: truck, heading: 0 }, CENTER, 100, 100, 'isometric');
     expect(offsetFromCenter(rig)).toBeLessThan(1);
   });
 
@@ -517,7 +494,7 @@ describe('truck follow while planning', () => {
     const { follow, rig } = driveWithLead();
     const old = offsetFromCenter(rig);
     follow.recenter();
-    for (let i = 0; i < 300; i++) follow.update(truck, OPENING_YAW, EAST, 100, 100);
+    for (let i = 0; i < 300; i++) follow.update({ pos: truck, heading: 0 }, EAST, 100, 100, 'isometric');
     expect(offsetFromCenter(rig)).toBeGreaterThan(old * 0.95);
   });
 });
@@ -655,7 +632,7 @@ describe('followed truck stays in frame', () => {
     vi.stubGlobal('window', new EventTarget());
     const rig = new CameraRig(container);
     const follow = new TruckFollow(rig, new KeyPan(() => false), new EventTarget() as HTMLElement);
-    for (let i = 0; i < 300; i++) follow.update(origin, OPENING_YAW, EAST, 100, 100);
+    for (let i = 0; i < 300; i++) follow.update({ pos: origin, heading: 0 }, EAST, 100, 100, 'isometric');
     return { rig, follow };
   }
 
@@ -673,7 +650,7 @@ describe('followed truck stays in frame', () => {
   it('keeps the truck in the box after a zoom to the maximum between turns', () => {
     const { rig, follow } = settled();
     rig.zoomBy(-2000);
-    follow.update(origin, OPENING_YAW, EAST, 16, 0);
+    follow.update({ pos: origin, heading: 0 }, EAST, 16, 0, 'isometric');
     expectInBox(rig, origin);
     expect(follow.isFollowing()).toBe(true);
   });
@@ -682,7 +659,7 @@ describe('followed truck stays in frame', () => {
     const { rig, follow } = settled();
     const hill = { x: 0, y: 30, z: 0 };
     rig.zoomBy(-2000);
-    follow.update(hill, OPENING_YAW, EAST, 16, 0);
+    follow.update({ pos: hill, heading: 0 }, EAST, 16, 0, 'isometric');
     expectInBox(rig, hill);
   });
 
@@ -691,7 +668,7 @@ describe('followed truck stays in frame', () => {
     size.w = w;
     size.h = h;
     rig.resize();
-    follow.update(origin, OPENING_YAW, EAST, 16, 0);
+    follow.update({ pos: origin, heading: 0 }, EAST, 16, 0, 'isometric');
     expectInBox(rig, origin);
   });
 
@@ -703,7 +680,7 @@ describe('followed truck stays in frame', () => {
       for (let i = 0; i < 300; i++) {
         truck.x += Math.cos(heading) * 25 * 0.016;
         truck.z += Math.sin(heading) * 25 * 0.016;
-        follow.update(truck, OPENING_YAW, { kind: "along", heading }, 16, 16);
+        follow.update({ pos: truck, heading: 0 }, { kind: "along", heading }, 16, 16, 'isometric');
         expectInBox(rig, truck);
       }
     }
@@ -712,7 +689,7 @@ describe('followed truck stays in frame', () => {
   it('settles the look-ahead halfway to the edge again after a zoom', () => {
     const { rig, follow } = settled();
     rig.zoomBy(-2000);
-    for (let i = 0; i < 300; i++) follow.update(origin, OPENING_YAW, EAST, 100, 100);
+    for (let i = 0; i < 300; i++) follow.update({ pos: origin, heading: 0 }, EAST, 100, 100, 'isometric');
     const s = rig.screenOf(origin);
     const ox = s.x - 640;
     const oy = s.y - 360;
@@ -725,7 +702,7 @@ describe('followed truck stays in frame', () => {
     follow.pan(10, 10);
     rig.zoomBy(-2000);
     const before = rig.focus();
-    follow.update(origin, OPENING_YAW, EAST, 16, 0);
+    follow.update({ pos: origin, heading: 0 }, EAST, 16, 0, 'isometric');
     const after = rig.focus();
     expect(after.x).toBeCloseTo(before.x);
     expect(after.z).toBeCloseTo(before.z);
@@ -746,5 +723,59 @@ describe('camera projection after a step', () => {
     const v = new THREE.Vector3(point.x, point.y, point.z).project(rig.camera);
     expect(placed.x).toBeCloseTo((v.x * 0.5 + 0.5) * 1280, 6);
     expect(placed.y).toBeCloseTo((1 - (v.y * 0.5 + 0.5)) * 720, 6);
+  });
+});
+
+const FRAME_MS = 1000 / 60;
+const DEG = Math.PI / 180;
+
+function drive(yaw: ViewYaw, seconds: number, pose: (t: number) => { x: number; z: number; heading: number }): number[] {
+  const seen: number[] = [];
+  for (let i = 0; i <= seconds * 60; i++) {
+    const p = pose(i / 60);
+    seen.push(yaw.follow({ pos: { x: p.x, y: 0, z: p.z }, heading: p.heading }, FRAME_MS));
+  }
+  return seen;
+}
+
+describe('the turning view', () => {
+  it('ignores the body swinging 10 degrees at 0.3 Hz while the truck travels straight', () => {
+    const yaw = new ViewYaw(0);
+    const seen = drive(yaw, 10, (t) => ({ x: 15 * t, z: 0, heading: 10 * DEG * Math.sin(2 * Math.PI * 0.3 * t) }));
+    expect(Math.max(...seen.map(Math.abs))).toBeLessThan(1 * DEG);
+  });
+
+  it('turns behind a truck that drives a new way, at no more than its turn rate', () => {
+    const yaw = new ViewYaw(0);
+    const seen = drive(yaw, 4, (t) => ({ x: 0, z: 12 * t, heading: Math.PI / 2 }));
+    expect(seen.at(-1)!).toBeCloseTo(Math.PI / 2, 1);
+    const steps = seen.slice(1).map((y, i) => Math.abs(y - seen[i]));
+    expect(Math.max(...steps)).toBeLessThanOrEqual((TURNING_VIEW.maxTurnRadPerS * FRAME_MS) / 1000 + 1e-9);
+  });
+
+  it('stays behind the nose while the truck backs up', () => {
+    const yaw = new ViewYaw(0);
+    const seen = drive(yaw, 4, (t) => ({ x: -4 * t, z: 0, heading: 0 }));
+    expect(Math.max(...seen.map(Math.abs))).toBeLessThan(1e-9);
+  });
+
+  it('holds still while the truck spins out', () => {
+    const yaw = new ViewYaw(0);
+    const seen = drive(yaw, 1, (t) => ({ x: 10 * t, z: 0, heading: 4 * t }));
+    expect(Math.max(...seen.map(Math.abs))).toBeLessThan(1e-9);
+  });
+
+  it('leaves a small gap alone and holds while time stands still', () => {
+    const yaw = new ViewYaw(0);
+    const small = drive(yaw, 2, (t) => ({ x: 10 * t, z: 0, heading: 2 * DEG }));
+    expect(Math.max(...small.map(Math.abs))).toBe(0);
+    expect(yaw.follow({ pos: { x: 0, y: 0, z: 50 }, heading: Math.PI / 2 }, 0)).toBe(0);
+  });
+
+  it('eases back to the fixed isometric angle and stops on it', () => {
+    const yaw = new ViewYaw(0);
+    drive(yaw, 4, (t) => ({ x: 0, z: 12 * t, heading: Math.PI / 2 }));
+    for (let i = 0; i < 600; i++) yaw.fix(FRAME_MS);
+    expect(yaw.value).toBeCloseTo(0, 6);
   });
 });

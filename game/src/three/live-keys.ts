@@ -20,7 +20,7 @@ export class LiveKeys {
   }
 
   stick(): Stick {
-    return { throttle: this.axis("KeyW", "KeyS"), steer: this.axis("KeyD", "KeyA") };
+    return { throttle: this.held.has("KeyS") ? -1 : this.axis("KeyW", "KeyS"), steer: this.axis("KeyD", "KeyA") };
   }
 
   private axis(plus: string, minus: string): -1 | 0 | 1 {
