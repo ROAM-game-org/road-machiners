@@ -104,7 +104,7 @@ export const SCREENS = {
   'hud.guide.manual': 'R: switch between route and manual driving. Manual goes straight at the point, with no obstacle avoidance.',
   'hud.guide.pads': 'Click a town or site: stop at its pad. E on a pad: trade, repair or loot.',
   'hud.guide.radio': 'T: radio the inspected truck. 1-9: reply. H: honk.',
-  'hud.guide.combat': 'Click a truck: inspect it, or aim a picked weapon at its body. 1-4: pick a weapon. 0: all. Q: auto fire. X: show weapons.',
+  'hud.guide.combat': 'Click a truck: inspect it, or aim a picked weapon at its body. 1-4: pick a weapon. 0: all. Q: auto fire.',
   'hud.guide.keys': 'P: auto patch. C: character. I: inventory. Esc: close.',
   'hud.guide.camera': 'Right-drag: pan. Wheel: zoom. F: center. V: view. M: mute.',
   'hud.feedbackTitle': 'Report a bug or request a feature',
