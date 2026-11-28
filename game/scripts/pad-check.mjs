@@ -251,12 +251,86 @@ async function heldADragsAnItem(pad) {
   await pad.frames(3);
 }
 
-const STEPS = [startsPadMode, radialSwitchesLights, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
+const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
 
-async function openGame(width, height) {
+async function bClosesTipFirst(pad) {
+  const tip = pad.page.locator('.panel.tip');
+  if (!(await tip.isVisible())) return pad.fail('no tip shows at the start of a new game, so B closing a tip went unchecked');
+  const text = await tip.innerText();
+  await pad.press('b');
+  await pad.frames(3);
+  if (await pad.page.evaluate(() => window.__ROAM__.menu.isOpen())) pad.fail('B with a tip open opened the game menu');
+  if ((await tip.isVisible()) && (await tip.innerText()) === text) pad.fail('B did not close the open tip');
+}
+
+async function menuButtonOpensMenu(pad) {
+  await pad.press('menu');
+  await pad.frames(3);
+  if (!(await pad.page.evaluate(() => window.__ROAM__.menu.isOpen()))) pad.fail('Menu did not open the game menu while a tip was up');
+  await pad.press('menu');
+  await pad.frames(3);
+  if (await pad.page.evaluate(() => window.__ROAM__.menu.isOpen())) pad.fail('Menu did not close the game menu');
+}
+
+async function saveLandsOnFirstSlot(pad) {
+  await pad.press('menu');
+  await pad.frames(3);
+  for (let i = 0; i < 8 && !(await pad.reticleOn('[data-entry=save]')); i++) await pad.press('down');
+  await pad.press('a');
+  await pad.frames(4);
+  if (!(await pad.reticleOn('.save-row'))) pad.fail('opening Save did not land the reticle on its first slot');
+  await pad.shot('save');
+  await pad.press('b');
+  await pad.frames(3);
+  if (await pad.page.evaluate(() => window.__ROAM__.menu.isOpen())) await pad.press('b');
+  await pad.frames(2);
+}
+
+const STORY_PRESSES = 12;
+const WATCH_RETICLE = `(() => {
+  const jumps = [];
+  const pages = new Set();
+  window.__JUMPS__ = jumps;
+  window.__PAGES__ = pages;
+  let last = null;
+  const tick = () => {
+    pages.add([...document.querySelectorAll('.quest-screen .qt-line')].at(-1)?.textContent?.slice(0, 40) ?? '');
+    const r = document.querySelector('.pad-reticle').getBoundingClientRect();
+    const at = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    if (last && Math.hypot(at.x - last.x, at.y - last.y) > 90) {
+      const onto = document.elementFromPoint(at.x, at.y)?.closest('button');
+      if (!onto?.matches('.quest-choice, .quest-next')) jumps.push((onto?.textContent ?? 'nothing').trim().slice(0, 30));
+    }
+    last = at;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+})()`;
+
+async function storyPagesKeepTheReticle(width, height) {
+  const page = await openGame(width, height, '&quest=intro_arrival');
+  const pad = new PadDriver(page, `${width}x${height}-story`, failures, { width, height });
+  await page.waitForSelector('.quest-next', { timeout: 30000 });
+  await pad.press('a');
+  await pad.frames(4);
+  if (!(await pad.reticleOn('.quest-next'))) pad.fail('the reticle did not land on Next when the story opened');
+  await page.evaluate(WATCH_RETICLE);
+  for (let i = 0; i < STORY_PRESSES; i++) {
+    await pad.press('a');
+    await page.waitForTimeout(1200);
+  }
+  const pages = await page.evaluate(() => window.__PAGES__.size);
+  if (pages < 3) pad.fail(`A on Next showed ${pages} story pages in ${STORY_PRESSES} presses`);
+  const jumps = await page.evaluate(() => window.__JUMPS__);
+  if (jumps.length > 0) pad.fail(`story pages pulled the reticle onto other controls: ${jumps.join(', ')}`);
+  await pad.shot('story');
+  await page.close();
+}
+
+async function openGame(width, height, extra = '') {
   const page = await browser.newPage({ viewport: { width, height } });
   await page.addInitScript(FAKE_PAD);
-  await page.goto(playUrl(url));
+  await page.goto(playUrl(url) + extra);
   await page.waitForFunction(() => window.__ROAM__, null, { timeout: BOOT_LIMIT_MS });
   await page.waitForSelector('#boot', { state: 'detached', timeout: BOOT_LIMIT_MS });
   await page.waitForTimeout(1500);
@@ -271,6 +345,7 @@ async function check(width, height) {
   for (const step of STEPS) await step(pad);
   for (const e of errors) pad.fail(`page error: ${e.split('\n')[0]}`);
   await page.close();
+  await storyPagesKeepTheReticle(width, height);
 }
 
 mkdirSync(out, { recursive: true });

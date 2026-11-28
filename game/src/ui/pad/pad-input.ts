@@ -59,6 +59,7 @@ export class PadInput {
   private stuckTarget: PadTarget | null = null;
   private stuckScreens: ScreenMark[] = [];
   private relanding = false;
+  private entering = false;
   private waking = new Set<PadButton>();
   private clicking: PadButton | null = null;
   private turning: PadButton | null = null;
@@ -107,6 +108,7 @@ export class PadInput {
     if (this.active) return;
     this.active = true;
     this.waking = new Set(frame.down);
+    this.entering = true;
     this.reticle.show(true);
     setPadMode(true);
   }
@@ -125,14 +127,18 @@ export class PadInput {
   }
 
   private refresh(now: number): void {
-    const place: PadPlace = this.world?.open() ? "world" : "screen";
+    const place = this.placeNow();
     const moved = place !== this.place;
     if (moved || now - this.controlsAt >= PAD.targetRefreshMs) this.refreshControls(now);
     this.targets = this.targetsIn(place);
-    if (moved) this.landOnScreen(place);
+    if (moved || this.entering) this.arrive(place, moved);
     this.place = place;
     this.reticle.clickLabel(CLICK_LABEL[place]);
     this.follow();
+  }
+
+  private placeNow(): PadPlace {
+    return this.world?.open() ? "world" : "screen";
   }
 
   private refreshControls(now: number): void {
@@ -143,6 +149,11 @@ export class PadInput {
   private targetsIn(place: PadPlace): PadTarget[] {
     if (place !== "world" || !this.world) return this.controls;
     return [...this.world.targets(), ...this.controls];
+  }
+
+  private arrive(place: PadPlace, moved: boolean): void {
+    this.entering = false;
+    if (moved || place === "screen") this.landOnScreen(place);
   }
 
   private landOnScreen(place: PadPlace): void {
