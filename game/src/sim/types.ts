@@ -90,8 +90,8 @@ export type UtilityOrder =
 export type Pose = { x: number; y: number; heading: number; bend?: number };
 
 export type MoveOrder =
-  | { kind: "through"; dest: Vec; pace?: number }
-  | { kind: "stopAt"; dest: Vec; pace?: number }
+  | { kind: "through"; dest: Vec; pace?: number; follow?: string }
+  | { kind: "stopAt"; dest: Vec; pace?: number; follow?: string }
   | { kind: "brake" };
 
 export type SalvageStock = {
@@ -242,9 +242,13 @@ export type Refusal =
   | { id: 'cargoOwed' }
   | { id: 'refitRunning' }
   | { id: 'gatesShut' }
+  | { id: 'followLost' }
+  | { id: 'followHostile' }
+  | { id: 'followDowned' }
   | { id: 'twoInTheWay' }
   | { id: 'refitItemMoved' }
   | { id: 'builtInFixed' }
+  | { id: 'offMountFirst' }
   | { id: 'parcelKept' }
   | { id: 'salvageOutOfReach' }
   | { id: 'salvagePartGone' }
@@ -416,7 +420,7 @@ export type Obstacle =
 
 export type BrokenProp = { obstacle: Obstacle; turn: number };
 
-export type StateKindId = 'feud' | 'backedOff' | 'tow' | 'turnedDown' | 'towPromise' | 'answering' | 'patch' | 'truce' | 'grievance' | 'plea' | 'helpRefused' | 'trade' | 'handover' | 'revenge' | 'escort' | 'strayFire' | 'aid' | 'combat' | 'lootWarning' | 'crew' | 'hire' | 'cavalcade' | 'offering' | 'drag' | 'lookOver' | 'sizedUp' | 'bountyStop';
+export type StateKindId = 'claimBid' | 'feud' | 'backedOff' | 'tow' | 'turnedDown' | 'towPromise' | 'answering' | 'patch' | 'truce' | 'grievance' | 'plea' | 'helpRefused' | 'trade' | 'handover' | 'revenge' | 'escort' | 'strayFire' | 'aid' | 'combat' | 'lootWarning' | 'crew' | 'hire' | 'cavalcade' | 'offering' | 'drag' | 'lookOver' | 'sizedUp' | 'bountyStop';
 export type StateEnding = 'expired' | 'fulfilled' | 'broken';
 export type Plea = 'truce' | 'mercy';
 export type StateData =
@@ -434,6 +438,7 @@ export type StateData =
   | { kind: 'offering'; core: Vec; closest: number }
   | { kind: 'drag'; drop: Vec }
   | { kind: 'bountyStop'; owed: number; answered: boolean }
+  | { kind: 'claimBid'; contract: string; price: number; accepted: boolean }
   | { kind: 'none' };
 export type LootWarnAnswer = 'comply' | 'refuse' | 'fightBack';
 export type QueuedSpawn = { templateId: string; siteId: string };
@@ -593,6 +598,7 @@ export type GameEvent =
   | { t: 'npcKnockout'; vehicle: string; by: string }
   | { t: 'npcWake'; vehicle: string; gaveUp: boolean }
   | { t: 'arrived'; vehicle: string }
+  | { t: 'followEnded'; vehicle: string; why: 'gone' | 'lost' | 'downed' | 'hostile' }
   | { t: 'spawn'; vehicle: string }
   | { t: 'despawn'; vehicle: string }
   | { t: 'hostile'; vehicle: string; against: string }
@@ -607,6 +613,7 @@ export type GameEvent =
   | { t: 'contract'; contract: Contract; outcome: 'accepted' | 'expiring' | 'fulfilled' | 'done' | 'failed' | 'late' | 'overdue' | 'lapsed' | 'released' | 'apart'; cause?: 'rival' }
   | { t: 'contract'; contract: Contract; outcome: 'found' | 'surveyed'; site: string; cause?: undefined }
   | { t: 'claimRival'; contract: string; vehicle: string }
+  | { t: 'claimRivalQuit'; contract: string; vehicle: string }
   | { t: 'claimLead'; contract: string; driver: string }
   | { t: 'discover'; location: string }
   | { t: 'encounter'; vehicle: string; encounter: EncounterId | CourierTopic }

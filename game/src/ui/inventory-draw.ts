@@ -2,7 +2,7 @@
 import { itemLookId } from "../render/partLooks";
 import { partDef, type WeaponDef } from "../data/parts";
 import { gunBlockers, gunSpans, type FireSpan } from "../sim/armor";
-import { baseGrid, cellsTurned, facingOf, gridOf, inEngineBay, isDeadCell, itemCells, itemSize, layerOf, plateSide, type Cell, type Grid, type SideLetter } from "../sim/grid";
+import { baseGrid, gridOf, inEngineBay, isDeadCell, itemCells, itemSize, layerOf, plateSide, type Cell, type Grid, type SideLetter } from "../sim/grid";
 import type { GridItem, PartInstance, Vehicle, World } from "../sim/types";
 import { plannedRefit } from "../sim/inventory";
 import { playerVehicle } from "../sim/damage";
@@ -384,16 +384,15 @@ export function cellEl(c: Cell, x: number, y: number, m: GridMetrics): HTMLEleme
 
 export function iconBox(it: GridItem, m: GridMetrics): { width: number; height: number } {
   const box = footprint(it);
-  const sideways = facingOf(it) % 180 === 90;
-  const across = cellsTurned(it);
-  const spare = it.y >= m.chassisRows;
-  const wide = box.w * (spare ? m.spareCell : m.cellW) - 2;
-  const tall = box.h * (spare ? m.spareCell : m.cellH) - 2;
-  const room = { width: sideways ? tall : wide, height: sideways ? wide : tall };
-  if (across === sideways) return room;
-  const own = itemSize({ ...it, rot: 0 });
-  const k = Math.min(room.width / own.w, room.height / own.h);
-  return { width: own.w * k, height: own.h * k };
+  const cell = it.y >= m.chassisRows ? m.spareCell : null;
+  const wide = box.w * (cell ?? m.cellW) - 2;
+  const tall = box.h * (cell ?? m.cellH) - 2;
+  return iconTurn(it) % 180 === 90 ? { width: tall, height: wide } : { width: wide, height: tall };
+}
+
+export function iconTurn(it: GridItem): number {
+  const box = footprint(it);
+  return box.h > box.w ? 90 : 0;
 }
 
 export function turnedIcon(it: GridItem, m: GridMetrics): HTMLElement {
@@ -401,7 +400,7 @@ export function turnedIcon(it: GridItem, m: GridMetrics): HTMLElement {
   const gun = weaponDefOf(it);
   if (!gun) return icon;
   const { width, height } = iconBox(it, m);
-  icon.style.cssText += `;position:absolute;left:50%;top:50%;width:${width}px;height:${height}px;transform:translate(-50%,-50%) rotate(${facingOf(it)}deg)`;
+  icon.style.cssText += `;position:absolute;left:50%;top:50%;width:${width}px;height:${height}px;transform:translate(-50%,-50%) rotate(${iconTurn(it)}deg)`;
   return icon;
 }
 
@@ -595,9 +594,11 @@ export function markWorking(node: HTMLElement, done: number): HTMLElement {
   return node;
 }
 
-export function idleActions(reason: Msg): HTMLElement {
+export function idleActions(reason: Msg, dump: boolean): HTMLElement {
   const strip = el("button", { class: "btn-s", ...disabledWith(reason, () => {}) }, t("inv.verb.strip"));
-  return el("div", { class: "action-rows" }, rotateButton(() => {}, reason), strip);
+  const keys = [rotateButton(() => {}, reason), strip];
+  if (dump) keys.push(el("button", { class: "btn-s", "data-drop": "dump", ...disabledWith(reason, () => {}) }, t("inv.dumpShort")));
+  return el("div", { class: "action-rows" }, ...keys);
 }
 
 export function splitActions(actions: HTMLElement[]): { keys: HTMLElement[]; costs: HTMLElement[] } {
