@@ -1,5 +1,5 @@
 
-import { DRAWN_SHARE, roadClassWidth } from "../data/roads";
+import { roadClassHalf } from "../data/roads";
 import { REGION } from "../data/region";
 import { HIGHWAY } from "../data/modes";
 import { atlasSites, type Atlas, type AtlasRoad } from "../sim/atlas";
@@ -14,10 +14,8 @@ import { PAL, mix, shade } from "./palette";
 export const ROAD_DETAIL_SIDE = 256;
 export const ROAD_TONE_SIDE = 64;
 export const ROAD_TONE_PIXELS = 12;
-const WIDTH = roadClassWidth("road") * DRAWN_SHARE;
-const BLUR = 2.4;
 export const TRACK_FIELD_REACH = 4;
-export const DRAWN_ROAD_HALF = 2.7;
+export const DRAWN_ROAD_HALF = roadClassHalf("road") + HIGHWAY.road.paint.bandSpread;
 export const TRACK_MOUTH = { tiles: 3, inset: 0.25 };
 const TRACK_FIELD_MID = 128;
 const TRACK_FIELD_SPAN = 127;
@@ -30,12 +28,20 @@ const STONE_SHARE = 0.012;
 
 export type RoadImage = { side: number; pixels: Uint8ClampedArray };
 
-export const REGION_ROAD_STYLE = "#f00";
-
 export type RoadHole = { pos: Vec; radius: number };
 
-export function regionRoadRuns(atlas: Atlas): Vec[][] {
-  return atlas.roads.filter((road) => road.lanes === 0).flatMap((road) => runsWhere(evenPoints(road.points), (p) => drawn(atlas, p)));
+export type RoadRun = { points: Vec[]; half: number };
+
+export function drawnHalf(road: Pick<AtlasRoad, "width">): number {
+  return road.width / 2 + HIGHWAY.road.paint.bandSpread;
+}
+
+export function roadRuns(atlas: Atlas): RoadRun[] {
+  return atlas.roads.flatMap((road) => {
+    const points = evenPoints(road.points);
+    const runs = atlas.landforms ? runsWhere(points, (p) => drawn(atlas, p)) : [points];
+    return runs.map((run) => ({ points: run, half: drawnHalf(road) }));
+  });
 }
 
 export function paintRoadMask(c: PaintCanvas, atlas: Atlas, holes: readonly RoadHole[] = []): void {
@@ -43,14 +49,9 @@ export function paintRoadMask(c: PaintCanvas, atlas: Atlas, holes: readonly Road
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, c.size, c.size);
   ctx.lineJoin = "round";
-  ctx.strokeStyle = REGION_ROAD_STYLE;
-  const dirt = atlas.roads.filter((road) => road.lanes === 0);
-  strokeRuns(c, dirt.flatMap((road) => runsWhere(evenPoints(road.points), (p) => drawn(atlas, p))), WIDTH);
-  ctx.filter = `blur(${BLUR * c.res}px)`;
-  ctx.globalCompositeOperation = "copy";
-  ctx.drawImage(ctx.canvas, 0, 0);
-  ctx.filter = "none";
-  paintHighways(c, atlas.roads.filter((r) => r.lanes > 0), holes);
+  paintAsphalt(c, roadRuns(atlas));
+  ctx.globalCompositeOperation = "source-over";
+  paintHoles(c, holes);
   writeTrackField(c, drawnTrackLines(atlas), (p) => deckAt(atlas.decks, p.x, p.y) === null);
 }
 
@@ -129,22 +130,13 @@ function writeTrackField(c: PaintCanvas, lines: readonly TrackLine[], onGround: 
   c.ctx.putImageData(image, 0, 0);
 }
 
-function paintHighways(c: PaintCanvas, roads: readonly AtlasRoad[], holes: readonly RoadHole[]): void {
-  for (const road of roads) {
-    paintAsphalt(c, road);
-  }
-  c.ctx.globalCompositeOperation = "source-over";
-  paintHoles(c, holes);
-}
-
 export const ASPHALT_STYLE = `rgb(0, 0, ${Math.round(HIGHWAY.road.paint.band * 255)})`;
 
-function paintAsphalt(c: PaintCanvas, road: AtlasRoad): void {
+function paintAsphalt(c: PaintCanvas, runs: readonly RoadRun[]): void {
   const ctx = c.ctx;
   ctx.globalCompositeOperation = "lighten";
   ctx.strokeStyle = ASPHALT_STYLE;
-  ctx.lineCap = "butt";
-  strokeRuns(c, [evenPoints(road.points)], road.width + 2 * HIGHWAY.road.paint.bandSpread);
+  for (const run of runs) strokeRuns(c, [run.points], run.half * 2);
 }
 
 function paintHoles(c: PaintCanvas, holes: readonly RoadHole[]): void {

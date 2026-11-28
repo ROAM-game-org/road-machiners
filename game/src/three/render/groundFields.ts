@@ -3,8 +3,8 @@ import { HIGHWAY } from "../../data/modes";
 import { PHYSICS } from "../../data/physics";
 import { REGION } from "../../data/region";
 import { glassOf,GROUND_MATERIAL_IDS, groundLooks, groundMaterialIndex, LOOK_DESERT, LOOK_NAMES, shownLooks, type PaintCanvas } from "../../render/groundPaint";
-import { paintHighwayWear } from "../../render/highwayWear";
-import { paintRoadDetail, joinedRoadEnds, paintRoadMask, paintRoadTone, regionRoadRuns, SQUARE_END_STEEPNESS, ROAD_DETAIL_SIDE, ROAD_TONE_PIXELS, ROAD_TONE_SIDE, type RoadHole, type RoadImage } from "../../render/roadPaint";
+import { ownsPixel, paintRoadWear, wearHalf } from "../../render/roadWear";
+import { paintRoadDetail, joinedRoadEnds, paintRoadMask, paintRoadTone, roadRuns, SQUARE_END_STEEPNESS, ROAD_DETAIL_SIDE, ROAD_TONE_PIXELS, ROAD_TONE_SIDE, type RoadHole, type RoadImage, type RoadRun } from "../../render/roadPaint";
 import { atlasOf, atlasSites } from "../../sim/atlas";
 import { dist, type Vec } from "../../sim/vec";
 import { fromRoad } from "../../sim/highway";
@@ -18,6 +18,7 @@ const S = PHYSICS.metersPerTile;
 const PIXEL_SPLIT = 3;
 const PAD_BORDER = 2;
 const ROAD_FIELD_REACH = 10;
+const ICARUS_WEAR_SEED = 1877;
 const TILE_MATERIAL = 0;
 const TILE_DESERT = 1;
 const TILE_GLASS = 2;
@@ -60,7 +61,7 @@ export function* groundFieldPieces(newMask: () => PaintCanvas, t: Terrain, shelt
     roadDetailMeters: { value: ROAD_DETAIL_SIDE * pixel },
     roadToneMeters: { value: ROAD_TONE_SIDE * ROAD_TONE_PIXELS * pixel },
     ...padUniforms([...atlasSites(atlasOf(t)), ...shelters], pixel),
-    ...wearUniforms(mask, t),
+    highwayWear: { value: wearTexture(mask, t) },
   };
   return { uniforms, tilesFilled: tiles.filled };
 }
@@ -189,54 +190,57 @@ function writeBlock(lead: Uint8Array, rest: Uint8Array, at: number, count: numbe
   rest[at + 3] = masks[1] >> 8;
 }
 
-function roadFieldTexture(t: Terrain): THREE.DataTexture {
+export function roadFieldTexture(t: Terrain): THREE.DataTexture {
   const side = t.size + 1;
   const data = new Float32Array(side * side * 4);
-  const nearest = new Float32Array(side * side).fill(Infinity);
+  const owner = new Float32Array(side * side);
   for (let i = 0; i < side * side; i++) {
     data[i * 4] = ROAD_FIELD_REACH * 2;
     data[i * 4 + 2] = ROAD_FIELD_REACH * 2;
     data[i * 4 + 3] = t.heights[i];
   }
   const atlas = atlasOf(t);
-  const runs = regionRoadRuns(atlas);
-  for (const run of runs) markRun(run, side, data, nearest);
+  const runs = roadRuns(atlas);
+  for (const run of runs) markRun(run, side, data, owner);
   const joined = joinedRoadEnds(atlas);
   for (const run of runs) squareJoinedEnds(run, joined, side, data);
   return linear(new THREE.DataTexture(data, side, side, THREE.RGBAFormat, THREE.FloatType));
 }
 
-function markRun(run: readonly { x: number; y: number }[], side: number, data: Float32Array, nearest: Float32Array): void {
+function markRun(run: RoadRun, side: number, data: Float32Array, owner: Float32Array): void {
+  const { points, half } = run;
   let along = 0;
-  run.forEach((p, n) => {
-    const next = run[Math.min(n + 1, run.length - 1)];
-    const last = run[Math.max(n - 1, 0)];
+  points.forEach((p, n) => {
+    const next = points[Math.min(n + 1, points.length - 1)];
+    const last = points[Math.max(n - 1, 0)];
     const length = Math.hypot(next.x - last.x, next.y - last.y);
     const dir = { x: (next.x - last.x) / length, y: (next.y - last.y) / length };
     for (let y = Math.max(0, Math.floor(p.y - ROAD_FIELD_REACH)); y <= Math.min(side - 1, Math.ceil(p.y + ROAD_FIELD_REACH)); y++)
       for (let x = Math.max(0, Math.floor(p.x - ROAD_FIELD_REACH)); x <= Math.min(side - 1, Math.ceil(p.x + ROAD_FIELD_REACH)); x++) {
         const dx = x - p.x;
         const dy = y - p.y;
-        const far = dx * dx + dy * dy;
+        const far = Math.hypot(dx, dy);
         const k = y * side + x;
-        if (far >= nearest[k]) continue;
-        nearest[k] = far;
-        data[k * 4] = Math.sqrt(far);
+        const heldHalf = owner[k];
+        if (heldHalf !== 0 && !ownsPixel(half, far, heldHalf, data[k * 4] + heldHalf)) continue;
+        owner[k] = half;
+        data[k * 4] = far - half;
         data[k * 4 + 1] = along + dx * dir.x + dy * dir.y;
         data[k * 4 + 2] = dx * -dir.y + dy * dir.x;
       }
-    if (n < run.length - 1) along += Math.hypot(next.x - p.x, next.y - p.y);
+    if (n < points.length - 1) along += Math.hypot(next.x - p.x, next.y - p.y);
   });
 }
 
-function squareJoinedEnds(run: readonly Vec[], joined: readonly Vec[], side: number, data: Float32Array): void {
-  const first = run[0];
-  const last = run[run.length - 1];
-  if (joined.some((end) => dist(end, last) < 1e-6)) squareEnd(last, run[run.length - 2], side, data);
-  if (joined.some((end) => dist(end, first) < 1e-6)) squareEnd(first, run[1], side, data);
+function squareJoinedEnds(run: RoadRun, joined: readonly Vec[], side: number, data: Float32Array): void {
+  const { points, half } = run;
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (joined.some((end) => dist(end, last) < 1e-6)) squareEnd(last, points[points.length - 2], half, side, data);
+  if (joined.some((end) => dist(end, first) < 1e-6)) squareEnd(first, points[1], half, side, data);
 }
 
-function squareEnd(end: Vec, inward: Vec, side: number, data: Float32Array): void {
+function squareEnd(end: Vec, inward: Vec, half: number, side: number, data: Float32Array): void {
   const length = dist(end, inward);
   const out = { x: (end.x - inward.x) / length, y: (end.y - inward.y) / length };
   for (let y = Math.max(0, Math.floor(end.y - ROAD_FIELD_REACH)); y <= Math.min(side - 1, Math.ceil(end.y + ROAD_FIELD_REACH)); y++)
@@ -245,7 +249,7 @@ function squareEnd(end: Vec, inward: Vec, side: number, data: Float32Array): voi
       if (beyond <= 0) continue;
       const across = (x - end.x) * -out.y + (y - end.y) * out.x;
       const k = y * side + x;
-      data[k * 4] = Math.max(data[k * 4], Math.hypot(across, beyond * SQUARE_END_STEEPNESS));
+      data[k * 4] = Math.max(data[k * 4], Math.hypot(across, beyond * SQUARE_END_STEEPNESS) - half);
     }
 }
 
@@ -273,12 +277,11 @@ function padUniforms(sites: readonly Site[], pixel: number) {
   };
 }
 
-function wearUniforms(mask: PaintCanvas, t: Terrain): { highwayWear?: { value: THREE.DataTexture } } {
-  const key = t.atlas;
-  if (key.kind !== "highway") return {};
-  const pixels = paintHighwayWear(mask, atlasOf(t).roads[0].points, key.seed);
-  const texture = linear(new THREE.DataTexture(pixels, mask.size, mask.size, THREE.RGBAFormat));
-  return { highwayWear: { value: texture } };
+function wearTexture(mask: PaintCanvas, t: Terrain): THREE.DataTexture {
+  const atlas = atlasOf(t);
+  const seed = t.atlas.kind === "highway" ? t.atlas.seed : ICARUS_WEAR_SEED;
+  const roads = atlas.roads.map((road) => ({ points: road.points, half: wearHalf(road.width / 2) }));
+  return linear(new THREE.DataTexture(paintRoadWear(mask, roads, seed), mask.size, mask.size, THREE.RGBAFormat));
 }
 
 function maskTexture(c: PaintCanvas): THREE.CanvasTexture {

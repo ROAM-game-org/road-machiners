@@ -7,7 +7,7 @@ import { siteGap } from '../sim/sites';
 import { fullRoadEnds, isTerritory, territoryRoads, territoryTracks } from '../sim/territory';
 import { dist, polylineDist, type Vec } from '../sim/vec';
 import { TERRAIN_MARGIN, type PaintCanvas } from './groundPaint';
-import { ASPHALT_STYLE, DRAWN_ROAD_HALF, drawnTrackLines, paintRoadMask, regionRoadRuns, REGION_ROAD_STYLE, TRACK_FIELD_REACH, TRACK_MOUTH, trackEdgeAt, trackFieldCodes, type RoadHole } from './roadPaint';
+import { ASPHALT_STYLE, DRAWN_ROAD_HALF, drawnHalf, drawnTrackLines, paintRoadMask, roadRuns, TRACK_FIELD_REACH, TRACK_MOUTH, trackEdgeAt, trackFieldCodes, type RoadHole } from './roadPaint';
 import { highwayAtlas } from '../sim/highway';
 import { ICARUS_DECKS } from '../sim/bridge';
 import { icarusAtlas, type Atlas } from '../sim/atlas';
@@ -117,20 +117,28 @@ function backFromEnd(line: readonly Vec[], d: number): Vec {
 describe('road mask', () => {
   const mask = paintedMask();
   const { roads, spurs } = territoryRoads(sun);
-  const RED = REGION_ROAD_STYLE;
 
   it('leaves the dirt tracks to the edge field, never to a stroke', () => {
-    expect(mask.strokes.every((s) => s.style === RED)).toBe(true);
+    expect(mask.strokes.every((s) => s.style === ASPHALT_STYLE)).toBe(true);
     expect(mask.ctx.puts).toBe(1);
   });
 
-  it('keeps the region roads red', () => {
+  it('paints the region roads as asphalt', () => {
     const road = REGION.roads[0];
     const p = road
       .slice(1)
       .map((b, i) => ({ x: (road[i].x + b.x) / 2, y: (road[i].y + b.y) / 2 }))
       .find((m) => deckAt(ICARUS_DECKS, m.x, m.y) === null && [...REGION.towns, ...REGION.locations].every((s) => siteGap(s, m) > 2))!;
-    expect(channelAt(mask, RED, p)).toBe(1);
+    expect(channelAt(mask, ASPHALT_STYLE, p)).toBe(1);
+  });
+
+  it('strokes the trunk 10 tiles and every other road 6 tiles wide, plus the band spread', () => {
+    const spread = 2 * HIGHWAY.road.paint.bandSpread;
+    const widths = new Set(mask.strokes.map((s) => Math.round((s.width / mask.canvas.res) * 100) / 100));
+    expect(widths).toEqual(new Set([10 + spread, 6 + spread]));
+    const trunk = roadRuns(icarusAtlas()).filter((run) => run.half === drawnHalf({ width: 10 }));
+    expect(trunk.length).toBeGreaterThan(0);
+    expect(drawnHalf({ width: 6 })).toBe(DRAWN_ROAD_HALF);
   });
 
   it('blurs no stroke, since the blur would soften the green channel', () => {
@@ -138,9 +146,8 @@ describe('road mask', () => {
   });
 
   it('strokes the region roads without a clip or filter', () => {
-    const red = mask.strokes.filter((s) => s.style === REGION_ROAD_STYLE);
-    expect(red.length).toBeGreaterThan(0);
-    for (const s of red) {
+    expect(mask.strokes.length).toBeGreaterThan(0);
+    for (const s of mask.strokes) {
       expect(s.clip).toBeNull();
       expect(s.filter).toBe('none');
     }
@@ -164,10 +171,9 @@ describe('highway asphalt paint', () => {
 
     expect(band.width).toBeCloseTo((10 + 2 * HIGHWAY.road.paint.bandSpread) * mask.canvas.res, 6);
     expect(mask.fills).toEqual([{ style: '#000', x: mask.canvas.toPx(hole.pos.x), y: mask.canvas.toPx(hole.pos.y), r: 2 * mask.canvas.res }]);
-    expect(paintedMask().strokes.some((s) => s.style === ASPHALT_STYLE)).toBe(false);
   });
 
-  it('paints only asphalt on the highway: no lane lines and no dirt road', () => {
+  it('paints only asphalt on the highway: no lane lines', () => {
     const strokes = paintedMask(highway).strokes.filter((s) => s.lines.length > 0);
 
     expect(new Set(strokes.map((s) => s.style))).toEqual(new Set([ASPHALT_STYLE]));
@@ -232,10 +238,10 @@ describe('track edge field', () => {
 
 describe('joins of tracks and full roads', () => {
   const atlas = icarusAtlas();
-  const runs = regionRoadRuns(atlas);
+  const runs = roadRuns(atlas);
   const orchard = REGION.locations.filter(isTerritory).find((l) => l.id === 'orchard')!;
   const lines = territoryTracks(sun);
-  const roadGap = (p: Vec) => Math.min(...runs.map((run) => Math.min(...run.map((q) => dist(p, q))))) - DRAWN_ROAD_HALF;
+  const roadGap = (p: Vec) => Math.min(...runs.map((run) => Math.min(...run.points.map((q) => dist(p, q))) - run.half));
   const union = (p: Vec) => Math.min(roadGap(p), trackEdgeAt(lines, p));
   const joins = fullRoadEnds(sun).map((end) => {
     const line = lines.find((l) => (l.joins.start && dist(l.points[0], end) < 1) || (l.joins.end && dist(l.points.at(-1)!, end) < 1))!;
@@ -249,7 +255,7 @@ describe('joins of tracks and full roads', () => {
 
   it('still stops region roads at a town with pads', () => {
     const town = REGION.towns.find((t) => REGION.roads.some((road) => siteGap(t, road[0]) < -2 || siteGap(t, road.at(-1)!) < -2))!;
-    for (const run of runs) for (const p of run) expect(siteGap(town, p), `${p.x},${p.y}`).toBeGreaterThanOrEqual(0);
+    for (const run of runs) for (const p of run.points) expect(siteGap(town, p), `${p.x},${p.y}`).toBeGreaterThanOrEqual(0);
   });
 
   it('leaves no gap from the road end into the first 4 tiles of each joined track (IV11)', () => {

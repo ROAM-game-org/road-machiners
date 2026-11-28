@@ -12,8 +12,6 @@ export const ROAD_CLASSES: Record<RoadClassId, RoadClass> = {
   road: { lanes: 2, laneWidth: 2, shoulder: 1, stoneBand: 2.3 },
 };
 
-export const DRAWN_SHARE = 0.9;
-
 export function roadClassWidth(id: RoadClassId): number {
   const c = ROAD_CLASSES[id];
   return c.lanes * c.laneWidth + 2 * c.shoulder;
