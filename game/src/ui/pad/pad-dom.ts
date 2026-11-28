@@ -86,7 +86,7 @@ function controlTarget(node: Element): PadTarget | null {
   const rect = node.getBoundingClientRect();
   const at = centreOf(rect);
   if (!shown(rect) || !reachable(node, at)) return null;
-  return { key: keyOf(node), kind: "control", x: at.x, y: at.y, r: Math.max(CONTROL_TARGET_PX, Math.min(rect.width, rect.height) / 2), label: node.textContent ?? "" };
+  return { key: keyOf(node), kind: "control", x: at.x, y: at.y, r: Math.max(CONTROL_TARGET_PX, Math.min(rect.width, rect.height) / 2), label: node.textContent ?? "", rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } };
 }
 
 function inScreens(screens: readonly Element[], node: Element): boolean {
@@ -250,6 +250,12 @@ function screenScroller(): Element | null {
     if (inside) return inside;
   }
   return null;
+}
+
+export function canScroll(at: Point, dy: number): boolean {
+  const scroller = scrollerOf(under(at));
+  if (!scroller || dy === 0) return false;
+  return dy > 0 ? scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1 : scroller.scrollTop > 0;
 }
 
 export function scrollAt(at: Point, dy: number): void {

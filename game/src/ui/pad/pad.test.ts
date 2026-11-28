@@ -129,6 +129,27 @@ describe("jumping between targets", () => {
     expect(targetToward({ x: 0, y: 0 }, grid, { x: -1, y: 0 })?.key).toBe("left");
   });
 
+  it("steps down to the control under a wide row before one whose centre is straighter below", () => {
+    const row = { ...target("row", 640, 350), rect: { left: 420, top: 315, right: 860, bottom: 385 } };
+    const skip = { ...target("skip", 460, 414), rect: { left: 405, top: 402, right: 518, bottom: 428 } };
+    const back = { ...target("back", 745, 511), rect: { left: 710, top: 494, right: 783, bottom: 528 } };
+    expect(targetToward(row, [row, skip, back], { x: 0, y: 1 })?.key).toBe("skip");
+  });
+
+  it("steps right past a wide row that reaches over the control, to the control beyond it", () => {
+    const settings = { ...target("settings", 475, 456), rect: { left: 405, top: 443, right: 545, bottom: 470 } };
+    const row = { ...target("row", 640, 350), rect: { left: 420, top: 315, right: 860, bottom: 385 } };
+    const start = { ...target("start", 834, 511), rect: { left: 797, top: 494, right: 872, bottom: 528 } };
+    expect(targetToward(settings, [settings, row, start], { x: 1, y: 0 })?.key).toBe("start");
+  });
+
+  it("reaches a control off to the side only on the wide step, which runs when no list scrolls", () => {
+    const settings = { ...target("settings", 475, 456), rect: { left: 405, top: 443, right: 545, bottom: 470 } };
+    const back = { ...target("back", 745, 511), rect: { left: 710, top: 494, right: 783, bottom: 528 } };
+    expect(targetToward(settings, [settings, back], { x: 0, y: 1 })).toBeNull();
+    expect(targetToward(settings, [settings, back], { x: 0, y: 1 }, true)?.key).toBe("back");
+  });
+
   it("finds nothing behind the last target", () => {
     expect(targetToward({ x: 0, y: 0 }, grid, { x: 0, y: -1 })).toBeNull();
   });

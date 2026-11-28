@@ -163,7 +163,8 @@ export const RADIAL_ENTRIES: readonly RadialEntry[] = [
 export type Point = { x: number; y: number };
 export type Box = { width: number; height: number };
 export type PadTargetKind = "control" | "truck" | "own" | "place" | "loot";
-export type PadTarget = { key: string; kind: PadTargetKind; x: number; y: number; r: number; label?: string };
+export type Rect = { left: number; top: number; right: number; bottom: number };
+export type PadTarget = { key: string; kind: PadTargetKind; x: number; y: number; r: number; label?: string; rect?: Rect };
 export type CursorMove = { stick: Stick; dtMs: number; pxPerS: number; slowNear: number; bounds: Box };
 
 const CONE = Math.PI / 3;
@@ -204,24 +205,60 @@ export function movedCursor(at: Point, move: CursorMove, over: PadTarget | null)
   return { x: clamp(at.x + (move.stick.x / tilt) * step, move.bounds.width), y: clamp(at.y + (move.stick.y / tilt) * step, move.bounds.height) };
 }
 
-export function targetToward(from: Point, targets: readonly PadTarget[], direction: Point): PadTarget | null {
-  const heading = Math.atan2(direction.y, direction.x);
+export function targetToward(from: Point | PadTarget, targets: readonly PadTarget[], direction: Point, wide = false): PadTarget | null {
+  const source = rectOf(from);
+  const cone = wide ? Math.PI / 2 : CONE;
+  return cheapest(targets, (target) => stepCost(source, rectOf(target), direction, cone));
+}
+
+function cheapest(targets: readonly PadTarget[], cost: (target: PadTarget) => number): PadTarget | null {
   let best: PadTarget | null = null;
   let bestCost = Infinity;
   for (const target of targets) {
-    const dx = target.x - from.x;
-    const dy = target.y - from.y;
-    const d = Math.hypot(dx, dy);
-    if (d < 1) continue;
-    const off = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - heading), Math.cos(Math.atan2(dy, dx) - heading)));
-    if (off > CONE) continue;
-    const cost = d * Math.cos(off) + SIDEWAYS_COST * d * Math.sin(off);
-    if (cost < bestCost) {
+    const c = cost(target);
+    if (c < bestCost) {
       best = target;
-      bestCost = cost;
+      bestCost = c;
     }
   }
   return best;
+}
+
+function rectOf(at: Point | PadTarget): Rect {
+  if ("rect" in at && at.rect) return at.rect;
+  return { left: at.x, top: at.y, right: at.x, bottom: at.y };
+}
+
+function centreOfRect(rect: Rect): Point {
+  return { x: (rect.left + rect.right) / 2, y: (rect.top + rect.bottom) / 2 };
+}
+
+function stepCost(source: Rect, target: Rect, direction: Point, cone: number): number {
+  const from = centreOfRect(source);
+  const to = centreOfRect(target);
+  const ahead = (to.x - from.x) * direction.x + (to.y - from.y) * direction.y;
+  const gap = axisGap(source, target, direction);
+  if (ahead < 1 || -gap > Math.min(extent(source, direction), extent(target, direction)) / 2) return Infinity;
+  const across = Math.abs((to.x - from.x) * direction.y - (to.y - from.y) * direction.x);
+  const side = sideGap(source, target, direction);
+  if (side > 0 && Math.atan2(across, ahead) > cone) return Infinity;
+  return Math.max(0, gap) + SIDEWAYS_COST * side;
+}
+
+function extent(rect: Rect, direction: Point): number {
+  return direction.x !== 0 ? rect.right - rect.left : rect.bottom - rect.top;
+}
+
+function axisGap(source: Rect, target: Rect, direction: Point): number {
+  if (direction.x > 0) return target.left - source.right;
+  if (direction.x < 0) return source.left - target.right;
+  if (direction.y > 0) return target.top - source.bottom;
+  return source.top - target.bottom;
+}
+
+function sideGap(source: Rect, target: Rect, direction: Point): number {
+  if (direction.x !== 0) return Math.max(0, target.top - source.bottom, source.top - target.bottom);
+  return Math.max(0, target.left - source.right, source.left - target.right);
 }
 
 export function cycledTarget(targets: readonly PadTarget[], centre: Point, currentKey: string | null, step: 1 | -1): PadTarget | null {

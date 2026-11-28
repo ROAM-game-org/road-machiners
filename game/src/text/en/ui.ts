@@ -30,7 +30,7 @@ export const UI = {
   'hint.pad.manual': 'Hold Y and pick Manual to drive by hand: the truck heads straight at the point and does not avoid obstacles.',
   'hint.pad.zones': 'Press RT on a zone to drive: green speeds up, yellow holds, red slows.',
   'hint.pad.autoFire': 'Your guns fire on their own at whoever fights you. Hold Y and pick Auto fire to switch this off. Aiming by hand switches it off too.',
-  'hint.pad.aim': 'Pick a weapon, press RT on a truck to look, then press RT again to aim at its body.',
+  'hint.pad.aim': 'Press LT to pick all your weapons, press RT on a truck to look, then press RT again to aim at its body.',
   'hint.pad.honk': 'Press RT on Horn to honk.',
   'hint.pad.farewell': 'That\'s it, good luck.',
   'help.group.touch': 'Touch',

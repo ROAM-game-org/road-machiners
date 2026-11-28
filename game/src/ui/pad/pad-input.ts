@@ -1,6 +1,6 @@
 import { PAD } from "../../config";
 import { setPadMode } from "../input-mode";
-import { controlTargets, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, screensNow, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, pressKey, scrollAt, sendKey, stepTab, zoomAt } from "./pad-dom";
+import { controlTargets, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, screensNow, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, canScroll, pressKey, scrollAt, sendKey, stepTab, zoomAt } from "./pad-dom";
 import {
   cycledTarget,
   framesActive,
@@ -265,9 +265,13 @@ export class PadInput {
   }
 
   private jump(direction: Point): void {
-    const target = targetToward(this.reticle.where(), this.targets, direction);
-    if (target) return this.moveTo(target);
-    scrollAt(this.reticle.where(), direction.y * SCROLL_NUDGE_PX);
+    const from = this.stuck !== null && this.stuckTarget ? this.stuckTarget : this.reticle.where();
+    const near = targetToward(from, this.targets, direction);
+    if (near) return this.moveTo(near);
+    const nudge = direction.y * SCROLL_NUDGE_PX;
+    const far = canScroll(this.reticle.where(), nudge) ? null : targetToward(from, this.targets, direction, true);
+    if (far) return this.moveTo(far);
+    scrollAt(this.reticle.where(), nudge);
     this.controlsAt = -Infinity;
   }
 
