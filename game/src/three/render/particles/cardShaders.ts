@@ -17,7 +17,8 @@ const ROUND_EDGE = '(1.0 - smoothstep(0.84, 1.0, length(vBall)))';
 const CLUMP_EDGE = { from: 0, to: 1 };
 const SHAPE_ALPHA = `mix(texture2D(shapes, vUv).a, smoothstep(${CLUMP_EDGE.from.toFixed(2)}, ${CLUMP_EDGE.to.toFixed(2)}, texture2D(shapes, vUv).a), vClump)`;
 const CARD_BODY = `mix(${SHAPE_ALPHA}, pow(max(0.0, 1.0 - dot(vBall, vBall)), 2.0), vRound)`;
-const BALL_DEPTH = 'float ballZ = vDepth.x + vDepth.y * sqrt(max(0.0, 1.0 - dot(vBall, vBall))); gl_FragDepth = ((vLens.x * ballZ + vLens.y) / (vLens.z * ballZ + vLens.w)) * 0.5 + 0.5;';
+const BALL_DEPTH = `float ballZ = vDepth.x + vDepth.y * sqrt(max(0.0, 1.0 - dot(vBall, vBall)));
+  gl_FragDepth = ((vLens.x * ballZ + vLens.y) / (vLens.z * ballZ + vLens.w)) * 0.5 + 0.5;`;
 const INV_PI = (1 / Math.PI).toFixed(6);
 
 const f = (n: number) => n.toFixed(3);
