@@ -16,7 +16,7 @@ class FakeWorker {
   onerror: ((event: { message: string }) => void) | null = null;
   readonly posted: { kind: string }[] = [];
   private terrain: World['terrain'] | null = null;
-  private readonly inner = new LiveWorker((reply) => this.onmessage?.({ data: reply }), null);
+  private readonly inner = new LiveWorker((reply) => this.onmessage?.({ data: structuredClone(reply) }), null);
 
   constructor(readonly world: World) {
     FakeWorker.last = this;
@@ -25,7 +25,7 @@ class FakeWorker {
   postMessage(request: { kind: string; terrain?: unknown; ms?: number }): void {
     this.posted.push(request);
     if (request.kind === 'terrain') this.terrain = this.world.terrain;
-    else this.inner.handle(request as LiveRequest, this.terrain);
+    else this.inner.handle(structuredClone(request) as LiveRequest, this.terrain);
   }
 }
 
@@ -70,8 +70,8 @@ it('moves the player forward every frame without going back, and ticks the world
   expect(xs.at(-1)).toBeGreaterThan(xs[0]);
   expect(boundaries).toBe(2);
   expect(h.world.vehicles[0].pos.x).toBeGreaterThan(30);
-  expect(h.turnClock()).toBeGreaterThan(h.world.turn);
-  expect(h.turnClock()).toBeLessThan(h.world.turn + 1);
+  expect(h.turnClock()).toBeGreaterThan(h.world.turn - 1);
+  expect(h.turnClock()).toBeLessThan(h.world.turn);
 });
 
 it('keeps the damage the sim made and gets the order when a command lands mid-second', () => {

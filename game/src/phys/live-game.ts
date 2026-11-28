@@ -38,6 +38,7 @@ export type LiveStepNews = {
   sight: LiveSight | null;
   events: GameEvent[];
   closed: LiveSecondClosed[];
+  opened: boolean;
   steps: number;
 };
 
@@ -88,7 +89,7 @@ export class LiveGame {
   }
 
   advance(steps: number, stick: Stick | null): LiveStepNews {
-    const news: LiveStepNews = { records: [], destroyed: [], crashes: [], breaks: [], sight: null, events: [], closed: [], steps: 0 };
+    const news: LiveStepNews = { records: [], destroyed: [], crashes: [], breaks: [], sight: null, events: [], closed: [], opened: false, steps: 0 };
     for (let i = 0; i < steps && this.canStep(); i++) {
       this.stepOnce(this.open ?? this.openSecond(news), stick, news);
       news.steps++;
@@ -155,6 +156,7 @@ export class LiveGame {
     const opened = timed('live-open', () => openLiveSecond(w));
     timed('live-resync', () => this.run.resync(w));
     news.events.push(...w.events);
+    news.opened = true;
     const far = w.vehicles.filter((v) => this.drive.bodies[v.id] === undefined && !isOnRope(w, v.id)).map((v) => v.id);
     this.open = {
       opened,
@@ -431,8 +433,10 @@ function renumberIn(value: unknown, renumber: (text: string) => string): unknown
   return value;
 }
 
-function applyOp(world: Rec, op: PatchOp): void {
-  const parent = walk(world, op.path.slice(0, -1));
+type Step = (parent: Rec | Listed[], key: string, found: Rec | Listed[]) => Rec | Listed[];
+
+function applyOp(world: Rec, op: PatchOp, step: Step = (_parent, _key, found) => found): void {
+  const parent = walk(world, op.path.slice(0, -1), step);
   if (parent === null) return;
   const key = op.path[op.path.length - 1];
   if (Array.isArray(parent)) return applyListOp(parent as Listed[], key, op);
@@ -448,23 +452,23 @@ function applyListOp(list: Listed[], id: string, op: PatchOp): void {
   else list.push(op.value as Listed);
 }
 
-function child(at: Rec | Vehicle[], key: string): unknown {
+function child(at: Rec | Listed[], key: string): unknown {
   return Array.isArray(at) ? at.find((v) => v.id === key) : at[key];
 }
 
-function walk(root: Rec, path: string[]): Rec | Vehicle[] | null {
-  let at: Rec | Vehicle[] = root;
+function walk(root: Rec, path: string[], step: Step): Rec | Listed[] | null {
+  let at: Rec | Listed[] = root;
   for (const key of path) {
     const next = child(at, key);
     if (next === undefined && Array.isArray(at)) return null;
     if (!isPlain(next) && !Array.isArray(next)) throw new Error(`World patch path ${path.join('/')} does not exist`);
-    at = next as Rec | Vehicle[];
+    at = step(at, key, next as Rec | Listed[]);
   }
   return at;
 }
 
 export type LiveBody = Omit<TurnState, 'obstacles'>;
-export type LiveBoundary = { world: LiveBody; obstacles: ObstacleSync; patches: number };
+export type WorldStream = { ops: PatchOp[]; removed: Vehicle[]; obstacles: ObstacleSync; patches: number };
 export type LiveStepEntry = {
   step: number;
   frames: Record<string, VehicleFrame>;
@@ -474,8 +478,9 @@ export type LiveStepEntry = {
   breaks: Break[];
   sight: LiveSight | null;
   events: GameEvent[];
-  hit: Vehicle[];
-  boundary: LiveBoundary | null;
+  opened: boolean;
+  closedTurn: number | null;
+  stream: WorldStream | null;
 };
 export type LiveRequest =
   | { kind: 'live-start'; world: LiveBody; obstacles: Obstacle[]; questLanguage: QuestLanguage }
@@ -500,16 +505,40 @@ export function bodyOf(w: World): LiveBody {
   return body;
 }
 
-function hitIds(news: LiveStepNews): Set<string> {
-  const ids = new Set<string>(news.destroyed);
-  for (const r of news.records) if (r.kind === 'impact' && r.event) ids.add(r.event.target);
-  for (const c of news.crashes) ids.add(c.a).add(c.b);
-  for (const b of news.breaks) ids.add(b.vehicle);
-  return ids;
+export function shadowOf(w: World): Rec {
+  const { terrain: _terrain, obstacles: _obstacles, events: _events, removed: _removed, player, ...rest } = w;
+  const { explored, ...seen } = player;
+  const copy = structuredClone({ ...rest, player: seen }) as Rec;
+  (copy.player as Rec).explored = explored;
+  return copy;
+}
+
+export function streamOps(shadow: Rec, w: World): PatchOp[] {
+  const ops: PatchOp[] = [];
+  diffFields(shadow, w as unknown as Rec, [], ops);
+  for (const op of ops) applyOp(shadow, op.remove ? op : { path: op.path, value: structuredClone(op.value) });
+  return ops;
+}
+
+export function streamedWorld(world: World, ops: readonly PatchOp[]): World {
+  const next = { ...world } as unknown as Rec;
+  for (const op of ops) applyOp(next, op, copyAlong);
+  return next as unknown as World;
+}
+
+function copyAlong(parent: Rec | Listed[], key: string, found: Rec | Listed[]): Rec | Listed[] {
+  const copy = Array.isArray(found) ? [...found] : { ...found };
+  if (Array.isArray(parent)) parent[parent.indexOf(found as unknown as Listed)] = copy as Listed;
+  else parent[key] = copy;
+  return copy;
 }
 
 export class LiveWorker {
   private live: LiveGame | null = null;
+  private shadow: Rec = {};
+  private readonly removedSent = new Set<string>();
+  private streamedPatches = 0;
+  private newsSinceStream = false;
   private owed = 0;
   private step = 0;
   private patches = 0;
@@ -566,6 +595,7 @@ export class LiveWorker {
     this.step = 0;
     this.patches = 0;
     this.paused = false;
+    this.reshadow(this.live.world);
   }
 
   private tick(ms: number, stick: Stick | null, language: QuestLanguage): void {
@@ -588,18 +618,38 @@ export class LiveWorker {
       this.step++;
       entries.push(this.entry(live, news));
     }
+    const last = entries.at(-1);
+    if (last && !last.stream && this.streamDue()) last.stream = this.stream(live.world);
     return entries;
   }
 
   private entry(live: LiveGame, news: LiveStepNews): LiveStepEntry {
-    const hit = structuredClone([...hitIds(news)].flatMap((id) => live.world.vehicles.filter((v) => v.id === id)));
-    const { records, destroyed, crashes, breaks, sight, events } = news;
-    const boundary = news.closed.length > 0 ? this.boundary(live.world) : null;
-    return { step: this.step, frames: live.latestFrames(), records, destroyed, crashes, breaks, sight, events, hit, boundary };
+    const { records, destroyed, crashes, breaks, sight, events, opened } = news;
+    if (opened || records.length + destroyed.length + crashes.length + breaks.length + events.length > 0) this.newsSinceStream = true;
+    if (opened) this.removedSent.clear();
+    const closed = news.closed.length > 0;
+    return { step: this.step, frames: live.latestFrames(), records, destroyed, crashes, breaks, sight, events, opened, closedTurn: closed ? live.world.turn : null, stream: closed ? this.stream(live.world) : null };
   }
 
-  private boundary(w: World): LiveBoundary {
-    return { world: structuredClone(bodyOf(w)), obstacles: this.syncObstacles(w), patches: this.patches };
+  private streamDue(): boolean {
+    return this.patches !== this.streamedPatches || this.newsSinceStream;
+  }
+
+  private stream(w: World): WorldStream {
+    this.streamedPatches = this.patches;
+    this.newsSinceStream = false;
+    const ops = timed('live-stream', () => streamOps(this.shadow, w));
+    const removed = w.removed.filter((v) => !this.removedSent.has(v.id));
+    for (const v of removed) this.removedSent.add(v.id);
+    return { ops, removed, obstacles: this.syncObstacles(w), patches: this.patches };
+  }
+
+  private reshadow(w: World): void {
+    this.shadow = shadowOf(w);
+    this.streamedPatches = this.patches;
+    this.newsSinceStream = false;
+    this.removedSent.clear();
+    for (const v of w.removed) this.removedSent.add(v.id);
   }
 
   private syncObstacles(w: World): ObstacleSync {
@@ -622,12 +672,15 @@ export class LiveWorker {
     const w = this.game().world;
     this.paused = true;
     this.post({ live: true, kind: 'live-synced', seq, world: bodyOf(w), obstacles: this.syncObstacles(w), step: this.step, patches: this.patches });
+    this.reshadow(w);
   }
 
   private resume(world: TurnState | null): void {
     const live = this.game();
     this.paused = false;
-    if (world) live.command((w) => ({ ...world, terrain: w.terrain, events: [], removed: [] }));
+    if (!world) return;
+    live.command((w) => ({ ...world, terrain: w.terrain, events: [], removed: [] }));
+    this.reshadow(live.world);
   }
 
   private patch(patch: WorldPatch): void {

@@ -11,7 +11,7 @@ import { initPhysics } from './drive';
 import { TURN_STEPS } from './frames';
 import { NPCS } from '../data/npcs';
 import { gearKey, generateNpcLoadout, openGear } from '../sim/npc-loadout';
-import { applyWorldPatch, bodyOf, GearPool, LiveGame, LiveWorker, rollGear, worldPatch, type LiveReply, type LiveRequest, type LiveStepEntry } from './live-game';
+import { applyWorldPatch, streamedWorld, bodyOf, GearPool, LiveGame, LiveWorker, rollGear, worldPatch, type LiveReply, type LiveRequest, type LiveStepEntry } from './live-game';
 
 beforeAll(async () => {
   await initPhysics();
@@ -268,26 +268,50 @@ describe('LiveWorker', () => {
     expect(entries().map((e) => e.step)).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
-  it('owes no time across a slow tick and sends a boundary world with the closed second', () => {
+  it('owes no time across a slow tick and streams world changes at each closed second and after a new second opens', () => {
     const { send } = worker();
     send({ kind: 'live-tick', ms: 2500, stick: GAS, questLanguage: language });
     const all = entries();
     expect(all).toHaveLength(150);
     expect(all.map((e) => e.step)).toEqual(Array.from({ length: 150 }, (_, i) => i + 1));
-    const boundaries = all.filter((e) => e.boundary);
-    expect(boundaries.map((e) => e.step)).toEqual([TURN_STEPS, 2 * TURN_STEPS]);
-    const world = boundaries[0].boundary!.world;
-    expect('terrain' in world).toBe(false);
-    expect(boundaries[0].boundary!.obstacles.kind).toBe('same');
+    expect(all.filter((e) => e.closedTurn !== null).map((e) => e.step)).toEqual([TURN_STEPS, 2 * TURN_STEPS]);
+    expect(all.filter((e) => e.stream).map((e) => e.step)).toEqual([TURN_STEPS, 2 * TURN_STEPS, 150]);
+    expect(all.filter((e) => e.opened).map((e) => e.step)).toEqual([1, TURN_STEPS + 1, 2 * TURN_STEPS + 1]);
+    expect(all[TURN_STEPS - 1].stream!.obstacles.kind).toBe('same');
     expect(Object.keys(all[0].frames)).toContain(scene().vehicles[0].id);
   });
 
-  it('keeps each boundary world as it was at its own second, though later steps in the batch run on', () => {
-    const { send } = worker();
+  it('streams changes that rebuild the world as it was at each closed second, though later steps in the batch run on', () => {
+    const { send, w } = worker();
+    let mirror: World = { ...structuredClone(w), terrain: w.terrain, obstacles: w.obstacles };
+    const start = mirror.vehicles[0].pos.x;
+    const turn = mirror.turn;
     send({ kind: 'live-tick', ms: 2500, stick: GAS, questLanguage: language });
-    const [first, second] = entries().filter((e) => e.boundary).map((e) => e.boundary!.world);
-    expect(first.turn).toBe(second.turn - 1);
-    expect(first.vehicles[0].pos).not.toEqual(second.vehicles[0].pos);
+    const turns: number[] = [];
+    const xs: number[] = [];
+    for (const e of entries()) {
+      if (e.stream) mirror = streamedWorld(mirror, e.stream.ops);
+      if (e.closedTurn === null) continue;
+      turns.push(mirror.turn);
+      xs.push(mirror.vehicles[0].pos.x);
+    }
+    expect(turns).toEqual([turn + 1, turn + 2]);
+    expect(xs[1]).toBeGreaterThan(xs[0]);
+    expect(xs[0]).toBeGreaterThan(start);
+  });
+
+  it('streams a command to the screen at the end of the next tick, with the patch count that confirms it', () => {
+    const { send, w } = worker();
+    send({ kind: 'live-tick', ms: 200, stick: GAS, questLanguage: language });
+    send({ kind: 'live-tick', ms: 50, stick: GAS, questLanguage: language });
+    const quiet = entries().at(-1)!;
+    const ordered = update(w, (d) => void (d.vehicles[0].weaponOrders = { gun: { targetId: w.vehicles[1].id, aim: 'body' } }));
+    send({ kind: 'live-patch', patch: worldPatch(w, ordered) });
+    send({ kind: 'live-tick', ms: 50, stick: GAS, questLanguage: language });
+    const last = entries().at(-1)!;
+    expect(quiet.stream).toBeNull();
+    expect(last.stream!.patches).toBe(1);
+    expect(last.stream!.ops.map((op) => op.path.join('/'))).toContain(`vehicles/${w.vehicles[0].id}/weaponOrders/gun`);
   });
 
   it('answers a pause with the synced world and step, and rejects a tick while paused', () => {

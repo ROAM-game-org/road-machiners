@@ -6,7 +6,7 @@ import type { GameEvent, Obstacle, Vehicle, World } from '../sim/types';
 import type { Break, Stick } from '../phys/drive';
 import type { Crash } from '../phys/contacts';
 import { blendFrames, frameBend, headingOf, toMap, TURN_STEPS, type VehicleFrame } from '../phys/frames';
-import { applyWorldPatch, bodyOf, worldPatch, type LiveBoundary, type LiveReply, type LiveRequest, type LiveStepEntry, type WorldPatch } from '../phys/live-game';
+import { applyWorldPatch, streamedWorld, bodyOf, worldPatch, type LiveBody, type LiveReply, type LiveRequest, type LiveStepEntry, type PatchOp, type WorldPatch, type WorldStream } from '../phys/live-game';
 import { applyObstacles, type LiveSight, type ObstacleSync, type TerrainReady, type TurnState } from '../phys/turn';
 import type { TimedRecord } from '../sim/timed-combat';
 
@@ -17,6 +17,18 @@ type Bracket = { a: Sample; b: Sample; t: number };
 type SyncedReply = Extract<LiveReply, { kind: 'live-synced' }>;
 
 const RATE_LIMITS = { slowest: 0.25, fastest: 1.5 };
+const MOTION_FIELDS = new Set(['pos', 'heading', 'speed', 'bend', 'trail']);
+
+function changesMoreThanMotion(ops: readonly PatchOp[]): boolean {
+  return ops.some((op) => !(op.path[0] === 'vehicles' && op.path.length === 3 && MOTION_FIELDS.has(op.path[2])));
+}
+
+function predictedCopy(world: World): World {
+  const { terrain, obstacles, events, removed, player, ...rest } = world;
+  const { explored, ...seen } = player;
+  const copy = structuredClone({ ...rest, player: seen }) as Omit<World, 'terrain' | 'obstacles' | 'events' | 'removed'>;
+  return { ...copy, player: { ...copy.player, explored }, terrain, obstacles, events: [...events], removed: [...removed] } as World;
+}
 const RATE_EASE_MS = 500;
 
 function blended({ a, b, t }: Bracket): VehicleFrame {
@@ -34,6 +46,7 @@ function mergeSight(into: LiveSight | null, more: LiveSight | null): LiveSight |
 
 export class LiveHost {
   private worker: Worker | null = null;
+  private confirmed: World;
   private world_: World;
   private syncedObstacles: Obstacle[];
   private readonly queue: LiveStepEntry[] = [];
@@ -59,6 +72,7 @@ export class LiveHost {
 
   constructor(world: World, private readonly bufferSteps: number) {
     this.world_ = world;
+    this.confirmed = world;
     this.closedTurn = world.turn;
     this.syncedObstacles = world.obstacles;
   }
@@ -123,8 +137,10 @@ export class LiveHost {
 
   command(next: World): void {
     const worker = this.worker;
-    if (worker && this.inSync) this.dirty = true;
-    else if (worker) this.sendPatch(worldPatch(this.world_, next));
+    if (worker && this.inSync) {
+      this.dirty = true;
+      this.confirmed = next;
+    } else if (worker) this.sendPatch(worldPatch(this.world_, next));
     this.world_ = next;
   }
 
@@ -227,7 +243,7 @@ export class LiveHost {
 
   private release(): LiveFrameNews {
     const news = emptyNews();
-    while (this.queue.length > 0 && this.queue[0].step <= this.clock) this.releaseEntry(this.queue.shift()!, news);
+    while (this.queue.length > 0 && this.queue[0].step <= this.clock && news.boundaries === 0) this.releaseEntry(this.queue.shift()!, news);
     this.releaseSync(news);
     return news;
   }
@@ -238,21 +254,55 @@ export class LiveHost {
   }
 
   private releaseEntry(entry: LiveStepEntry, news: LiveFrameNews): void {
+    if (entry.opened) this.openSecond();
     news.records.push(...entry.records);
     news.destroyed.push(...entry.destroyed);
     news.crashes.push(...entry.crashes);
     news.breaks.push(...entry.breaks);
     news.events.push(...entry.events);
     news.sight = mergeSight(news.sight, entry.sight);
-    if (entry.boundary) this.adoptBoundary(entry.boundary, news);
-    for (const v of entry.hit) this.replaceHit(v, news);
-  }
-
-  private adoptBoundary(boundary: LiveBoundary, news: LiveFrameNews): void {
-    this.install(boundary.world, boundary.obstacles, boundary.patches);
-    this.closedTurn = boundary.world.turn;
+    if (entry.events.length > 0) this.adopt({ ...this.confirmed, events: [...this.confirmed.events, ...entry.events] });
+    if (entry.sight) this.explore(entry.sight);
+    if (entry.stream) this.adoptStream(entry.stream, news);
+    if (entry.closedTurn === null) return;
+    this.closedTurn = entry.closedTurn;
     news.boundaries++;
     news.worldChanged = true;
+  }
+
+  private openSecond(): void {
+    this.adopt({ ...this.confirmed, events: [], removed: [] });
+  }
+
+  private adopt(world: World): void {
+    this.confirmed = world;
+    this.world_ = this.predicted();
+  }
+
+  private explore(sight: LiveSight): void {
+    const explored = this.confirmed.player.explored;
+    for (const tiles of sight.tiles) for (const t of tiles) explored[t] = 1;
+  }
+
+  private adoptStream(stream: WorldStream, news: LiveFrameNews): void {
+    const world = streamedWorld(this.confirmed, stream.ops);
+    this.syncedObstacles = applyObstacles(this.syncedObstacles, stream.obstacles);
+    this.dropAcked(stream.patches);
+    this.adopt({ ...world, removed: [...world.removed, ...stream.removed], obstacles: this.syncedObstacles });
+    if (changesMoreThanMotion(stream.ops) || stream.removed.length > 0 || stream.obstacles.kind !== 'same') news.worldChanged = true;
+  }
+
+  private dropAcked(applied: number): void {
+    const drop = Math.max(0, applied - this.logBase);
+    this.log.splice(0, drop);
+    this.logBase += drop;
+  }
+
+  private predicted(): World {
+    if (this.log.length === 0) return this.confirmed;
+    const world = predictedCopy(this.confirmed);
+    for (const patch of this.log) applyWorldPatch(world, { ...patch, events: [], removed: [] });
+    return world;
   }
 
   private adoptSynced(reply: SyncedReply, news: LiveFrameNews): void {
@@ -263,22 +313,11 @@ export class LiveHost {
     for (const resolve of this.syncWaiters.splice(0)) resolve();
   }
 
-  private install(body: LiveBoundary['world'], sync: ObstacleSync, applied: number): void {
+  private install(body: LiveBody, sync: ObstacleSync, applied: number): void {
     this.syncedObstacles = applyObstacles(this.syncedObstacles, sync);
-    const world = { ...body, obstacles: this.syncedObstacles, terrain: this.world_.terrain } as World;
-    const drop = Math.max(0, applied - this.logBase);
-    this.log.splice(0, drop);
-    this.logBase += drop;
-    for (const patch of this.log) applyWorldPatch(world, { ...patch, events: [], removed: [] });
-    this.world_ = world;
-  }
-
-  private replaceHit(v: Vehicle, news: LiveFrameNews): void {
-    const list = this.world_.vehicles;
-    const at = list.findIndex((x) => x.id === v.id);
-    if (at >= 0) list[at] = v;
-    else list.push(v);
-    news.worldChanged = true;
+    this.confirmed = { ...body, obstacles: this.syncedObstacles, terrain: this.world_.terrain } as World;
+    this.dropAcked(applied);
+    this.world_ = this.predicted();
   }
 
   private bracket(id: string): Bracket | null {
