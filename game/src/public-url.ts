@@ -92,20 +92,21 @@ function serveWhole(states: Map<string, PackState>, pack: string, state: Extract
 
 async function probe(label: string, file: string, slice: PackSlice, init: RequestInit | undefined, packs: PublicPacks, net: AssetNet, states: Map<string, PackState>): Promise<AssetBody> {
   const read = rangedRead(label, file, slice, init, packs, net);
-  states.set(slice.pack, { kind: 'probing', done: read });
+  const probing: PackState = { kind: 'probing', done: read };
+  states.set(slice.pack, probing);
   try {
     const body = await read;
     if (body.response.status !== 200) {
-      states.set(slice.pack, { kind: 'ranges' });
+      if (states.get(slice.pack) === probing) states.set(slice.pack, { kind: 'ranges' });
       return body;
     }
-    const members = membersOf(packs, slice.pack);
+    if (states.get(slice.pack) !== probing) return sliceOf(body, slice);
     console.warn(`Host ignored Range for ${slice.pack}, reading the whole ${body.bytes.byteLength} bytes`);
-    const state = { kind: 'whole' as const, body, unserved: new Set(members) };
+    const state = { kind: 'whole' as const, body, unserved: new Set(membersOf(packs, slice.pack)) };
     states.set(slice.pack, state);
     return serveWhole(states, slice.pack, state, file, slice);
   } catch (error) {
-    states.delete(slice.pack);
+    if (states.get(slice.pack) === probing) states.delete(slice.pack);
     throw error;
   }
 }

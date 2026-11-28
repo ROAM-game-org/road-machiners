@@ -131,6 +131,23 @@ describe('publicBytes', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('keeps a newer whole pack when an older probe fails', async () => {
+    const calls: Call[] = [];
+    const ok = hostOf(PACK, () => 'whole', calls);
+    let fail: () => void = () => {};
+    const first = new Promise<Response>((_, reject) => (fail = () => reject(new TypeError('dropped'))));
+    const net: AssetNet = { ...ok, fetch: (url, init) => (calls.length === 0 ? (calls.push({ url, range: null }), first) : ok.fetch(url, init)) };
+
+    const stale = publicBytes('Sound', 'models/a.glb', undefined, PACKS, net).catch(() => undefined);
+    await publicBytes('Sound', 'models/a.glb', { cache: 'reload' }, PACKS, net);
+    fail();
+    await stale;
+    const { bytes } = await publicBytes('Sound', 'models/b.glb', undefined, PACKS, net);
+
+    expect(text(bytes)).toBe('BBBB');
+    expect(calls).toHaveLength(2);
+  });
+
   it('refuses a slice of the wrong length', async () => {
     const short = PACKS.slices['models/b.glb'];
     const packs: PublicPacks = { ...PACKS, slices: { 'models/b.glb': { ...short, length: 40 } } };
