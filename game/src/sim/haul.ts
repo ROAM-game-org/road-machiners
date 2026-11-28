@@ -133,8 +133,8 @@ export function ransomOf(world: World, robber: Vehicle, victim: Vehicle): Ransom
 }
 
 export function ransomValue(world: World, robber: Vehicle, victim: Vehicle): number {
-  const haul = robber.brain ? cargoHaul(robber, victim) : looseCargo(victim);
-  return haul.length > 0 ? haulValue(haul) : cashCut(world, victim);
+  const ransom = ransomOf(world, robber, victim);
+  return ransom.haul.length > 0 ? haulValue(ransom.haul) : ransom.money;
 }
 
 export function hasRansom(ransom: Ransom): boolean {
