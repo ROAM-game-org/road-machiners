@@ -486,7 +486,7 @@ describe("the utility row", () => {
     const { world, row, sprout } = build();
     row.selectUtility(0);
     expect(world.w.vehicles[0].utilityOrders).toEqual({ [sprout.id]: { kind: "self" } });
-    expect(utilityEn(world.w, sprout, false)).toEqual({ state: "set", text: "fires this turn" });
+    expect(utilityEn(world.w, sprout, false)).toEqual({ state: "set", text: "fires this second" });
     row.selectUtility(0);
     expect(world.w.vehicles[0].utilityOrders).toEqual({});
   });
@@ -508,8 +508,8 @@ describe("the utility row", () => {
     row.selectUtility(1);
     expect(host.apply).not.toHaveBeenCalled();
     expect(host.selectUtility).toHaveBeenLastCalledWith(null);
-    expect(utilityEn(world.w, sprout, false)).toEqual({ state: "recharging", text: "recharging 3 turns", reload: { left: 3, total: wornReload(sprout) } });
-    expect(utilityEn(world.w, mortar, true)).toEqual({ state: "recharging", text: "recharging 1 turn", reload: { left: 1, total: wornReload(mortar) } });
+    expect(utilityEn(world.w, sprout, false)).toEqual({ state: "recharging", text: "recharging 3 seconds", reload: { left: 3, total: wornReload(sprout) } });
+    expect(utilityEn(world.w, mortar, true)).toEqual({ state: "recharging", text: "recharging 1 second", reload: { left: 1, total: wornReload(mortar) } });
   });
 
   it("shows a broken utility, a ready one, a selected point utility, a set point and an armed claymore", () => {
@@ -519,7 +519,7 @@ describe("the utility row", () => {
     expect(utilityEn(world.w, mortar, false)).toEqual({ state: "ready", text: "ready" });
     expect(utilityEn(world.w, mortar, true)).toEqual({ state: "aiming", text: "aiming" });
     world.w.vehicles[0].utilityOrders[mortar.id] = { kind: "point", pos: { x: 40, y: 30 } };
-    expect(utilityEn(world.w, mortar, true)).toEqual({ state: "set", text: "fires this turn" });
+    expect(utilityEn(world.w, mortar, true)).toEqual({ state: "set", text: "fires this second" });
     const claymore = makePart(world.w, "claymoreRam", 0);
     claymore.charge = { reload: 0, armed: true };
     expect(utilityEn(world.w, claymore, false)).toEqual({ state: "armed", text: "armed" });
@@ -539,7 +539,7 @@ describe("the utility row", () => {
       const { world, host, row, claymore, slot } = armed();
       row.selectUtility(slot);
       expect(world.w.vehicles[0].utilityOrders[claymore.id]).toEqual({ kind: "disarm" });
-      expect(utilityEn(world.w, claymore, false)).toEqual({ state: "set", text: "disarms this turn" });
+      expect(utilityEn(world.w, claymore, false)).toEqual({ state: "set", text: "disarms this second" });
       row.selectUtility(slot);
       expect(world.w.vehicles[0].utilityOrders[claymore.id]).toBeUndefined();
       expect(utilityEn(world.w, claymore, false)).toEqual({ state: "armed", text: "armed" });

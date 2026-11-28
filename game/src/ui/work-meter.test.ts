@@ -70,11 +70,11 @@ describe('work meter', () => {
   it('gives the exact count in the title and the value text, in both languages', () => {
     stub();
     const meter = bar(4, 8);
-    expect(meter.attrs.title).toBe('4 of 8 turns left');
-    expect(meter.attrs['aria-valuetext']).toBe('4 of 8 turns left');
+    expect(meter.attrs.title).toBe('4 of 8 seconds left');
+    expect(meter.attrs['aria-valuetext']).toBe('4 of 8 seconds left');
     expect(meter.attrs['aria-valuenow']).toBe('50');
-    expect(say(workTurnsText({ turnsLeft: 1, total: 1 }))).toBe('1 of 1 turn left');
-    expect(resolve(workTurnsText({ turnsLeft: 4, total: 8 }), 'ru')).toBe('Осталось 4 из 8 ходов');
-    expect(resolve(workTurnsText({ turnsLeft: 1, total: 21 }), 'ru')).toBe('Остался 1 из 21 хода');
+    expect(say(workTurnsText({ turnsLeft: 1, total: 1 }))).toBe('1 of 1 second left');
+    expect(resolve(workTurnsText({ turnsLeft: 4, total: 8 }), 'ru')).toBe('Осталось 4 из 8 секунд');
+    expect(resolve(workTurnsText({ turnsLeft: 1, total: 21 }), 'ru')).toBe('Осталась 1 из 21 секунды');
   });
 });

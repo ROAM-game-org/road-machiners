@@ -157,7 +157,7 @@ describe('truck card actions', () => {
     expect(buttons.map((b) => b.text())).toEqual(['Radio', 'Look over', 'Mark']);
     expect(row!.all('key')).toHaveLength(0);
     expect(row!.all('cost')).toHaveLength(0);
-    expect(buttons[1].attrs.title).toContain('Look over, takes 1 turn');
+    expect(buttons[1].attrs.title).toContain('Look over, takes 1 second');
     expect(row!.className).toBe('info-actions hud-controls');
     expect(buttons.every((b) => !b.className.includes('touch-only'))).toBe(true);
   });

@@ -136,7 +136,7 @@ it('shows the turns a mark has left', () => {
   w.player.perks.push('spotter');
   const npc = addVehicle(w, 'independent', 'hauler', ['stockEngine'], { x: 32, y: 30 });
   w.player.marked = [{ vehicleId: npc.id, until: w.turn + PERK_NUMBERS.spotter.turns }];
-  expect(en(formatNpcMarked(w, npc))).toBe(`Marked: ${PERK_NUMBERS.spotter.turns} turns left`);
+  expect(en(formatNpcMarked(w, npc))).toBe(`Marked: ${PERK_NUMBERS.spotter.turns} seconds left`);
 });
 
 it('shows no mark line without the spotter perk', () => {
@@ -161,7 +161,7 @@ it('lists every state toward the player, with turns left', () => {
   addState(w, 'revenge', npc.id, me.id, { kind: 'none' });
   addState(w, 'truce', npc.id, me.id, { kind: 'none' }).turnsLeft = 3;
   addState(w, 'feud', npc.id, other.id, { kind: 'feud', robbery: false });
-  expect(formatNpcStates(w, npc).map(en)).toEqual(['Feud with you, 7 turns', 'You turned down its tow', `Wants revenge on you, ${STATE_TURNS.revenge!.toLocaleString('en-US')} turns`, 'Truce with you, 3 turns']);
+  expect(formatNpcStates(w, npc).map(en)).toEqual(['Feud with you, 7 seconds', 'You turned down its tow', `Wants revenge on you, ${STATE_TURNS.revenge!.toLocaleString('en-US')} seconds`, 'Truce with you, 3 seconds']);
 });
 
 it('shows one In combat line for combat held by the NPC toward the player', () => {
@@ -169,7 +169,7 @@ it('shows one In combat line for combat held by the NPC toward the player', () =
   const me = playerVehicle(w);
   const npc = addVehicle(w, 'scrapjaw', 'buggy', [], { x: 32, y: 30 });
   addState(w, 'combat', npc.id, me.id, { kind: 'none' }).turnsLeft = STATE_TURNS.combat;
-  expect(formatNpcStates(w, npc).map(en)).toEqual([`In combat, ${STATE_TURNS.combat} turns`]);
+  expect(formatNpcStates(w, npc).map(en)).toEqual([`In combat, ${STATE_TURNS.combat} seconds`]);
 });
 
 it('shows In combat when only the player holds the combat state', () => {
@@ -177,7 +177,7 @@ it('shows In combat when only the player holds the combat state', () => {
   const me = playerVehicle(w);
   const npc = addVehicle(w, 'scrapjaw', 'buggy', [], { x: 32, y: 30 });
   addState(w, 'combat', me.id, npc.id, { kind: 'none' }).turnsLeft = 4;
-  expect(formatNpcStates(w, npc).map(en)).toEqual(['In combat, 4 turns']);
+  expect(formatNpcStates(w, npc).map(en)).toEqual(['In combat, 4 seconds']);
 });
 
 it('merges combat in both directions into one line with the most turns left', () => {
@@ -186,7 +186,7 @@ it('merges combat in both directions into one line with the most turns left', ()
   const npc = addVehicle(w, 'scrapjaw', 'buggy', [], { x: 32, y: 30 });
   addState(w, 'combat', npc.id, me.id, { kind: 'none' }).turnsLeft = 3;
   addState(w, 'combat', me.id, npc.id, { kind: 'none' }).turnsLeft = 8;
-  expect(formatNpcStates(w, npc).map(en)).toEqual(['In combat, 8 turns']);
+  expect(formatNpcStates(w, npc).map(en)).toEqual(['In combat, 8 seconds']);
 });
 
 it('ignores combat between the NPC and a third truck', () => {
@@ -197,12 +197,12 @@ it('ignores combat between the NPC and a third truck', () => {
   expect(formatNpcStates(w, npc).map(en)).toEqual([]);
 });
 
-it('reads In combat, 1 turn at one turn left', () => {
+it('reads In combat, 1 second at one turn left', () => {
   const w = emptyWorld();
   const me = playerVehicle(w);
   const npc = addVehicle(w, 'scrapjaw', 'buggy', [], { x: 32, y: 30 });
   addState(w, 'combat', npc.id, me.id, { kind: 'none' }).turnsLeft = 1;
-  expect(formatNpcStates(w, npc).map(en)).toEqual(['In combat, 1 turn']);
+  expect(formatNpcStates(w, npc).map(en)).toEqual(['In combat, 1 second']);
 });
 
 it('tells a tow offer from a running tow', () => {
@@ -339,7 +339,7 @@ describe('vehicle state line', () => {
     npc.shutDown = { from: w.turn, until: w.turn + 2 };
     addState(w, 'turnedDown', npc.id, me.id, { kind: 'none' });
     refreshVision(w);
-    expect(en(formatVehicleState(w, npc))).toBe('Shut down, 2 turns. Avoid a costly fight. You turned down its tow');
+    expect(en(formatVehicleState(w, npc))).toBe('Shut down, 2 seconds. Avoid a costly fight. You turned down its tow');
   });
 
   it('leaves out the activity and states for a truck with no brain', () => {

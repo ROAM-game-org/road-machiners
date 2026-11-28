@@ -416,7 +416,7 @@ export function weaponsViewOf(host: UiHost): WeaponsView {
 function turnView(host: UiHost): TurnKeyView {
   const phase = host.getTurnPhase();
   if (host.autoTravel()) return { title: t("turn.autoTitle"), label: t("turn.stopAuto"), disabled: false, auto: true };
-  return { title: t("turn.endTitle"), label: phase ? t("turn.inProgress", { phase: t(`phase.${phase}`) }) : t("turn.end"), disabled: false, auto: false };
+  return { title: t("turn.endTitle"), label: phase ? t("turn.inProgress", { phase: t(`phase.${phase}`) }) : t("turn.end"), disabled: false, auto: host.travelPlaySpeed() !== null };
 }
 
 export function deckViewOf(host: UiHost): DeckView {

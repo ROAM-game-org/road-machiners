@@ -430,7 +430,7 @@ describe("emitter pulse log", () => {
     const raider = addVehicle(w, "scrapjaw", "hauler", [], { x: 33, y: 30 });
     me.shutDown = { from: w.turn + 1, until: w.turn + 2 };
 
-    expect(logEn(w, { t: "pulse", vehicle: raider.id, pos: { x: 33, y: 30 }, hit: [me.id] })).toEqual({ text: `${en(vehicleName(w, raider.id))}'s emitter pulse shuts your truck down for 2 turns`, cls: "bad" });
+    expect(logEn(w, { t: "pulse", vehicle: raider.id, pos: { x: 33, y: 30 }, hit: [me.id] })).toEqual({ text: `${en(vehicleName(w, raider.id))}'s emitter pulse shuts your truck down for 2 seconds`, cls: "bad" });
   });
 
   it("logs nothing for a pulse between other trucks", () => {
