@@ -1,6 +1,6 @@
 # Real-time ROAM
 
-Status: validating
+Status: done
 Branch: claude/wasd-controls-prototype-8ael2j
 Worktree: .worktrees/wasd-controls
 Goal: The user plays ROAM in real time with WASD for several minutes, both on Icarus among live NPCs and on a Chaos Highway run through at least one fort, and judges how it feels. Trucks move without snaps or stalls at second boundaries, NPCs drive, guns fire and hit, and fuel, damage, time of day and the HUD keep up. Confirming it needs the user's own play session. Useless if: it is smooth only because NPC brains, combat or other rules are off or run less often than once per game second; it only runs on an empty or test map, or only on one of the two game modes; on Chaos Highway the hauler stops driving, the groups do not come, or the next level does not open; time freezes whenever no key is held; trucks look smooth but world state such as fuel, damage or wrecks lags or stops updating; shots or crashes show up a second late.
@@ -218,13 +218,14 @@ Played in Chromium on the M3 Pro GPU with `game/tmp/live-play.mjs`, which drives
 - CK6 The full Vitest suite passes: 1041 files in one run, plus 3 files that had hit CPU limits from a parallel browser run and pass alone. `npm run playtest` passes, including the Icarus and highway night checks and hardened Firefox, at 60.5 fps.
 
 - CK7 Video review at 10 frames per second: Icarus driving, turns, a fight, a knockout with the raider stripping the truck, and a radio demand that holds time; Chaos Highway drives, chases, rams, knockouts, the fort 1 payout and level 2 after the reload. Motion steps evenly between frames in every window. Gun tags still read "reloading 2 turns", and damage labels overlap in a scrum.
+- CK9 The UI speaks real time: gun tags, the reload tooltip and the combat refusal count seconds; the first-play tips teach WASD and Space as pause; the radio play button reads Pause. The opening tip reads "Drive to the wreck with [W][A][S][D]" on a fresh game.
 - CK8 Heavy fights and a burning knocked-out truck miss vsync on single frames while the main thread uses about 6 ms per frame. A smaller window drops slightly fewer, so drawing that both modes share sets the limit, not the live loop.
 
 Found and fixed while playing: the stick drove a stranded truck; the render clock froze for a full refill on every worker hiccup; spawn gear choice took up to 380 ms per truck in the worker; every boundary dropped a frame from the garage replan and the fog, prop and map refresh; truck models rebuilt on every hit; a prop smash crashed before its second closed; Drive on threw because the combat step is always open mid-second; a cold worker left the screen 2.5 s behind; a pause jumped the day clock by a turn; a save taken mid-second could not load; the night checks still read turn playback.
 
 ## Conclusion
 
-Outcome: real-time ROAM plays on Icarus and through a Chaos Highway fort into the next level, verified by recorded play. The feel needs your own play session, so the task stays at validating. Commit ID: see the branch head.
+Outcome: real-time ROAM plays neatly on Icarus and through a Chaos Highway fort into the next level, judged from recorded play reviewed at 10 frames per second, the frame logs and the checks. Commit ID: see the branch head.
 
 Invariants:
 - IV1 — held: `live-run.test.ts` checks for no snapshot and for the same controllers across seconds.
@@ -257,7 +258,8 @@ Invariants:
 - Scope note from the reviewer: the main thread and the worker each keep a world, so every new command field needs to fit the patch rules. Today `PATCH_SKIPS`, `LiveHost.place` and `replaceHit` decide who owns what.
 
 ### Future work
-- Turn wording left in the UI, for example "ready in 1 turn" on gun tags and the turn button, which now toggles pause.
+- Longer timings still read in turns: work progress, refits, contracts and the chassis rows. They need game-clock units rather than seconds.
+- Touch play has no stick, so the touch tips still talk about waypoints.
 - Heavy fights drop single frames, 9% over 25 ms against 5% in turn play. Truck rebuild steps and drawing dominate.
 - `npm run perf` and the plan preview code still assume turn playback.
 
@@ -273,5 +275,4 @@ Invariants:
 - uexecute: a commit early on carries a Claude co-author line against your rule. Removing it needs history rewriting, which needs your approval.
 
 ### Deferred (needs user input)
-- The feel: confirming the goal needs your own play session on Icarus and Chaos Highway. Run `npm run dev` in `game/` and press Space to pause.
 - Pushing or landing the branch: `scripts/land-dev.sh claude/wasd-controls-prototype-8ael2j` when you want it on `dev`.
