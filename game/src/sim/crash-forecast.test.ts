@@ -81,6 +81,14 @@ const ROWS: Record<string, () => Duel> = {
 };
 
 const IMPACT = 6;
+const PINNED_NEXT_ID = 916;
+
+function asPinnedIds(value: unknown): unknown {
+  const nextId = emptyWorld({ x: 80, y: 80 }).nextId;
+  const shift = nextId - PINNED_NEXT_ID;
+  const renumber = (_: string, prefix: string, n: string) => `"${prefix}${Number(n) > nextId ? Number(n) - shift : Number(n)}"`;
+  return JSON.parse(JSON.stringify(value).replace(/"([vp])(\d+)"/g, renumber));
+}
 
 function crashed(row: string): unknown {
   const { w, a, b } = ROWS[row]();
@@ -88,7 +96,7 @@ function crashed(row: string): unknown {
   const own = world.vehicles.find((v) => v.id === a.id)!;
   const other = world.vehicles.find((v) => v.id === b.id)!;
   applyContactCrash(world, own, other, other.id, IMPACT, estimateCrashGeometry(own, other, other.pos), { a: IMPACT, b: 0 });
-  return { events: world.events, hp: [own, other].map((v) => mountedParts(v).map((part) => [part.id, part.hp])), player: [world.player.xp, world.player.xpBySource] };
+  return asPinnedIds({ events: world.events, hp: [own, other].map((v) => mountedParts(v).map((part) => [part.id, part.hp])), player: [world.player.xp, world.player.xpBySource] });
 }
 
 function forecasted(row: string): unknown {
@@ -136,13 +144,13 @@ describe('crash outputs pinned', () => {
   it('a ground crash gives the pinned hits', () => {
     const { w, a } = ROWS.lightVsHeavy();
     applyGroundCrash(w, a, 'rock', IMPACT, { side: 'front', lanes: [1, 2] });
-    expect({ events: w.events, hp: mountedParts(a).map((part) => [part.id, part.hp]) }).toEqual(PINNED_GROUND);
+    expect(asPinnedIds({ events: w.events, hp: mountedParts(a).map((part) => [part.id, part.hp]) })).toEqual(PINNED_GROUND);
   });
 
   it('a landing gives the pinned hits', () => {
     const { w, a } = ROWS.lightVsHeavy();
     applyLanding(w, a, 'ground', IMPACT);
-    expect({ events: w.events, hp: mountedParts(a).map((part) => [part.id, part.hp]) }).toEqual(PINNED_LANDING);
+    expect(asPinnedIds({ events: w.events, hp: mountedParts(a).map((part) => [part.id, part.hp]) })).toEqual(PINNED_LANDING);
   });
 });
 
