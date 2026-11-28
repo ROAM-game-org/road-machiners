@@ -45,6 +45,18 @@ describe('LiveGame', () => {
     expect(live.world.turn).toBe(turn + 3);
   });
 
+  it('moves the truck body with a mid-second teleport, so the next tick keeps the new spot', () => {
+    const live = started(scene());
+    live.advance(20, GAS);
+    live.command((w) => update(w, (d) => {
+      d.vehicles[0].pos = { x: 60, y: 50 };
+      d.vehicles[0].speed = 0;
+    }));
+    live.advance(TURN_STEPS, null);
+    const at = live.world.vehicles[0].pos;
+    expect(Math.hypot(at.x - 60, at.y - 50)).toBeLessThan(1);
+  });
+
   it('keeps moving the player between ticks, so a second boundary is not a stop', () => {
     const live = started(scene());
     live.advance(TURN_STEPS - 1, GAS);

@@ -18,7 +18,7 @@ import type { GameEvent, Vehicle, World } from '../sim/types';
 import { dist, type Vec } from '../sim/vec';
 import { closeTurn, openLiveSecond, playerCanAct, type OpenedTurn } from '../sim/world';
 import type { Crash } from './contacts';
-import { buildDrive, freeDrive, type Break, type Drive, type Stick, type TurnResult } from './drive';
+import { buildDrive, freeDrive, placeTeleported, type Break, type Drive, type Stick, type TurnResult } from './drive';
 import { blendFrames, TURN_STEPS, type VehicleFrame } from './frames';
 import { LiveRun } from './live-run';
 import { applyTurn, diffObstacles, exploreBodiless, exploreSight, LIVE_SIGHT_STEP, sameData, sightAlong, warmRadii, type LiveSight, type ObstacleSync, type TurnState } from './turn';
@@ -109,6 +109,7 @@ export class LiveGame {
     keepCombat(before, next);
     this.w = next;
     this.run.adopt(next);
+    placeTeleported(this.drive, next);
     if (this.open) this.open.eventsSeen = next.events.length;
     return next;
   }

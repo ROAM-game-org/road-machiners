@@ -214,13 +214,29 @@ function syncVehicle(d: Drive, w: World, v: Vehicle): void {
   }
   const bodies = unitBodies(d, v);
   setMasses(bodies, v);
-  const t = bodies[0].translation();
-  const moved = dist({ x: t.x / S, y: t.z / S }, v.pos) > TELEPORT_TILES;
+  const moved = bodyFarFrom(d, v);
   if (moved || (v.strandedTurns ?? 0) >= RULES.stranded.turns) {
     placeBodies(bodies, w, v);
     d.memory[v.id].anchor = null;
     d.memory[v.id].rearAnchor = null;
   }
+}
+
+export function placeTeleported(d: Drive, w: World): string[] {
+  const moved = w.vehicles.filter((v) => d.bodies[v.id] !== undefined && bodyFarFrom(d, v));
+  if (moved.length === 0) return [];
+  d.terrain = movedGround(d.world, d.terrain, w);
+  for (const v of moved) {
+    placeBodies(unitBodies(d, v), w, v);
+    d.memory[v.id].anchor = null;
+    d.memory[v.id].rearAnchor = null;
+  }
+  return moved.map((v) => v.id);
+}
+
+function bodyFarFrom(d: Drive, v: Vehicle): boolean {
+  const t = unitBodies(d, v)[0].translation();
+  return dist({ x: t.x / S, y: t.z / S }, v.pos) > TELEPORT_TILES;
 }
 
 export function simulateTurn(d: Drive, w: World): TurnResult {
