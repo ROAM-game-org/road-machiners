@@ -38,6 +38,7 @@ export class LiveHost {
   private readonly queue: LiveStepEntry[] = [];
   private readonly samples = new Map<string, Sample[]>();
   private newest = 0;
+  private readonly unanswered: number[] = [];
   private clock = 0;
   private begun = false;
   private readonly log: WorldPatch[] = [];
@@ -81,7 +82,7 @@ export class LiveHost {
     if (!this.worker) throw new Error('Live host frame ran before start');
     if (this.failure) throw this.failure;
     this.switchPause(paused);
-    if (!paused) this.post({ kind: 'live-tick', ms: realMs, stick, questLanguage: currentQuestLanguage() });
+    if (!paused) this.sendTick(realMs, stick);
     this.clock = Math.min(this.newest, this.clock + this.stepsPassed(realMs) * this.rate());
     const news = this.release();
     this.trim();
@@ -101,6 +102,13 @@ export class LiveHost {
     this.world_ = next;
   }
 
+  private sendTick(realMs: number, stick: Stick | null): void {
+    const waiting = this.unanswered.reduce((sum, ms) => sum + ms, 0);
+    if (waiting + realMs > (this.bufferSteps * 1000) / PHYSICS.stepsPerSecond) return;
+    this.unanswered.push(realMs);
+    this.post({ kind: 'live-tick', ms: realMs, stick, questLanguage: currentQuestLanguage() });
+  }
+
   private post(request: LiveRequest): void {
     this.worker!.postMessage(request);
   }
@@ -117,10 +125,15 @@ export class LiveHost {
 
   private receive(reply: LiveReply): void {
     if ('error' in reply) this.fail(new Error(`Live worker failed: ${reply.error}`));
-    if (reply.kind === 'live-news') return void reply.entries.forEach((entry) => this.take(entry));
+    if (reply.kind === 'live-news') return this.takeNews(reply.entries);
     if (reply.kind === 'live-gear') this.fail(new Error('Live worker sent spawn gear to the main thread'));
     if (this.staleSyncs > 0) this.staleSyncs--;
     else this.syncReply = reply;
+  }
+
+  private takeNews(entries: readonly LiveStepEntry[]): void {
+    this.unanswered.shift();
+    for (const entry of entries) this.take(entry);
   }
 
   private take(entry: LiveStepEntry): void {

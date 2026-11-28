@@ -112,3 +112,13 @@ it('fails loudly when the worker reports an error', () => {
   expect(() => FakeWorker.last.postMessage({ kind: 'live-tick', ms: -1 })).toThrow(/Live worker failed/);
   expect(() => h.frame(FRAME_MS, GAS, false)).toThrow(/Live worker failed/);
 });
+
+it('stops sending time while a buffer of ticks is unanswered, so a stalled worker holds time instead of piling up a backlog', () => {
+  const h = host();
+  const fake = FakeWorker.last;
+  const silent = (request: { kind: string }) => void fake.posted.push(request);
+  fake.postMessage = silent;
+  for (let i = 0; i < 30; i++) h.frame(FRAME_MS, GAS, false);
+  const ticks = fake.posted.filter((r) => r.kind === 'live-tick').length;
+  expect(ticks).toBe(Math.floor(BUFFER / (FRAME_MS * 60 / 1000)));
+});

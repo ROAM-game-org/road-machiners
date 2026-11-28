@@ -506,7 +506,7 @@ export class LiveWorker {
     const due = Math.floor(this.owed);
     this.owed -= due;
     const entries = inQuestLanguage(language, () => this.run(live, due, stick));
-    if (entries.length > 0) this.post({ live: true, kind: 'live-news', entries });
+    this.post({ live: true, kind: 'live-news', entries });
     this.orderGear(live);
   }
 
