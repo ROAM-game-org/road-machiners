@@ -3,7 +3,7 @@ import { alongOf, roadPoint, toRoad } from '../sim/highway';
 import { groupPrey } from '../sim/combat';
 import { haulerOf, playerVehicle } from '../sim/damage';
 import { spawnGroup, waveOf } from '../sim/chaos-highway';
-import { followMove } from '../sim/progression/escort-brain';
+import { trailOrder } from '../sim/follow';
 import { vehicleStats } from '../sim/stats';
 import { chaosHighwayWorld } from '../sim/testkit';
 import type { World } from '../sim/types';
@@ -44,7 +44,7 @@ function meetGroup(seed: number, gun: Gun): Meeting {
     const me = playerVehicle(w);
     const order =
       gun === 'escort'
-        ? followMove(w, me, haulerOf(w))
+        ? trailOrder(w, me, haulerOf(w))
         : { kind: 'through' as const, dest: roadPoint(w.seed, 0, alongOf(w.seed, toRoad(w.seed, 0, me.pos)) + CHARGE_LEAD, 0), pace: vehicleStats(w, me).maxSpeed };
     w = setMoveOrder(w, order);
     let result: TurnResult | null = null;
