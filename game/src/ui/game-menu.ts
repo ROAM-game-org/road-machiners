@@ -32,7 +32,7 @@ export type MenuEntry = "mainMenu" | "save" | "load" | "unstuck" | "options" | "
 
 export type FeedbackLinks = { report: () => void; reportOpen: () => boolean };
 
-const MENU_ICONS: Record<MenuEntry, IconName> = { mainMenu: "load", save: "box", load: "load", unstuck: "wrench", options: "options", fullscreen: "expand", tips: "scanner", help: "journal", report: "bug" };
+const MENU_ICONS: Record<MenuEntry, IconName> = { mainMenu: "turning", save: "box", load: "load", unstuck: "wrench", options: "options", fullscreen: "expand", tips: "scanner", help: "journal", report: "bug" };
 
 const ENTRIES: { entry: MenuEntry; label: Msg }[] = [
   { entry: "mainMenu", label: t("menu.mainMenu") },
