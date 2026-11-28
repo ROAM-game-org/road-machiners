@@ -146,11 +146,7 @@ class NewGameScreen {
   }
 
   private start(): void {
-    const request = { new: parseSetup(this.draft), intro: !this.skipIntro };
-    this.boot(request);
-  }
-
-  private boot(request: NewRequest): void {
+    const request: NewRequest = { new: parseSetup(this.draft), intro: !this.skipIntro };
     if (this.actions.startHere) {
       this.close();
       return this.actions.startHere(request);
