@@ -15,8 +15,9 @@ const FOLLOW_TAU_MS = 250;
 const LEAD = 0.5;
 const LEAD_TAU_MS = 3000;
 const VIEW_EDGE = 0.8;
-const GROUND_RIGHT = new THREE.Vector3(OFFSET.z, 0, -OFFSET.x).normalize();
-const GROUND_UP = new THREE.Vector3(-OFFSET.x, 0, -OFFSET.z).normalize();
+const FACE_TAU_MS = 500;
+export const OPENING_YAW = Math.atan2(-OFFSET.z, -OFFSET.x);
+const OFFSET_ACROSS = Math.hypot(OFFSET.x, OFFSET.z);
 export const SIN_ELEVATION = OFFSET.y / OFFSET.length();
 const COS_ELEVATION = Math.sqrt(1 - SIN_ELEVATION * SIN_ELEVATION);
 
@@ -26,6 +27,11 @@ export class CameraRig {
   private chase = new THREE.Vector3();
   private target: V3 | null = null;
   private heading: number | null = null;
+  private yaw = OPENING_YAW;
+  private facing: number | null = null;
+  private groundRight = new THREE.Vector3();
+  private groundUp = new THREE.Vector3();
+  private offset = new THREE.Vector3();
   private lead = new THREE.Vector2();
   private moveLead = true;
   private pointInView = false;
@@ -37,7 +43,8 @@ export class CameraRig {
   private rect: { left: number; top: number; width: number; height: number } | null = null;
 
   constructor(private view: HTMLElement) {
-    this.camera.position.copy(this.center).add(OFFSET);
+    this.turnTo(OPENING_YAW);
+    this.camera.position.copy(this.center).add(this.offset);
     this.camera.lookAt(this.center);
     this.resize();
   }
@@ -64,6 +71,23 @@ export class CameraRig {
     console.warn(`Camera ignored an unusable ${what} number from the browser: ${value}`);
   }
 
+  private turnTo(yaw: number): void {
+    this.yaw = yaw;
+    this.groundUp.set(Math.cos(yaw), 0, Math.sin(yaw));
+    this.groundRight.set(-Math.sin(yaw), 0, Math.cos(yaw));
+    this.offset.set(-Math.cos(yaw) * OFFSET_ACROSS, OFFSET.y, -Math.sin(yaw) * OFFSET_ACROSS);
+  }
+
+  face(heading: number | null): void {
+    this.facing = heading;
+  }
+
+  private turnToward(dtMs: number): void {
+    if (this.facing === null) return;
+    const gap = Math.atan2(Math.sin(this.facing - this.yaw), Math.cos(this.facing - this.yaw));
+    this.turnTo(this.yaw + gap * (1 - Math.exp(-dtMs / FACE_TAU_MS)));
+  }
+
   follow(p: V3 | null, heading: number | null = null, moveLead = true): void {
     this.target = p;
     this.heading = heading;
@@ -82,17 +106,17 @@ export class CameraRig {
   private leadShare(heading: number): THREE.Vector2 {
     const hx = Math.cos(heading);
     const hz = Math.sin(heading);
-    const sx = hx * GROUND_RIGHT.x + hz * GROUND_RIGHT.z;
-    const sy = (hx * GROUND_UP.x + hz * GROUND_UP.z) * SIN_ELEVATION;
+    const sx = hx * this.groundRight.x + hz * this.groundRight.z;
+    const sy = (hx * this.groundUp.x + hz * this.groundUp.z) * SIN_ELEVATION;
     const len = Math.hypot(sx, sy);
     const toEdge = Math.min(this.camera.right / Math.abs(sx / len), this.camera.top / Math.abs(sy / len));
     return new THREE.Vector2((LEAD * toEdge * sx) / len / this.camera.right, (LEAD * toEdge * sy) / len / this.camera.top);
   }
 
   private leadMeters(): THREE.Vector3 {
-    return GROUND_RIGHT.clone()
+    return this.groundRight.clone()
       .multiplyScalar(this.lead.x * this.camera.right)
-      .addScaledVector(GROUND_UP, (this.lead.y * this.camera.top) / SIN_ELEVATION);
+      .addScaledVector(this.groundUp, (this.lead.y * this.camera.top) / SIN_ELEVATION);
   }
 
   private keepInFrame(target: V3): void {
@@ -100,14 +124,14 @@ export class CameraRig {
     const dy = target.y - this.center.y;
     const dz = target.z - this.center.z;
     const along = (axis: THREE.Vector3) => dx * axis.x + dz * axis.z;
-    const sx = along(GROUND_RIGHT) / this.camera.right;
-    const sy = (along(GROUND_UP) * SIN_ELEVATION + dy * COS_ELEVATION) / this.camera.top;
+    const sx = along(this.groundRight) / this.camera.right;
+    const sy = (along(this.groundUp) * SIN_ELEVATION + dy * COS_ELEVATION) / this.camera.top;
     const excessX = sx - Math.min(VIEW_EDGE, Math.max(-VIEW_EDGE, sx));
     const excessY = sy - Math.min(VIEW_EDGE, Math.max(-VIEW_EDGE, sy));
     if (excessX === 0 && excessY === 0) return;
-    const shift = GROUND_RIGHT.clone()
+    const shift = this.groundRight.clone()
       .multiplyScalar(excessX * this.camera.right)
-      .addScaledVector(GROUND_UP, (excessY * this.camera.top) / SIN_ELEVATION);
+      .addScaledVector(this.groundUp, (excessY * this.camera.top) / SIN_ELEVATION);
     this.center.add(shift);
     this.chase.add(shift);
   }
@@ -214,7 +238,8 @@ export class CameraRig {
     } else {
       this.chase.copy(this.center);
     }
-    this.camera.position.copy(this.center).add(OFFSET);
+    this.turnToward(dtMs);
+    this.camera.position.copy(this.center).add(this.offset);
     this.camera.lookAt(this.center);
   }
 }
@@ -276,13 +301,18 @@ export class TruckFollow {
     this.dangerSeen = danger;
   }
 
-  update(truck: V3, aim: LeadAim, dtMs: number, worldMs: number): void {
+  update(truck: V3, facing: number, aim: LeadAim, dtMs: number, worldMs: number): void {
     const playing = worldMs > 0;
     if (this.keyPan.pan(this.rig, dtMs)) this.following = false;
     if (playing) this.recentering = false;
-    if (this.following) this.aim(truck, aim, playing);
+    this.track(truck, facing, aim, playing);
     this.rig.tick(this.recentering ? dtMs : worldMs);
     if (this.rig.pointLeftView(truck)) this.resume();
+  }
+
+  private track(truck: V3, facing: number, aim: LeadAim, playing: boolean): void {
+    this.rig.face(this.following ? facing : null);
+    if (this.following) this.aim(truck, aim, playing);
   }
 
   private aim(truck: V3, aim: LeadAim, playing: boolean): void {

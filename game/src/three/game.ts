@@ -979,7 +979,7 @@ export class Game {
     const truck = this.frames[playerVehicle(this.world).id].pos;
     const sightRadius = sightAround(this.sightLimit, this.streamer, this.world, truck);
     this.rig.leash(truck, sightRadius);
-    this.follow.update(truck, this.cameraAim(), dt, playMs);
+    this.follow.update(truck, playerVehicle(this.world).heading, this.cameraAim(), dt, playMs);
     this.drawOverlays();
     this.hud.showRecenter(!this.follow.isFollowing());
     this.lightWorld(now, truck, playMs, dt);
