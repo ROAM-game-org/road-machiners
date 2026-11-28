@@ -34,6 +34,8 @@ describe('model fill truck floor', () => {
     fill.shadeTree(meshOf(prop));
     expect(lambertShader(truck).fragmentShader).toContain('#define INK_LIGHT_FLOOR modelFill.w');
     expect(lambertShader(prop).fragmentShader).not.toContain('#define INK_LIGHT_FLOOR');
+    const source = lambertShader(truck).fragmentShader;
+    expect(source.indexOf('#define INK_LIGHT_FLOOR')).toBeLessThan(source.indexOf('define inkFullLight'));
     expect(truck.customProgramCacheKey()).toContain('|truck');
     expect(prop.customProgramCacheKey()).not.toContain('|truck');
     expect(() => fill.shadeTree(meshOf(truck))).toThrow(/both a truck and a prop/);

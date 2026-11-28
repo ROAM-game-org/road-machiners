@@ -152,8 +152,15 @@ export function nightKey(nightLight: number): Key {
   return { ...night, sunI: night.sunI * nightLight, skyI: night.skyI * nightLight };
 }
 
-export function colorsAt(h: number, nightLight: number): Omit<Daylight, "dir" | "elevation"> {
-  const keys = [...KEYS.slice(0, -1), nightKey(nightLight)];
+let keysMemo: { nightLight: number; keys: Key[] } | null = null;
+
+function keysFor(nightLight: number): Key[] {
+  if (keysMemo?.nightLight !== nightLight) keysMemo = { nightLight, keys: [...KEYS.slice(0, -1), nightKey(nightLight)] };
+  return keysMemo.keys;
+}
+
+function colorsAt(h: number, nightLight: number): Omit<Daylight, "dir" | "elevation"> {
+  const keys = keysFor(nightLight);
   const hi = keys.findIndex((k) => k.h <= h);
   const a = hi === -1 ? keys[keys.length - 1] : keys[Math.max(0, hi - 1)];
   const b = hi === -1 ? a : keys[hi];
