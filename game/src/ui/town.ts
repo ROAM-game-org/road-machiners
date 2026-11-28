@@ -45,14 +45,14 @@ import {
 import { freeCells, goodsCount, mountCellsOf } from "../sim/grid";
 import { canStowPart, cargoRoom, spareParts, tradedSpares } from "../sim/inventory";
 import { fitsClaim } from "../sim/claims";
-import { acceptContract, deliverContract, goodStock, haulShort, isMet, onOrder, spareGoods, searchRefusal, shopAt, shopState, type Contract, type SearchRefusal, type ShopState } from "../sim/market";
+import { acceptContract, deliverContract, goodStock, handInSite, haulShort, isMet, onOrder, spareGoods, searchRefusal, shopAt, shopState, type Contract, type SearchRefusal, type ShopState } from "../sim/market";
 import { escortBlocked, escortFit } from "../sim/escort-job";
 import type { PartInstance, Vehicle, World } from "../sim/types";
 import { compareBase, createIcon, createItemTipIcon, itemTip, type IconName } from "./cards";
 import { PartRows, type PartRow } from "./part-rows";
 import { filteredStock, garageHead, garagePartRow, GARAGE_TABS, goodSellCell, paintBody, partList, sellPartsBody, stockFilterChips, type GarageList, type GarageTab, type StockFilter } from "./garage-tabs";
 import { RowSlots, type SlotRow } from "./row-slots";
-import { buyButton, caption, countCell, deskBody, goodsClass, goodsHead, keepFocus, lotLabel, marketHints, newsWell, owedTitle, priceHead, profitCell, recipeLine, stockedGoodName, untradedHeld, suppliesHead, tradeEstimate, limitedSupplyRow, serviceSupplyRow, reasonButton, rowButton, screenButton, repairBar, shortBy, supplyAmount, supplyCap, supplyLine, truckCards, sellButton, type PriceHint } from "./shop-rows";
+import { buyButton, caption, countCell, deskBody, goodsClass, goodsHead, keepFocus, lotLabel, marketHints, newsWell, owedTitle, priceHead, profitCell, recipeLine, stockedGoodName, untradedHeld, suppliesHead, tradeEstimate, limitedSupplyRow, serviceSupplyRow, reasonButton, rowButton, screenButton, repairBar, shortBy, supplyAmount, supplyCap, supplyLine, truckRows, sellButton, type PriceHint } from "./shop-rows";
 import { chipEl, truckChips } from "./chip";
 import { el, isBrowserChord, panel } from "./dom";
 import { ArtBand } from "./art-band";
@@ -606,10 +606,10 @@ export class TownScreen {
   }
 
   private trucks(w: World, shopId: string): HTMLElement {
-    return truckCards(w, garageChassis(shopId), (id) => ({
+    return truckRows(w, garageChassis(shopId), (id) => ({
       reason: chassisPrice(w, id) < 0 ? null : shortBy(w.player.money, chassisPrice(w, id)),
       swap: () => this.run((x) => buyChassis(x, id)),
-    }), this.slots, "trucks");
+    }), this.rows, "trucks");
   }
 
   private paint(w: World): HTMLElement {
@@ -725,8 +725,8 @@ export class TownScreen {
   }
 
   private deliverCell(w: World, shopId: string, c: Contract): HTMLElement {
-    if (c.kind === "escort") return el("span", { class: "dim" }, escortStatusText(w, c));
-    const destination = c.kind === "haul" ? c.to : c.shop;
+    if (c.kind === "escort" && !isMet(c)) return el("span", { class: "dim" }, escortStatusText(w, c));
+    const destination = handInSite(c);
     const verb = DELIVER_VERBS[c.kind];
     if (destination !== shopId) return el("span", { class: "dim" }, t(verb.at, { site: siteName(destination) }));
     const deliver = this.button(t(verb.now), (x) => deliverContract(x, c.id), canDeliver(w, c) ? null : notReady(w, c));
@@ -742,6 +742,7 @@ const DELIVER_VERBS = {
   search: { now: "contract.claim", at: "contract.claimAt" },
   survey: { now: "contract.report", at: "contract.reportAt" },
   claim: { now: "contract.deliver", at: "contract.deliverAt" },
+  escort: { now: "contract.report", at: "contract.reportAt" },
 } as const;
 
 function notReady(w: World, c: Contract): Msg {
