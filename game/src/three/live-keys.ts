@@ -1,6 +1,6 @@
 import type { Stick } from "../phys/drive";
 
-const STICK_CODES = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "Space"]);
+const STICK_CODES = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
 
 export class LiveKeys {
   private readonly held = new Set<string>();
