@@ -77,21 +77,21 @@ describe("weapon readout at current positions", () => {
     });
   });
 
-  it("shows remaining cooldown turns without implying a shot can fire", () => {
+  it("shows remaining cooldown seconds without implying a shot can fire", () => {
     const { world, gun } = createDuel();
     gun.part.gun = { cooldown: 2, ammo: 1, reloadWork: 0 };
     expect(readout(world, gun)).toMatchObject({
-      status: "ready in 2 turns",
+      status: "ready in 2 s",
       chance: null,
       canFire: false,
     });
   });
 
-  it("shows remaining reload turns for an empty gun", () => {
+  it("shows remaining reload seconds for an empty gun", () => {
     const { world, gun } = createDuel();
     gun.part.gun = { cooldown: 0, ammo: 0, reloadWork: 1 };
     expect(readout(world, gun)).toMatchObject({
-      status: `reloading ${gun.def.reload - 1} ${gun.def.reload - 1 === 1 ? "turn" : "turns"}`,
+      status: `reloading ${gun.def.reload - 1} s`,
       chance: null,
       canFire: false,
     });
@@ -631,12 +631,12 @@ describe("the harpoon on the weapon panel", () => {
     expect(utilitySlots(s.w)).not.toContain(s.harpoon);
   });
 
-  it("reads ready only with its round loaded, and reloading with the turns left after a shot", () => {
+  it("reads ready only with its round loaded, and reloading with the seconds left after a shot", () => {
     const s = harpoonDuel();
     s.me.weaponOrders[s.harpoon.id] = { targetId: s.target.id, aim: "body" };
     expect(readout(s.w, harpoonGun(s))).toMatchObject({ status: "ready", canFire: true });
     s.harpoon.gun = { cooldown: 0, ammo: 0, reloadWork: 1 };
-    expect(readout(s.w, harpoonGun(s))).toMatchObject({ status: "reloading 4 turns", canFire: false, chance: null });
+    expect(readout(s.w, harpoonGun(s))).toMatchObject({ status: "reloading 4 s", canFire: false, chance: null });
   });
 
   it("marks its target like a gun, with why it waits", () => {
