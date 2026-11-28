@@ -855,6 +855,7 @@ export const FOLDED_AND_TINY_STEPS: readonly NamedStep[] = [
   { name: 'withSearchFinds', step: (world) => world },
   { name: 'withClaimBids', step: (world) => world },
   { name: 'withEscortEnded', step: withEscortEnded },
+  { name: 'withFollowOrder', step: (world) => world },
 ];
 
 const foldedSlice = (from: number, to: number) => FOLDED_AND_TINY_STEPS.slice(from - FIRST_TINY, to - FIRST_TINY);

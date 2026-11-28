@@ -11,8 +11,8 @@ const step = TINY_STEPS.find((s) => s.name === 'withEscortEnded')!;
 const migrated = (): Saved => step.step(structuredClone(OLD) as SavedJson) as unknown as Saved;
 
 describe('save step withEscortEnded', () => {
-  it('is the newest tiny step', () => {
-    expect(TINY_STEPS.at(-1)).toBe(step);
+  it('stands before withFollowOrder', () => {
+    expect(TINY_STEPS.indexOf(step)).toBeLessThan(TINY_STEPS.findIndex((s) => s.name === 'withFollowOrder'));
   });
 
   it('marks every escort on the board, in hand and in the past as still on the road', () => {
