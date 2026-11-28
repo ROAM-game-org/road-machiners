@@ -14,12 +14,13 @@ import { MAP_GRID, REGION } from '../data/region';
 import { SKILL_IDS, XP_SOURCES } from '../data/skills';
 import { HAULER_KIT, START_KITS } from '../data/start';
 import { CONDITION } from '../data/wear';
+import { ransomOf } from './haul';
 import { contractPay } from './contract-pay';
 import { settleAims } from './combat';
 import { everyTruck } from './sites';
 import { newId, chargeFor, gunFor, makePart } from './factory';
 import { installSpot, stowSpot } from './inventory';
-import { baseGrid, findSpot, gridOf, mountedItems, onDeadCell, placementError, type Grid } from './grid';
+import { baseGrid, findSpot, gridOf, holdCellsOf, mountedItems, onDeadCell, placementError, type Grid } from './grid';
 import { settleEscortJob } from './escort-job';
 import { addShop, contractTruck, finishContract, isMet, parcelOf, removeParcel, type Contract, type ShopState } from './market';
 import { reviseMemories } from './memory';
@@ -385,8 +386,8 @@ function seatedCore(world: World, spec: CoreSpec, old: PartItem | null): GridIte
   return { id, kind: 'part', part, x: spec.x, y: spec.y, rot: spec.rot ?? 0 };
 }
 
-function fitRank(item: GridItem): number {
-  if (item.kind === 'part') return partDef(item.part.defId).kind === 'cargo' ? 0 : 2;
+function fitRank(v: Vehicle, item: GridItem): number {
+  if (item.kind === 'part') return partDef(item.part.defId).kind === 'cargo' || holdCellsOf(v.chassisId, item.part.defId) > 0 ? 0 : 2;
   return item.kind === 'parcel' ? 1 : 3;
 }
 
@@ -402,7 +403,7 @@ function misfits(v: Vehicle): GridItem[] {
   const mountedCores: readonly GridItem[] = mountedItems(v, 'core');
   const kept: GridItem[] = v.items.filter((it) => mountedCores.includes(it));
   const dropped: GridItem[] = [];
-  const rest = v.items.filter((it) => !kept.includes(it)).sort((a, b) => fitRank(a) - fitRank(b));
+  const rest = v.items.filter((it) => !kept.includes(it)).sort((a, b) => fitRank(v, a) - fitRank(v, b));
   for (const item of rest) {
     const grid = gridOf({ ...v, items: kept });
     if (fitsGrid(grid, kept, item)) kept.push(item);
@@ -654,8 +655,20 @@ function taleLacksStory(call: Call): boolean {
   return call.topic === 'tale' && call.node === 'offer' && call.vars.story === undefined;
 }
 
+const CARGO_ASKS = new Set(['demand', 'truce:tollCargo', 'mercy:sparedPrice']);
+const CUT_ASKS = new Set(['demandCut', 'truce:tollCut', 'mercy:sparedCut']);
+
+function demandKindChanged(world: World, call: Call): boolean {
+  const asked = call.topic === 'demand' || call.topic === 'demandCut' ? call.topic : `${call.topic}:${call.node}`;
+  const wantsCargo = CARGO_ASKS.has(asked);
+  if (!wantsCargo && !CUT_ASKS.has(asked)) return false;
+  const robber = world.vehicles.find((v) => v.id === call.with);
+  if (!robber) return false;
+  return ransomOf(world, robber, playerVehicle(world)).haul.length > 0 !== wantsCargo;
+}
+
 function repairCall(world: World): void {
   const call = world.player.call;
   if (!call) return;
-  if (taleLacksStory(call) || !talkFits(call) || !isLine(call.line.line) || !varsFit(call.vars) || !varsFit(call.line.vars)) world.player.call = null;
+  if (taleLacksStory(call) || demandKindChanged(world, call) || !talkFits(call) || !isLine(call.line.line) || !varsFit(call.vars) || !varsFit(call.line.vars)) world.player.call = null;
 }
