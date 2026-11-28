@@ -72,14 +72,22 @@ function openScreens(): Element[] {
   return [...document.querySelectorAll(SCREENS)].filter(onTop);
 }
 
-export type ScreenMark = { node: Element; classes: string };
+export type ScreenMark = { node: Element; classes: string; page: string };
 
 export function screensNow(): ScreenMark[] {
-  return openScreens().map((node) => ({ node, classes: node.className }));
+  return openScreens().map((node) => ({ node, classes: node.className, page: townPage(node) }));
 }
 
 export function sameScreens(before: readonly ScreenMark[], now: readonly ScreenMark[]): boolean {
-  return before.length === now.length && before.every((mark, i) => mark.node === now[i].node || mark.classes === now[i].classes);
+  return before.length === now.length && before.every((mark, i) => sameScreen(mark, now[i]));
+}
+
+function sameScreen(before: ScreenMark, now: ScreenMark): boolean {
+  return before.page === now.page && (before.node === now.node || before.classes === now.classes);
+}
+
+function townPage(screen: Element): string {
+  return screen.matches(".town-screen") ? (screen.querySelector("h2.quest-place")?.textContent ?? "") : "";
 }
 
 function controlTarget(node: Element): PadTarget | null {

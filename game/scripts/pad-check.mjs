@@ -369,6 +369,75 @@ async function lootScreenFitsAndReachesTakeAll(width, height) {
   await page.close();
 }
 
+const PARK_BY_BOWL = `(() => {
+  const s = window.__ROAM__.state;
+  const me = s.vehicles.find((v) => v.id === s.player.vehicleId);
+  me.pos = { x: 270.7, y: 1457 };
+  me.speed = 0;
+})()`;
+
+const STORY_LIMIT = 60;
+
+async function clickThroughStory(pad) {
+  for (let i = 0; i < STORY_LIMIT && (await pad.page.locator('.quest-screen').isVisible()); i++) {
+    await pad.press('a');
+    await pad.page.waitForTimeout(900);
+  }
+}
+
+const HANG_UP = `(() => {
+  window.__ROAM__.state.player.call = null;
+  window.__ROAM__.refreshUi();
+})()`;
+
+async function enterTown(pad) {
+  const town = pad.page.locator('.town-screen h2.quest-place').first();
+  for (let i = 0; i < 4 && !(await town.isVisible()); i++) {
+    await pad.page.evaluate(HANG_UP);
+    await pad.press('x');
+    await pad.page.waitForTimeout(1500);
+    await clickThroughStory(pad);
+  }
+  await pad.frames(8);
+  return town.isVisible();
+}
+
+async function townPageLandsTheReticle(width, height) {
+  const page = await openGame(width, height);
+  const pad = new PadDriver(page, `${width}x${height}-town`, failures, { width, height });
+  await pad.press('b');
+  await page.evaluate(PARK_BY_BOWL);
+  await rtPlaysTurn(pad);
+  await page.waitForTimeout(1500);
+  if (!(await enterTown(pad))) pad.fail('X never opened the town screen');
+  await pad.press('down');
+  await pad.press('a');
+  await pad.frames(8);
+  await pad.shot('town');
+  if (!(await pad.reticleOn('button'))) pad.fail('opening a town page left the reticle on no control');
+  await page.close();
+}
+
+const OPEN_A_CALL = `(() => {
+  const s = window.__ROAM__.state;
+  const other = s.vehicles.find((v) => v.id !== s.player.vehicleId);
+  s.player.call = { with: other.id, topic: null, node: 'demand', vars: {}, line: { line: 'marshalRepeat', vars: {} }, group: null, asked: [] };
+})()`;
+
+async function callLandsOnFirstReply(width, height) {
+  const page = await openGame(width, height);
+  const pad = new PadDriver(page, `${width}x${height}-call`, failures, { width, height });
+  await pad.press('b');
+  await pad.frames(10);
+  await page.evaluate(OPEN_A_CALL);
+  await pad.frames(15);
+  await page.evaluate(() => window.__ROAM__.refreshUi());
+  await pad.frames(30);
+  await pad.shot('call');
+  if (!(await pad.reticleOn('.dialogue-option'))) pad.fail('an opening call did not land the reticle on its first reply');
+  await page.close();
+}
+
 async function openGame(width, height, extra = '') {
   const page = await browser.newPage({ viewport: { width, height } });
   await page.addInitScript(FAKE_PAD);
@@ -389,6 +458,8 @@ async function check(width, height) {
   await page.close();
   await storyPagesKeepTheReticle(width, height);
   await lootScreenFitsAndReachesTakeAll(width, height);
+  await townPageLandsTheReticle(width, height);
+  await callLandsOnFirstReply(width, height);
 }
 
 mkdirSync(out, { recursive: true });

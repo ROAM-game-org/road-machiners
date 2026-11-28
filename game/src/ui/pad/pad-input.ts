@@ -60,7 +60,7 @@ export class PadInput {
   private stuckScreens: ScreenMark[] = [];
   private relanding = false;
   private entering = false;
-  private screenCount = 0;
+  private screens: ScreenMark[] = [];
   private parked = false;
   private waking = new Set<PadButton>();
   private clicking: PadButton | null = null;
@@ -146,9 +146,9 @@ export class PadInput {
   private refreshControls(now: number): void {
     this.controls = controlTargets((node) => node === this.world?.surface);
     this.controlsAt = now;
-    const count = screensNow().length;
-    if (count > this.screenCount && this.placeNow() === "world") this.entering = true;
-    this.screenCount = count;
+    const screens = screensNow();
+    if (screens.length > this.screens.length && this.placeNow() === "world") this.entering = true;
+    this.screens = screens;
   }
 
   private targetsIn(place: PadPlace): PadTarget[] {
@@ -160,7 +160,7 @@ export class PadInput {
   private arrive(place: PadPlace, moved: boolean): void {
     this.entering = false;
     if (moved || place === "screen") return this.landOnScreen(place);
-    if (this.screenCount > 0) this.landInWorld();
+    if (this.screens.length > 0) this.landInWorld();
   }
 
   private landInWorld(): void {
@@ -197,7 +197,7 @@ export class PadInput {
   private loseStuck(): void {
     this.stuck = null;
     if (this.place !== "screen") return;
-    this.lost = sameScreens(this.stuckScreens, screensNow()) ? this.stuckTarget : null;
+    this.lost = sameScreens(this.stuckScreens, this.screens) ? this.stuckTarget : null;
     this.relanding = true;
   }
 
@@ -222,7 +222,7 @@ export class PadInput {
   private moveTo(target: PadTarget): void {
     this.stuck = target.key;
     this.stuckTarget = target;
-    this.stuckScreens = screensNow();
+    this.stuckScreens = this.screens;
     this.reticle.place({ x: target.x, y: target.y }, true);
     this.hover();
   }
