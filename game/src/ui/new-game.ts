@@ -8,15 +8,12 @@ import { bindAttr, setText } from "../text/language";
 import { knobControl } from "./sound";
 import { t, type Msg } from "../text/msg";
 import { modeDescription, modeName, settingDescription, settingName } from "../text/names";
-import { askConfirm, isConfirmOpen } from "./confirm-dialog";
+import { isConfirmOpen } from "./confirm-dialog";
 import { el, panel } from "./dom";
-
-export const CONFIRM_NEW_GAME = t("save.confirmNew");
 
 const share = (value: number): Msg => t("setting.percent", { n: Math.round(value * 100) });
 
 export type NewGameActions = {
-  hasAutosave: () => boolean;
   requestBoot: (request: BootRequest) => void;
   reload: () => void;
   startHere?: (request: NewRequest) => void;
@@ -150,10 +147,7 @@ class NewGameScreen {
 
   private start(): void {
     const request = { new: parseSetup(this.draft), intro: !this.skipIntro };
-    if (!this.actions.hasAutosave()) return this.boot(request);
-    void askConfirm({ question: CONFIRM_NEW_GAME, yes: t("confirm.startNew") }).then((yes) => {
-      if (yes) this.boot(request);
-    });
+    this.boot(request);
   }
 
   private boot(request: NewRequest): void {

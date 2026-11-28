@@ -13,7 +13,7 @@ import { el, isBrowserChord, panel, topRight } from "./dom";
 import { versionLabel } from "./hud-readout";
 import { desktopHost } from "../three/save-db";
 import { drawingRenderer } from "../three/webgl";
-import { isNewGameOpen, openNewGame, type NewGameActions } from "./new-game";
+import { isNewGameOpen } from "./new-game";
 import { keyPress } from "./control-sound";
 import { OptionsPanel } from "./options";
 import type { SoundSettings } from "./sound";
@@ -23,18 +23,19 @@ import { FASTER_KEY, SLOWER_KEY } from "./travel-speed";
 
 export type GameMenuActions = SavePanelActions & {
   hasSave: () => boolean;
-  newGame: NewGameActions;
+  mainMenu: () => void;
+  mainMenuReason: () => Msg | null;
   unstuck: { reason: () => Msg | null; run: () => void };
 };
 
-export type MenuEntry = "new" | "save" | "load" | "unstuck" | "options" | "fullscreen" | "tips" | "help" | "report";
+export type MenuEntry = "mainMenu" | "save" | "load" | "unstuck" | "options" | "fullscreen" | "tips" | "help" | "report";
 
 export type FeedbackLinks = { report: () => void; reportOpen: () => boolean };
 
-const MENU_ICONS: Record<MenuEntry, IconName> = { new: "star", save: "box", load: "load", unstuck: "wrench", options: "options", fullscreen: "expand", tips: "scanner", help: "journal", report: "bug" };
+const MENU_ICONS: Record<MenuEntry, IconName> = { mainMenu: "load", save: "box", load: "load", unstuck: "wrench", options: "options", fullscreen: "expand", tips: "scanner", help: "journal", report: "bug" };
 
 const ENTRIES: { entry: MenuEntry; label: Msg }[] = [
-  { entry: "new", label: t("menu.newGame") },
+  { entry: "mainMenu", label: t("menu.mainMenu") },
   { entry: "save", label: t("menu.save") },
   { entry: "load", label: t("menu.load") },
   { entry: "unstuck", label: t("menu.unstuck") },
@@ -143,7 +144,8 @@ export function entryEnabled(entry: MenuEntry, hasSave: boolean): boolean {
   return entry !== "load" || hasSave;
 }
 
-export function entryReason(entry: MenuEntry, hasSave: boolean): Msg | null {
+export function entryReason(entry: MenuEntry, hasSave: boolean, mainMenuReason: Msg | null = null): Msg | null {
+  if (entry === "mainMenu") return mainMenuReason;
   return entryEnabled(entry, hasSave) ? null : t("save.none");
 }
 
@@ -269,7 +271,7 @@ export class GameMenu {
 
   refresh(): void {
     const saved = this.actions.hasSave();
-    for (const { entry } of ENTRIES) this.setReason(this.items[entry], entry === "unstuck" ? this.actions.unstuck.reason() : entryReason(entry, saved));
+    for (const { entry } of ENTRIES) this.setReason(this.items[entry], entry === "unstuck" ? this.actions.unstuck.reason() : entryReason(entry, saved, this.actions.mainMenuReason()));
     this.items.fullscreen.hidden = !document.fullscreenEnabled;
     setText(this.labels.fullscreen, t(document.fullscreenElement ? "menu.exitFullscreen" : "menu.fullscreen"));
     const on = this.tips.isOn();
@@ -344,7 +346,7 @@ export class GameMenu {
       this.refresh();
     } else if (entry === "report") this.feedback.report();
     else if (entry === "help") this.help.toggle();
-    else this.newGame();
+    else this.actions.mainMenu();
   }
 
   private toggleFullscreen(): void {
@@ -352,9 +354,5 @@ export class GameMenu {
     const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
     change.catch(() => this.refresh());
     this.button.focus();
-  }
-
-  private newGame(): void {
-    openNewGame(this.actions.newGame, () => this.refresh());
   }
 }

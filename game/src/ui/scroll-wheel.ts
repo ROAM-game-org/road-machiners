@@ -33,6 +33,7 @@ export const SCROLL_SCREENS = [
   ".dialogue .dialogue-options",
   ".info .info-content > .hud-screen",
   ".info .hitcard",
+  ".save-panel .save-slots",
 ].join(", ");
 
 const FLAT = BAKED.radio.flat;

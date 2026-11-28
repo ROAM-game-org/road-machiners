@@ -25,7 +25,7 @@ function deadRun() {
   const requests: BootRequest[] = [];
   const reload = vi.fn();
   const noSlots = { list: () => [], manualSlots: () => [], mode: () => "roaming" as const, save: vi.fn(), reboot: vi.fn(), exportSave: vi.fn(), exportLog: vi.fn(), importSave: vi.fn() };
-  const screen = new DeathScreen({ ...noSlots, hasSave: () => false, newGame: { hasAutosave: () => true, requestBoot: (r) => requests.push(r), reload } });
+  const screen = new DeathScreen({ ...noSlots, hasSave: () => false, newGame: { requestBoot: (r) => requests.push(r), reload } });
   screen.show(world);
   const death = page.ui.withClass("death") as FakeNode;
   const dialog = () => page.ui.withClass("confirm-dialog");
@@ -37,36 +37,13 @@ describe("Restart run on the Chaos Highway defeat screen", () => {
     vi.unstubAllGlobals();
   });
 
-  it("asks first and starts nothing on Cancel", async () => {
-    const { death, dialog, requests, reload } = deadRun();
-    death.button("Restart run").fire("click");
-    expect(dialog()!.textContent).toContain("Start a new game?");
-    dialog()!.button("Cancel").fire("click");
-    await settle();
-
-    expect(requests).toEqual([]);
-    expect(reload).not.toHaveBeenCalled();
-    expect(isConfirmOpen()).toBe(false);
-  });
-
-  it("boots the same setup once on the Restart run button of the dialog", async () => {
+  it("boots the same setup once on Restart run, with no confirm", () => {
     const { death, dialog, requests, reload, world } = deadRun();
     death.button("Restart run").fire("click");
-    dialog()!.button("Restart run").fire("click");
-    await settle();
 
+    expect(dialog()).toBeNull();
     expect(requests).toEqual([{ new: world.setup, intro: restartsWithStory(world) }]);
     expect(reload).toHaveBeenCalledTimes(1);
-  });
-
-  it("starts nothing on Escape", async () => {
-    const { death, win, requests, dialog } = deadRun();
-    death.button("Restart run").fire("click");
-    win.fire("keydown", { code: "Escape" });
-    await settle();
-
-    expect(requests).toEqual([]);
-    expect(dialog()).toBeNull();
   });
 });
 
