@@ -27,13 +27,16 @@ export class SoundPlayer {
   play(id: string, at: Placement, delayMs: number, selection?: SoundSelection): void {
     const cue = this.cue(id);
     if (cue.loop) throw new Error(`Sound ${id} is a loop; use loop()`);
+    if (cue.ducksMix && cue.bus !== "ui") throw new Error(`Sound ${id} ducks the mix, so it must be on the ui bus`);
     const ctx = this.mixer.ctx;
     const buf = selection ? this.getBuffer(id, cue, selection.file) : this.variant(id, cue);
     if (!buf) return;
     const rate = selection ? this.checkedRate(id, selection.rate) : 1 + (Math.random() * 2 - 1) * cue.pitchJitter;
     const start = ctx.currentTime + delayMs / 1000;
     const voice = this.admit(id, cue, start + buf.duration / rate);
-    if (voice !== null) this.startVoice(voice, buf, rate, cue, at, start);
+    if (voice === null) return;
+    this.startVoice(voice, buf, rate, cue, at, start);
+    if (cue.ducksMix) this.mixer.stingDuck(start);
   }
 
   private admit(id: string, cue: Cue, endsAt: number): number | null {

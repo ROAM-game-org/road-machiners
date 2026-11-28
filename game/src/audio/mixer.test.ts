@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MIX } from "../data/sounds";
-import { Mixer } from "./mixer";
+import { Mixer, stingDuckLevelAt } from "./mixer";
 
 class FakeParam {
   value = 0;
@@ -20,7 +20,9 @@ class FakeNode {
   release = new FakeParam();
   buffer: unknown = null;
   type = "";
+  outs: unknown[] = [];
   connect(out: unknown) {
+    this.outs.push(out);
     return out;
   }
 }
@@ -131,5 +133,78 @@ describe("Mixer", () => {
   it("adds the fixed makeup gain after the compressor", () => {
     new Mixer(MIX);
     expect(FakeContext.last.gains.map((g) => g.gain.value)).toContain(MIX.compressor.makeup);
+  });
+});
+
+describe("stingDuckLevelAt", () => {
+  const d = MIX.stingDuck;
+  const end = (d.attackMs + d.holdMs + d.releaseMs) / 1000;
+  it("follows the attack, hold and release", () => {
+    expect(stingDuckLevelAt(d, 1, 2, 1)).toBe(1);
+    expect(stingDuckLevelAt(d, 1, 2, 2 + d.attackMs / 2000)).toBeCloseTo((1 + d.level) / 2);
+    expect(stingDuckLevelAt(d, 1, 2, 3)).toBe(d.level);
+    expect(stingDuckLevelAt(d, 1, 2, 2 + (d.attackMs + d.holdMs + d.releaseMs / 2) / 1000)).toBeCloseTo((1 + d.level) / 2);
+    expect(stingDuckLevelAt(d, 1, 2, 2 + end)).toBe(1);
+  });
+  it("throws on a time that is not finite", () => {
+    expect(() => stingDuckLevelAt(d, 1, 2, NaN)).toThrow();
+  });
+});
+
+describe("Mixer sting duck", () => {
+  beforeEach(() => {
+    vi.stubGlobal("AudioContext", FakeContext);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+  const stage = (mixer: Mixer): FakeNode => (mixer.input("music") as unknown as FakeNode).outs[0] as FakeNode;
+
+  it("feeds music and ambient through the stage, and ui straight to the master", () => {
+    const mixer = new Mixer(MIX);
+    const master = FakeContext.last.gains[0];
+    const under = stage(mixer);
+    expect(under.outs).toEqual([master]);
+    expect(FakeContext.last.gains.some((g) => g.outs.includes(under) && g !== mixer.input("music") as unknown)).toBe(true);
+    expect((mixer.input("ambient") as unknown as FakeNode).outs).toEqual([under]);
+    expect((mixer.input("ui") as unknown as FakeNode).outs).toEqual([master]);
+  });
+
+  it("ducks, holds and releases at the MIX times", () => {
+    const mixer = new Mixer(MIX);
+    const g = stage(mixer).gain;
+    const d = MIX.stingDuck;
+    mixer.stingDuck(2);
+    const down = 2 + d.attackMs / 1000;
+    const holdEnd = down + d.holdMs / 1000;
+    expect(g.setValueAtTime).toHaveBeenCalledWith(1, 2);
+    expect(g.linearRampToValueAtTime).toHaveBeenCalledWith(d.level, down);
+    expect(g.setValueAtTime).toHaveBeenCalledWith(d.level, holdEnd);
+    expect(g.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, holdEnd + d.releaseMs / 1000);
+  });
+
+  it("starts a second sting from the current level and never deeper", () => {
+    const mixer = new Mixer(MIX);
+    const g = stage(mixer).gain;
+    const d = MIX.stingDuck;
+    mixer.stingDuck(2);
+    mixer.stingDuck(3);
+    expect(g.setValueAtTime).toHaveBeenCalledWith(d.level, 3);
+    const release = 3 + (d.attackMs + d.holdMs + d.releaseMs / 2) / 1000;
+    mixer.stingDuck(release);
+    const mid = g.setValueAtTime.mock.calls.find((c) => c[1] === release)?.[0];
+    expect(mid).toBeGreaterThan(d.level);
+    expect(mid).toBeLessThan(1);
+  });
+
+  it("leaves the stage alone when volumes and the mute change", () => {
+    const mixer = new Mixer(MIX);
+    const g = stage(mixer).gain;
+    mixer.stingDuck(2);
+    const calls = g.setValueAtTime.mock.calls.length;
+    mixer.setBusVolume("music", 0.3);
+    mixer.setMuted(true);
+    expect(g.value).toBe(1);
+    expect(g.setValueAtTime.mock.calls.length).toBe(calls);
   });
 });
