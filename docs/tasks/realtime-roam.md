@@ -228,7 +228,7 @@ Found and fixed while playing: the stick drove a stranded truck; the render cloc
 
 ## Conclusion
 
-Outcome: real-time ROAM plays neatly on Icarus and through a Chaos Highway fort into the next level, judged from recorded play reviewed at 10 frames per second, the frame logs and the checks. Commit ID: see the branch head.
+Outcome: real-time ROAM works neatly. Verdict from recorded play on Icarus and on Chaos Highway through fort 1 into level 2, with every frame of the final videos viewed, the frame logs and the checks. Trucks move without snaps or stalls, NPCs drive and fight, time runs and pauses as designed, and the highway levels chain. Commit ID: see the branch head.
 
 Invariants:
 - IV1 — held: `live-run.test.ts` checks for no snapshot and for the same controllers across seconds.
@@ -261,7 +261,7 @@ Invariants:
 - Scope note from the reviewer: the main thread and the worker each keep a world, so every new command field needs to fit the patch rules. Today `PATCH_SKIPS`, `LiveHost.place` and `replaceHit` decide who owns what.
 
 ### Future work
-- The GPU runs near saturation at 1280x720 on an M3 Pro in both modes, so a scene with heavy dust or many effects drops frames. Cutting GPU work means cheaper dust or effects, which changes the look and needs your eye.
+- Separate rendering task, not part of real time: the GPU runs near saturation at 1280x720 on an M3 Pro in both modes, and big dust clouds tip it over. Turn play drops the same frames. Cheaper dust changes the look.
 - Longer timings still read in turns: work progress, refits, contracts and the chassis rows. They need game-clock units rather than seconds.
 - Touch play has no stick, so the touch tips still talk about waypoints.
 - `npm run perf` and the plan preview code still assume turn playback.
