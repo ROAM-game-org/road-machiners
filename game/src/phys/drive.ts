@@ -456,7 +456,7 @@ function crashTarget(other: number, owner: Map<number, string>, obstacleOf: Map<
   return owner.get(other) ?? obstacleOf.get(other) ?? (d.decks.some((c) => c.rails.includes(other) || c.lips.includes(other)) ? RAIL : EDGE);
 }
 
-type Plan = { dest: Vec | null; route: Vec[] | null; target: number; stopAt: boolean; engine: boolean; maxSteer: number; engineForce: number; mass: number; brakeForce: number; stopDecel: number; clearance: Clearance | null; room: Clearance | null };
+type Plan = { dest: Vec | null; route: Vec[] | null; target: number; stopAt: boolean; engine: boolean; top: number; maxSteer: number; engineForce: number; mass: number; brakeForce: number; stopDecel: number; clearance: Clearance | null; room: Clearance | null };
 
 function planTurn(w: World, v: Vehicle, full: VehicleStats, body: RAPIER.RigidBody, order: MoveOrder | null, mem: Memory): Plan {
   const ch = chassisDef(v.chassisId);
@@ -466,6 +466,7 @@ function planTurn(w: World, v: Vehicle, full: VehicleStats, body: RAPIER.RigidBo
   const set = setSpeedTarget(v, s, order);
   const base = {
     engine,
+    top: s.maxSpeed,
     maxSteer: T.maxSteer * (s.turnSlow / (ch.turnSlow * DEG)),
     engineForce: (full.mass * T.engineAccel * (s.accel / ch.accel)) / 2,
     mass: full.mass,
@@ -608,7 +609,7 @@ function pressPedals(c: Car, pedal: Pedal, speed: number): void {
 }
 
 function engineForceFor(c: Car, pedal: Pedal, speed: number): number {
-  if (pedal === 'gas') return clamp((toMps(c.s.maxSpeed) * c.topShare - speed) * D.throttleGain, 0, 1) * climbForce(c, 1);
+  if (pedal === 'gas') return clamp((toMps(c.plan.top) * c.topShare - speed) * D.throttleGain, 0, 1) * climbForce(c, 1);
   if (pedal === 'reverse') return clamp((-D.reverseSpeed - speed) * D.throttleGain, -1, 0) * climbForce(c, -1);
   return 0;
 }

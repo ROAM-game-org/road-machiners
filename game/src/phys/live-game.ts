@@ -11,7 +11,6 @@ import { campWarmSteps } from '../sim/camp-warm';
 import { buildCellsAround, prepareRouteTerrain, WARM_RING } from '../sim/nav/layer';
 import { warmRoutes } from '../sim/path';
 import { record, timed } from '../perf';
-import { isStranded } from '../sim/stats';
 import { hasTimedFire, settledSavedSecond, type TimedRecord } from '../sim/timed-combat';
 import { isOnRope } from '../sim/tow';
 import type { GameEvent, Vehicle, World } from '../sim/types';
@@ -192,14 +191,10 @@ export class LiveGame {
 
   private handOf(stick: Stick | null): Stick | null {
     const me = this.player();
-    if (!stick || !this.drivable(me)) return null;
+    if (!stick || !playerCanAct(this.w)) return null;
     if (stick.throttle === 0 && stick.steer === 0) return me.order ? null : stick;
     this.dropOrder(me);
     return stick;
-  }
-
-  private drivable(me: Vehicle): boolean {
-    return playerCanAct(this.w) && !isStranded(this.w, me);
   }
 
   private dropOrder(me: Vehicle): void {
