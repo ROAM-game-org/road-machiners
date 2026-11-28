@@ -86,3 +86,7 @@ html.pad * {
   background: var(--select);
   color: var(--ink-on-accent);
 }
+
+#ui.pad .panel.tip .screen-line.dim {
+  display: none;
+}

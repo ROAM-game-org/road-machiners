@@ -19,7 +19,10 @@ const CONTROLS = [
   ".inv-cell[data-cell]",
   ".inv-chip",
 ].join(", ");
-const OPENING_CONTROLS = CONTROLS.split(", ").map((selector) => `${selector}:not(.hud-close)`).join(", ");
+const OPENING_CONTROLS = CONTROLS.split(", ")
+  .filter((selector) => !selector.startsWith("[tabindex]") && !selector.startsWith(".inv-cell"))
+  .map((selector) => `${selector}:not(.hud-close, .close, [aria-disabled=true])`)
+  .join(", ");
 
 const TAB_SELECTOR = "[role=tab], [data-tab]";
 const CONTROL_TARGET_PX = 18;
@@ -119,6 +122,10 @@ export function landingTarget(targets: readonly PadTarget[]): PadTarget | null {
 
 export function openingTarget(targets: readonly PadTarget[]): PadTarget | null {
   return landingTarget(targets) ?? firstInTopScreen(targets);
+}
+
+export function storyOnTop(): boolean {
+  return openScreens().at(-1)?.matches(".quest-screen") ?? false;
 }
 
 function firstTarget(root: ParentNode, selector: string, targets: readonly PadTarget[]): PadTarget | null {

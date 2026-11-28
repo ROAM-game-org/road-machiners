@@ -111,6 +111,8 @@ class PadDriver {
   }
 }
 
+const LIVE_CONTROL = 'button:not(:disabled, [aria-disabled=true]), [role=button], .inv-chip, .inv-item';
+
 async function startsPadMode(pad) {
   await pad.tilt([0.5, 0, 0, 0], 2);
   if (!(await pad.padMode())) pad.fail('pad mode did not start on stick input');
@@ -141,6 +143,7 @@ async function yOpensInventory(pad) {
   await pad.press('y');
   await pad.frames(3);
   if (!(await pad.page.locator('.inv-grid').first().isVisible())) pad.fail('Y did not open the inventory');
+  if (!(await pad.reticleOn(LIVE_CONTROL))) pad.fail('opening the inventory did not land the reticle on a control that can be used');
   await pad.shot('inventory');
   await pad.press('b');
   await pad.frames(2);
@@ -261,6 +264,8 @@ async function bClosesTipFirst(pad) {
   const tip = pad.page.locator('.panel.tip');
   if (!(await tip.isVisible())) return pad.fail('no tip shows at the start of a new game, so B closing a tip went unchecked');
   const text = await tip.innerText();
+  const box = await tip.boundingBox();
+  if (box.y + box.height > pad.page.viewportSize().height * 0.4) pad.fail(`the tip reaches the middle of the screen: bottom ${Math.round(box.y + box.height)}`);
   await pad.press('b');
   await pad.frames(3);
   if (await pad.page.evaluate(() => window.__ROAM__.menu.isOpen())) pad.fail('B with a tip open opened the game menu');
@@ -366,6 +371,9 @@ async function lootScreenFitsAndReachesTakeAll(width, height) {
   await pad.shot('loot');
   await tipStaysOnScreen(pad, width, height);
   await downReachesTakeAll(pad);
+  await pad.press('a');
+  await pad.frames(20);
+  if (!(await pad.reticleOn(`${LIVE_CONTROL}, .inv-grid`))) pad.fail('after Take all went away the reticle rested on no control');
   await page.close();
 }
 

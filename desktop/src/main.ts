@@ -72,6 +72,7 @@ function openWindow(): BrowserWindow {
     backgroundColor: '#000000',
     webPreferences: {
       contextIsolation: true,
+      backgroundThrottling: !quiet,
       nodeIntegration: false,
       sandbox: true,
       autoplayPolicy: 'no-user-gesture-required',

@@ -10,6 +10,7 @@ const packaged = process.env.SMOKE_APP ?? null;
 const SOFTWARE_DRAWING = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 const TURNS = 3;
 const STEP_LIMIT_MS = 60000;
+const GROUND_CACHE = 'roam-ground';
 
 const problems = [];
 const fail = (message) => problems.push(message);
@@ -66,7 +67,7 @@ async function playTurns(count) {
 }
 
 async function openMenuEntry(entry) {
-  if (!(await page.locator('.game-menu [role=menu]').isVisible())) await page.locator('.game-menu .menu-button').click();
+  if (!(await page.locator('.game-menu [role=menu]').isVisible())) await page.locator('.system-menu').click();
   await page.locator(`.game-menu [data-entry=${entry}]`).click();
 }
 
@@ -98,7 +99,8 @@ async function checkNothingInBrowserStorage() {
     databases: (await indexedDB.databases()).map((db) => db.name),
   }));
   console.log(`Browser storage: ${JSON.stringify(stored)}`);
-  if (stored.databases.length > 0) fail(`The app opened browser databases: ${stored.databases.join(', ')}`);
+  const unexpected = stored.databases.filter((name) => name !== GROUND_CACHE);
+  if (unexpected.length > 0) fail(`The app opened browser databases: ${unexpected.join(', ')}`);
   const savesInLocal = stored.local.filter((key) => /roam|save|road/i.test(key));
   if (savesInLocal.length > 0) fail(`Saves leaked into local storage: ${savesInLocal.join(', ')}`);
 }

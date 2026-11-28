@@ -1,6 +1,6 @@
 import { PAD } from "../../config";
 import { setPadMode } from "../input-mode";
-import { controlTargets, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, screensNow, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, canScroll, pressKey, scrollAt, sendKey, stepTab, uncovered, zoomAt } from "./pad-dom";
+import { controlTargets, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, storyOnTop, screensNow, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, canScroll, pressKey, scrollAt, sendKey, stepTab, uncovered, zoomAt } from "./pad-dom";
 import {
   cycledTarget,
   framesActive,
@@ -204,7 +204,7 @@ export class PadInput {
   private reland(): void {
     const same = this.sameAsLost();
     if (same) return this.moveTo(same);
-    const land = this.lost === null ? (openingTarget(this.targets) ?? this.fallback()) : landingTarget(this.targets);
+    const land = this.lost === null ? (openingTarget(this.targets) ?? this.fallback()) : (landingTarget(this.targets) ?? this.nearestOffStory());
     if (!land) return;
     this.lost = null;
     this.moveTo(land);
@@ -212,6 +212,10 @@ export class PadInput {
 
   private sameAsLost(): PadTarget | null {
     return this.lost ? sameControl(this.lost, this.targets, PAD.snapPx) : null;
+  }
+
+  private nearestOffStory(): PadTarget | null {
+    return storyOnTop() ? null : this.fallback();
   }
 
   private fallback(): PadTarget | null {
