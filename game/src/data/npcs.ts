@@ -131,7 +131,7 @@ const MOSTLY_NO_CARGO_PART: Weighted<string | null>[] = [
 const LOADOUTS: Record<string, NpcLoadoutTable> = {
   outrider: {
     armed: true,
-    levels: [{ value: "standard", weight: 4 }, { value: "heavy", weight: 2 }, { value: "loaded", weight: 0.5 }],
+    levels: [{ value: "light", weight: 2 }, { value: "standard", weight: 4 }, { value: "heavy", weight: 2 }, { value: "loaded", weight: 1 }],
     chassis: [
       { value: "buggy", weight: 6 },
       { value: "courier", weight: 3 },
@@ -158,7 +158,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
   },
   gunwagon: {
     armed: true,
-    levels: [{ value: "standard", weight: 4 }, { value: "heavy", weight: 2 }, { value: "loaded", weight: 0.5 }],
+    levels: [{ value: "standard", weight: 2 }, { value: "heavy", weight: 3 }, { value: "loaded", weight: 1.5 }],
     chassis: [
       { value: "wagon", weight: 6 },
       { value: "carrier", weight: 2 },
@@ -701,6 +701,7 @@ export type DecisionOptions = {
   strangerSeen: 'keep' | 'tale' | 'tip' | 'challenge' | 'courier';
   vigilCalled: 'accept' | 'refuse' | 'flee';
   helpCalled: 'help' | 'refuse';
+  claimContest: 'buy' | 'takeIt' | 'giveUp';
 };
 export type DecisionId = keyof DecisionOptions;
 
@@ -732,6 +733,7 @@ export const DECISIONS: { [D in DecisionId]: Record<DecisionOptions[D], number> 
   lootContested: { warn: 4, leave: 5.7, fight: 0.2 },
   warnRefused: { leave: 3, fight: 1 },
   mugging: { demand: 3, attack: 2 },
+  claimContest: { buy: 1, takeIt: 0.4, giveUp: 0.5 },
   resume: { resume: 9, new: 1 },
   bountyDemanded: { pay: 3, fight: 1, flee: 1 },
   spotWork: { work: 0, moveOn: 1 },
@@ -754,7 +756,7 @@ export type TraitWeights = { [D in DecisionId]?: Partial<Record<DecisionOptions[
 export const STATE_WEIGHTS: Record<StateKindId, TraitWeights> = {
   feud: { hostileSeen: { fight: { add: 4 } } },
   backedOff: { preySeen: { rob: { mul: 0.005 } } },
-  tow: {}, patch: {}, trade: {}, handover: {}, aid: {}, combat: {}, lootWarning: {}, lookOver: {}, sizedUp: {},
+  tow: {}, patch: {}, trade: {}, handover: {}, claimBid: {}, aid: {}, combat: {}, lootWarning: {}, lookOver: {}, sizedUp: {},
   truce: {},
   grievance: {},
   strayFire: {},
@@ -789,6 +791,7 @@ export const STATE_TURNS: Record<StateKindId, number | null> = {
   patch: 40,
   trade: 20,
   handover: 20,
+  claimBid: 20,
   aid: 20,
   truce: 60,
   grievance: 5,
@@ -813,7 +816,7 @@ export const STATE_TURNS: Record<StateKindId, number | null> = {
 };
 
 
-export { CREW, FEMALE_NAMES, FIRST_NAMES, HELP_CALL, HIRE, HUNT, LOOK_OVER, MEMORY, NPC_BEHAVIOR, NPC_UPKEEP, ROAD_KIT_PARTS, SURNAMES, TRADE_TIP } from './npc-behavior';
+export { CREW, FEMALE_NAMES, FIRST_NAMES, HELP_CALL, HIRE, HUNT, LOOK_OVER, MEMORY, NPC_BEHAVIOR, NPC_UPKEEP, RAID_NERVE, ROAD_KIT_PARTS, SURNAMES, TRADE_TIP } from './npc-behavior';
 export { TRAITS, type Trait } from './npc-traits';
 
 export const EXPLORE = { range: 120, minHop: 30, gapCap: 20, lookTurns: 19 };

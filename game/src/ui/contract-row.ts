@@ -1,13 +1,13 @@
 import { PARCEL } from "../data/goods";
 import type { Threat } from "../data/market";
-import { isLate, type Contract } from "../sim/market";
+import { isLate, isMet, metPay, type Contract } from "../sim/market";
 import { surveyThreat } from "../sim/survey";
 import { vehicleStats } from "../sim/stats";
 import type { World } from "../sim/types";
 import { PLUS, SPACE, t, type Msg, type PlainKey } from "../text/msg";
 import { createBareItemIcon, createIcon } from "./cards";
 import { el, type Child } from "./dom";
-import { claimRivalMark, contractSummary, contractWindow, dockSummary, escortLeaves, escortLeavesIn, escortStatusText, heldContractClock, heldContractDeadline, rescueWhere, surveyClueTip, surveyOpenSquares, surveyProgress, vehicleName } from "./format";
+import { claimRivalMark, offerSummary, contractWindow, dockSummary, escortLeaves, escortLeavesIn, escortStatusText, heldContractClock, heldContractDeadline, rescueWhere, claimClueTip, surveyClueTip, surveyOpenSquares, surveyProgress, vehicleName } from "./format";
 import { kph, moneyEl } from "./units";
 
 const CONTRACT_ICON: Record<Contract["kind"], () => HTMLElement> = {
@@ -53,11 +53,11 @@ export function heldContractRow(w: World, c: Contract): HTMLElement {
 }
 
 function payEl(w: World, c: Contract): HTMLElement {
-  return isLate(w, c) ? el("span", { class: "price bad" }, t("contract.late")) : el("span", { class: "price good" }, PLUS, moneyEl(c.reward));
+  return isLate(w, c) ? el("span", { class: "price bad" }, t("contract.late")) : el("span", { class: "price good" }, PLUS, moneyEl(isMet(c) ? metPay(c) : c.reward));
 }
 
 function heldClock(w: World, c: Contract): HTMLElement {
-  if (c.kind === "escort") return escortClock(w, c, false);
+  if (c.kind === "escort" && !isMet(c)) return escortClock(w, c, false);
   return el("span", { class: "price", title: heldContractDeadline(w, c) ?? undefined }, createIcon("clock"), heldContractClock(w, c));
 }
 
@@ -79,11 +79,16 @@ function titleEl(c: Contract, summary: Msg, title?: Msg, tagged = true): HTMLEle
 }
 
 export function offerRow(w: World, c: Contract, accept: HTMLElement, need: HTMLElement | null): HTMLElement {
-  return el("div", { class: "job offer" }, CONTRACT_ICON[c.kind](), el("div", { class: "job-what" }, titleEl(c, contractSummary(c), undefined, false), offerCaption(w, c)), el("div", { class: "job-meta" }, ...(need ? [need] : []), postedClock(w, c), payEl(w, c)), accept);
+  return el("div", { class: "job offer" }, CONTRACT_ICON[c.kind](), el("div", { class: "job-what" }, titleEl(c, offerSummary(c), undefined, false), offerCaption(w, c)), el("div", { class: "job-meta" }, ...(need ? [need] : []), postedClock(w, c), payEl(w, c)), accept);
+}
+
+function heldClueTip(c: Contract): Msg | undefined {
+  if (c.kind === "survey") return surveyClueTip(c);
+  return c.kind === "claim" ? claimClueTip(c) : undefined;
 }
 
 export function boardHeldRow(w: World, c: Contract, action: HTMLElement): HTMLElement {
-  const title = titleEl(c, dockSummary(c), c.kind === "survey" ? surveyClueTip(c) : undefined);
+  const title = titleEl(c, dockSummary(c), heldClueTip(c));
   const progress = c.kind === "survey" ? el("div", { class: "job-caption dim" }, surveyProgress(c)) : claimRivalMark(w, c);
   return el("div", { class: "job held" }, CONTRACT_ICON[c.kind](), el("div", { class: "job-what" }, title, progress), el("div", { class: "job-meta" }, heldClock(w, c), payEl(w, c)), action);
 }
