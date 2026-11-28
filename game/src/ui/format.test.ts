@@ -30,7 +30,6 @@ import { resetSeeAll, toggleSeeAll } from "./see-all";
 import { wreckVehicle } from "../sim/combat";
 import { turnsLeft } from "../sim/escort-job";
 import { ESCORT_JOB } from "../data/market";
-
 import { partName, siteName, vehicleTitle } from "../text/names";
 import { t, type Msg } from "../text/msg";
 import { resolve } from "../text/resolve";
