@@ -23,13 +23,12 @@ export const lightUpNight = (page) => page.evaluate(async (hour) => {
   const { BEAM_CAP } = await import('/src/three/render/daylight.ts');
   const { nearestSitePad } = await import('/src/sim/sites.ts');
   const { atlasOf } = await import('/src/sim/atlas.ts');
-  const { CHAOS_HIGHWAY } = await import('/src/data/modes.ts');
   const g = window.__ROAM__;
   const OFF_PAD = 6;
-  const kinds = g.state.chaosHighway ? Object.keys(CHAOS_HIGHWAY.cards) : Object.keys(NPCS);
+  const kinds = Object.keys(NPCS);
   let w = cheats.skipToHour(g.state, hour);
   let atSite = false;
-  try {
+  if (!w.chaosHighway) try {
     const me = w.vehicles.find((v) => v.id === w.player.vehicleId);
     const { site, pad } = nearestSitePad(atlasOf(w.terrain), me.pos);
     const away = Math.hypot(pad.x - site.pos.x, pad.y - site.pos.y) || 1;
