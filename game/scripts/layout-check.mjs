@@ -1146,8 +1146,9 @@ async function bandFaults(page) {
       for (const band of split.querySelectorAll('.town-band')) {
         const top = band.getBoundingClientRect().top;
         const [first] = rows(band);
-        const off = first ? first.getBoundingClientRect().top - top : 0;
-        if (off > 1) faults.push(`${first.className} starts ${Math.round(off)} px below its band top`);
+        const seated = first && first.classList.contains('inv-keys');
+        const off = !first ? 0 : seated ? band.getBoundingClientRect().bottom - first.getBoundingClientRect().bottom : first.getBoundingClientRect().top - top;
+        if (off > 1) faults.push(`${first.className} ${seated ? 'ends' : 'starts'} ${Math.round(off)} px ${seated ? 'above its band bottom' : 'below its band top'}`);
       }
       const shopBand = split.querySelector('.town-shop > .town-band');
       const body = split.querySelector('.shop-body');
