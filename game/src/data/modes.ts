@@ -8,6 +8,7 @@ import type { GearLevel } from './npcs';
 import type { PartKind } from './parts';
 import type { PropKind } from '../sim/terrain';
 import { TERRAIN, type TerrainTypeId } from './terrain';
+import { laneOffsets, roadClassHalf, ROAD_CLASSES } from './roads';
 
 export type GameMode = { rules: ModeRules; kit: string | null; map: MapKind; opening: string | null };
 
@@ -114,9 +115,9 @@ export const HIGHWAY = {
   stretch: { min: 300, max: 700 },
   milestoneInset: 50,
   road: {
-    lanes: [-3, -1, 1, 3],
-    laneWidth: 2,
-    asphalt: 5,
+    lanes: laneOffsets('highway'),
+    laneWidth: ROAD_CLASSES.highway.laneWidth,
+    asphalt: roadClassHalf('highway'),
     verge: 18,
     badlands: 26,
     flatTo: 15,
