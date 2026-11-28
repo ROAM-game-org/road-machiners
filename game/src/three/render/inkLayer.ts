@@ -145,7 +145,7 @@ class DensityPass {
     this.painted = true;
   }
 
-  draw(renderer: THREE.WebGLRenderer, camera: THREE.OrthographicCamera, depth: THREE.DepthTexture, size: THREE.Vector2): void {
+  draw(renderer: THREE.WebGLRenderer, camera: THREE.OrthographicCamera | THREE.PerspectiveCamera, depth: THREE.DepthTexture, size: THREE.Vector2): void {
     const holds = this.holds();
     if (!holds && !this.painted) return;
     this.painted = holds;
@@ -227,7 +227,7 @@ export class InkLayer {
   }
 
   render(renderer: THREE.WebGLRenderer, camera: THREE.Camera, drawScene: () => void): void {
-    if (!(camera instanceof THREE.OrthographicCamera)) throw new Error('The ink layer reads depth from an orthographic camera');
+    if (!(camera instanceof THREE.OrthographicCamera || camera instanceof THREE.PerspectiveCamera)) throw new Error('The ink layer reads depth from an orthographic or a perspective camera only');
     const into = renderer.getRenderTarget();
     this.fit(renderer, into);
     renderer.setRenderTarget(this.sceneTarget);
@@ -236,7 +236,7 @@ export class InkLayer {
     if (!depth) throw new Error('The ink layer scene target lost its depth texture');
     for (const p of this.passes) p.draw(renderer, camera, depth, this.densitySize);
     this.uniforms.sunView.value.copy(this.sunWorld).transformDirection(camera.matrixWorldInverse);
-    this.uniforms.uvPerMeter.value.set(camera.zoom / (camera.right - camera.left), camera.zoom / (camera.top - camera.bottom));
+    this.uniforms.uvPerMeter.value.copy(uvPerMeterOf(camera));
     renderer.setRenderTarget(into);
     renderer.render(this.quad, this.quadCamera);
   }
@@ -248,4 +248,11 @@ export class InkLayer {
     this.densitySize.set(Math.max(1, Math.round(this.size.x * DENSITY_SCALE)), Math.max(1, Math.round(this.size.y * DENSITY_SCALE)));
     for (const p of this.passes) p.fit(this.densitySize);
   }
+}
+
+function uvPerMeterOf(camera: THREE.OrthographicCamera | THREE.PerspectiveCamera): THREE.Vector2 {
+  if (camera instanceof THREE.OrthographicCamera) return new THREE.Vector2(camera.zoom / (camera.right - camera.left), camera.zoom / (camera.top - camera.bottom));
+  if (!(camera.focus > 0)) throw new Error(`The ink layer needs the perspective camera's focus distance, got ${camera.focus}`);
+  const tall = 2 * camera.focus * Math.tan((camera.fov * Math.PI) / 360);
+  return new THREE.Vector2(1 / (tall * camera.aspect), 1 / tall);
 }

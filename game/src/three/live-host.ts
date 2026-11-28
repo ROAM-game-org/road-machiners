@@ -17,6 +17,7 @@ type Bracket = { a: Sample; b: Sample; t: number };
 type SyncedReply = Extract<LiveReply, { kind: 'live-synced' }>;
 
 const RATE_LIMITS = { slowest: 0.25, fastest: 1.5 };
+const RATE_EASE_MS = 500;
 
 function blended({ a, b, t }: Bracket): VehicleFrame {
   return a === b ? a.frame : blendFrames(a.frame, b.frame, t);
@@ -41,6 +42,7 @@ export class LiveHost {
   private closedTurn: number;
   private readonly unanswered: number[] = [];
   private clock = 0;
+  private pace = 1;
   private begun = false;
   private readonly log: WorldPatch[] = [];
   private logBase = 0;
@@ -50,6 +52,8 @@ export class LiveHost {
   private inSync = false;
   private dirty = false;
   private failure: Error | null = null;
+  private roadsReady = false;
+  private readonly roadWaiters: (() => void)[] = [];
 
   constructor(world: World, private readonly bufferSteps: number) {
     this.world_ = world;
@@ -59,6 +63,11 @@ export class LiveHost {
 
   get world(): World {
     return this.world_;
+  }
+
+  ready(): Promise<void> {
+    if (this.roadsReady) return Promise.resolve();
+    return new Promise((resolve) => this.roadWaiters.push(resolve));
   }
 
   synced(): boolean {
@@ -87,7 +96,7 @@ export class LiveHost {
     if (this.failure) throw this.failure;
     this.switchPause(paused);
     if (!paused) this.sendTick(realMs, stick);
-    this.clock = Math.min(this.newest, this.clock + this.stepsPassed(realMs) * this.rate());
+    this.clock = Math.min(this.newest, this.clock + this.stepsPassed(realMs) * this.rate(realMs));
     const news = this.release();
     this.trim();
     if (!this.inSync) for (const v of this.world_.vehicles) this.place(v);
@@ -131,7 +140,17 @@ export class LiveHost {
     if ('error' in reply) this.fail(new Error(`Live worker failed: ${reply.error}`));
     if (reply.kind === 'live-news') return this.takeNews(reply.entries);
     if (reply.kind === 'live-gear') this.fail(new Error('Live worker sent spawn gear to the main thread'));
+    if (reply.kind === 'live-ready') return this.settleRoads();
+    this.takeSynced(reply);
+  }
+
+  private takeSynced(reply: SyncedReply): void {
     if (reply.seq === this.pauseSeq && this.pausing) this.syncReply = reply;
+  }
+
+  private settleRoads(): void {
+    this.roadsReady = true;
+    for (const resolve of this.roadWaiters.splice(0)) resolve();
   }
 
   private takeNews(entries: readonly LiveStepEntry[]): void {
@@ -175,12 +194,13 @@ export class LiveHost {
     return (realMs * PHYSICS.stepsPerSecond) / 1000;
   }
 
-  private rate(): number {
+  private rate(realMs: number): number {
     if (!this.begun || this.inSync) return 0;
     const lag = this.newest - this.clock;
     if (lag <= 0) return 0;
     if (this.pausing) return 1;
-    return this.followRate(lag);
+    this.pace += (this.followRate(lag) - this.pace) * (1 - Math.exp(-realMs / RATE_EASE_MS));
+    return this.pace;
   }
 
   private followRate(lag: number): number {

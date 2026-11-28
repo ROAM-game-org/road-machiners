@@ -421,8 +421,8 @@ describe('render scope chunk range', () => {
 
   function checkAgainstScan(scope: RenderScope, limit: SightLimit, root: THREE.Object3D, view: { x: number; y: number; zoom: number }): number {
     const rig = rigAt(view.x, view.y, view.zoom);
-    scope.update(rig.camera, null);
-    const scan = scanned(scope, limit, rig.camera);
+    scope.update(rig.ortho, null);
+    const scan = scanned(scope, limit, rig.ortho);
     expect(attachedNames(root)).toEqual(new Set(scan.keys()));
     return scan.size;
   }

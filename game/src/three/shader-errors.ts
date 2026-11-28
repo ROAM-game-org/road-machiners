@@ -130,7 +130,7 @@ export class ShaderWarmup {
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
     private readonly scene: THREE.Scene,
-    private readonly camera: THREE.Camera,
+    private readonly cameraOf: () => THREE.Camera,
     private readonly onError: (error: unknown) => void,
     private readonly gpu: GpuContext,
   ) {
@@ -138,6 +138,10 @@ export class ShaderWarmup {
     this.crt = new CrtPass(renderer);
     this.wave = new PulseWavePass(renderer);
     gpu.onRestored(() => this.forget());
+  }
+
+  private get camera(): THREE.Camera {
+    return this.cameraOf();
   }
 
   drawGroundThrough(cache: GroundCache): void {
@@ -199,7 +203,7 @@ export class ShaderWarmup {
     const waves = this.waves();
     if (waves.length === 0) return this.drawWithInkLayer();
     const camera = this.camera;
-    if (!(camera instanceof THREE.OrthographicCamera)) throw new Error('The pulse wave bends the picture from an orthographic camera');
+    if (!(camera instanceof THREE.OrthographicCamera)) return this.drawWithInkLayer();
     const frame = waveFrame(waves, camera);
     if (frame) this.wave.render(frame, () => this.drawWithInkLayer());
     else this.drawWithInkLayer();

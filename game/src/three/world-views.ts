@@ -47,7 +47,7 @@ export function sceneCore(surface: WebGLSurface, gpu: GpuContext, view: HTMLElem
   view.appendChild(renderer.domElement);
   renderer.domElement.classList.add('view');
   const rig = new CameraRig(renderer.domElement);
-  const shaders = new ShaderWarmup(renderer, scene, rig.camera, reportError, gpu);
+  const shaders = new ShaderWarmup(renderer, scene, () => rig.camera, reportError, gpu);
   return { renderer, scene, rig, shaders, ground: new THREE.Group(), props: new THREE.Group(), play: new PlayClock(PLAY_EASE), vehicleLights };
 }
 

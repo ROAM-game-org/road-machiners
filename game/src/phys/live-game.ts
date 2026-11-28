@@ -21,7 +21,7 @@ import type { Crash } from './contacts';
 import { buildDrive, freeDrive, placeTeleported, type Break, type Drive, type Stick, type TurnResult } from './drive';
 import { blendFrames, TURN_STEPS, type VehicleFrame } from './frames';
 import { LiveRun } from './live-run';
-import { applyTurn, diffObstacles, exploreBodiless, exploreSight, LIVE_SIGHT_STEP, sameData, sightAlong, warmRadii, type LiveSight, type ObstacleSync, type TurnState } from './turn';
+import { applyTurn, diffObstacles, exploreAlongTrail, exploreSight, LIVE_SIGHT_STEP, sameData, sightAlong, warmRadii, type LiveSight, type ObstacleSync, type TurnState } from './turn';
 import { inQuestLanguage } from '../sim/quests';
 import { PERF } from '../data/perf';
 import { PHYSICS } from '../data/physics';
@@ -50,6 +50,7 @@ export class LiveGame {
   private open: OpenSecond | null = null;
   private sightFrom: Vec | null = null;
   private readonly warmups: ((deadline: number) => boolean)[];
+  private untilRoads: number;
 
   private readonly gear = new GearPool(GEAR_DEPTH);
   private readonly gearSource: GearSource = (ask) => this.gear.take(ask);
@@ -60,7 +61,9 @@ export class LiveGame {
     prepareRouteTerrain(w.terrain);
     this.drive = buildDrive(w);
     this.run = new LiveRun(this.drive, w);
-    this.warmups = warmupsOf(w);
+    const warm = warmupsOf(w);
+    this.warmups = warm.steps;
+    this.untilRoads = warm.roads;
     useGearSource(this.gearSource);
   }
 
@@ -96,7 +99,9 @@ export class LiveGame {
 
   warmUntil(deadline: number): void {
     while (this.warmups.length > 0 && performance.now() < deadline) {
-      if (!timed('live-warm', () => this.warmups[0](deadline))) this.warmups.shift();
+      if (timed('live-warm', () => this.warmups[0](deadline))) continue;
+      this.warmups.shift();
+      this.untilRoads = Math.max(0, this.untilRoads - 1);
     }
   }
 
@@ -112,6 +117,10 @@ export class LiveGame {
     placeTeleported(this.drive, next);
     if (this.open) this.open.eventsSeen = next.events.length;
     return next;
+  }
+
+  roadsReady(): boolean {
+    return this.untilRoads === 0;
   }
 
   warmed(): boolean {
@@ -175,8 +184,12 @@ export class LiveGame {
 
   private runSlot(second: OpenSecond): void {
     for (const id of second.planners.get(second.step) ?? []) timed('live-think', () => this.think(id));
-    if (second.farByCombat) return;
+    if (this.farWaits(second)) return;
     for (const id of second.far.get(second.step) ?? []) timed('live-far', () => this.moveFar(id));
+  }
+
+  private farWaits(second: OpenSecond): boolean {
+    return second.farByCombat || !this.warmed();
   }
 
   private think(id: string): void {
@@ -225,7 +238,7 @@ export class LiveGame {
     const w = this.w;
     const result = this.run.takeSecond();
     applyTurn(w, result);
-    if (this.drive.bodies[w.player.vehicleId] === undefined) exploreBodiless(w);
+    if (this.drive.bodies[w.player.vehicleId] === undefined) exploreAlongTrail(w);
     closeTurn(w, second.opened);
     this.collect(second, news);
     this.open = null;
@@ -239,7 +252,7 @@ function keepCombat(before: World, next: World): void {
   next.combat = before.combat;
 }
 
-function warmupsOf(w: World): ((deadline: number) => boolean)[] {
+function warmupsOf(w: World): { steps: ((deadline: number) => boolean)[]; roads: number } {
   const me = w.vehicles.find((v) => v.id === w.player.vehicleId);
   if (!me) throw new Error(`Player vehicle ${w.player.vehicleId} is missing from the live world`);
   const near = warmRadii(w);
@@ -248,7 +261,7 @@ function warmupsOf(w: World): ((deadline: number) => boolean)[] {
   const nearCells = (deadline: number) => buildCellsAround(w.terrain, me.pos, deadline, WARM_RING, near);
   const camps = campWarmSteps(w).map((step) => () => (step(), false));
   const allCells = (deadline: number) => buildCellsAround(w.terrain, me.pos, deadline, w.terrain.size, every);
-  return [...layers, nearCells, ...camps, allCells];
+  return { steps: [...layers, nearCells, ...camps, allCells], roads: layers.length + 1 };
 }
 
 const GEAR_DEPTH = 2;
@@ -306,7 +319,7 @@ function canOpen(w: World): boolean {
 
 type Rec = Record<string, unknown>;
 export type PatchOp = { path: string[]; value?: unknown; remove?: true };
-export type WorldPatch = { ops: PatchOp[]; events: GameEvent[]; removed: Vehicle[] };
+export type WorldPatch = { ops: PatchOp[]; events: GameEvent[]; removed: Vehicle[]; idsFrom: number };
 
 const PATCH_SKIPS = new Set(['terrain', 'obstacles', 'events', 'removed']);
 
@@ -320,7 +333,7 @@ export function worldPatch(before: World, after: World): WorldPatch {
   diffFields(before as unknown as Rec, after as unknown as Rec, [], ops);
   const seenEvents = new Set(before.events);
   const seenRemoved = new Set(before.removed.map((v) => v.id));
-  return { ops, events: after.events.filter((e) => !seenEvents.has(e)), removed: after.removed.filter((v) => !seenRemoved.has(v.id)) };
+  return { ops, events: after.events.filter((e) => !seenEvents.has(e)), removed: after.removed.filter((v) => !seenRemoved.has(v.id)), idsFrom: before.nextId };
 }
 
 function diffFields(a: Rec, b: Rec, path: string[], ops: PatchOp[]): void {
@@ -332,8 +345,11 @@ function skipped(path: string[], key: string): boolean {
   return path.length === 0 && PATCH_SKIPS.has(key);
 }
 
-function isVehicleList(path: string[]): boolean {
-  return path.length === 1 && path[0] === 'vehicles';
+type Listed = Rec & { id: string };
+
+function isIdList(a: unknown, b: unknown): a is Listed[] {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length + b.length === 0) return false;
+  return [a, b].every((list) => list.every((x) => isPlain(x) && typeof x.id === 'string') && new Set(list.map((x) => (x as Listed).id)).size === list.length);
 }
 
 function bothPlain(a: unknown, b: unknown): a is Rec {
@@ -346,43 +362,60 @@ function bothViews(a: unknown, b: unknown): boolean {
 
 function diffValue(a: unknown, b: unknown, path: string[], ops: PatchOp[]): void {
   if (a === b) return;
-  if (isVehicleList(path)) return diffVehicles(a as Vehicle[], b as Vehicle[], ops);
+  if (isIdList(a, b)) return diffIdList(a, b as Listed[], path, ops);
   if (bothPlain(a, b)) return diffFields(a, b as Rec, path, ops);
   if (!bothViews(a, b) && !sameData(a, b)) ops.push({ path, value: b });
 }
 
-function diffVehicles(a: Vehicle[], b: Vehicle[], ops: PatchOp[]): void {
-  const old = new Map(a.map((v) => [v.id, v]));
-  const now = new Set(b.map((v) => v.id));
-  for (const id of old.keys()) if (!now.has(id)) ops.push({ path: ['vehicles', id], remove: true });
-  for (const v of b) {
-    const was = old.get(v.id);
-    if (was) diffValue(was, v, ['vehicles', v.id], ops);
-    else ops.push({ path: ['vehicles', v.id], value: v });
+function diffIdList(a: Listed[], b: Listed[], path: string[], ops: PatchOp[]): void {
+  const old = new Map(a.map((x) => [x.id, x]));
+  const now = new Set(b.map((x) => x.id));
+  for (const id of old.keys()) if (!now.has(id)) ops.push({ path: [...path, id], remove: true });
+  for (const x of b) {
+    const was = old.get(x.id);
+    if (was) diffValue(was, x, [...path, x.id], ops);
+    else ops.push({ path: [...path, x.id], value: x });
   }
 }
 
 export function applyWorldPatch(world: World, patch: WorldPatch): void {
-  for (const op of patch.ops) applyOp(world as unknown as Rec, op);
+  for (const op of rebased(patch, world.nextId)) applyOp(world as unknown as Rec, op);
   world.events.push(...patch.events);
   world.removed.push(...patch.removed);
+}
+
+function rebased(patch: WorldPatch, ownNext: number): PatchOp[] {
+  const ops = patch.ops.filter((op) => op.path[op.path.length - 1] !== 'rngState');
+  const taken = ops.find((op) => op.path.length === 1 && op.path[0] === 'nextId');
+  const shift = ownNext - patch.idsFrom;
+  if (!taken || shift <= 0) return ops;
+  const made = (n: number) => n > patch.idsFrom && n <= (taken.value as number);
+  const renumber = (text: string) => text.replace(/^([a-z]+)(\d+)$/i, (whole, prefix: string, n: string) => (made(Number(n)) ? `${prefix}${Number(n) + shift}` : whole));
+  return ops.map((op) => (op === taken ? { path: op.path, value: (op.value as number) + shift } : { ...op, path: op.path.map(renumber), value: renumberIn(op.value, renumber) }));
+}
+
+function renumberIn(value: unknown, renumber: (text: string) => string): unknown {
+  if (typeof value === 'string') return renumber(value);
+  if (Array.isArray(value)) return value.map((x) => renumberIn(x, renumber));
+  if (isPlain(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, renumberIn(v, renumber)]));
+  return value;
 }
 
 function applyOp(world: Rec, op: PatchOp): void {
   const parent = walk(world, op.path.slice(0, -1));
   if (parent === null) return;
   const key = op.path[op.path.length - 1];
-  if (Array.isArray(parent)) return applyVehicleOp(parent as Vehicle[], key, op);
+  if (Array.isArray(parent)) return applyListOp(parent as Listed[], key, op);
   if (op.remove) delete parent[key];
   else parent[key] = op.value;
 }
 
-function applyVehicleOp(vehicles: Vehicle[], id: string, op: PatchOp): void {
-  const at = vehicles.findIndex((v) => v.id === id);
+function applyListOp(list: Listed[], id: string, op: PatchOp): void {
+  const at = list.findIndex((x) => x.id === id);
   if (op.remove) {
-    if (at >= 0) vehicles.splice(at, 1);
-  } else if (at >= 0) vehicles[at] = op.value as Vehicle;
-  else vehicles.push(op.value as Vehicle);
+    if (at >= 0) list.splice(at, 1);
+  } else if (at >= 0) list[at] = op.value as Listed;
+  else list.push(op.value as Listed);
 }
 
 function child(at: Rec | Vehicle[], key: string): unknown {
@@ -425,6 +458,7 @@ export type LiveReply =
   | { live: true; kind: 'live-news'; entries: LiveStepEntry[] }
   | { live: true; kind: 'live-synced'; seq: number; world: LiveBody; obstacles: ObstacleSync; step: number; patches: number }
   | { live: true; kind: 'live-gear'; key: string; loadout: NpcLoadout }
+  | { live: true; kind: 'live-ready' }
   | { live: true; error: string };
 
 export function isLiveRequest(request: { kind: string }): request is LiveRequest {
@@ -452,6 +486,7 @@ export class LiveWorker {
   private paused = false;
   private sent: readonly Obstacle[] = [];
   private warming = 0;
+  private announced = false;
 
   constructor(private readonly post: (reply: LiveReply) => void, private readonly askGear: ((request: Extract<LiveRequest, { kind: 'live-gear-roll' }>) => void) | null) {}
 
@@ -495,6 +530,7 @@ export class LiveWorker {
     this.live?.free();
     const world: World = { ...request.world, obstacles: request.obstacles, terrain };
     this.live = inQuestLanguage(request.questLanguage, () => new LiveGame(world));
+    this.announced = false;
     this.sent = request.obstacles;
     this.owed = 0;
     this.step = 0;
@@ -526,14 +562,14 @@ export class LiveWorker {
   }
 
   private entry(live: LiveGame, news: LiveStepNews): LiveStepEntry {
-    const hit = [...hitIds(news)].flatMap((id) => live.world.vehicles.filter((v) => v.id === id));
+    const hit = structuredClone([...hitIds(news)].flatMap((id) => live.world.vehicles.filter((v) => v.id === id)));
     const { records, destroyed, crashes, breaks, sight, events } = news;
     const boundary = news.closed.length > 0 ? this.boundary(live.world) : null;
     return { step: this.step, frames: live.latestFrames(), records, destroyed, crashes, breaks, sight, events, hit, boundary };
   }
 
   private boundary(w: World): LiveBoundary {
-    return { world: bodyOf(w), obstacles: this.syncObstacles(w), patches: this.patches };
+    return { world: structuredClone(bodyOf(w)), obstacles: this.syncObstacles(w), patches: this.patches };
   }
 
   private syncObstacles(w: World): ObstacleSync {
@@ -575,13 +611,20 @@ export class LiveWorker {
 
   private warm(token: number): void {
     const live = this.live;
-    if (token !== this.warming || !live || live.warmed()) return;
+    if (token !== this.warming || !live) return;
     try {
       live.warmUntil(performance.now() + PERF.routes.idleSliceMs);
     } catch (error) {
       this.post({ live: true, error: errorText(error) });
       return;
     }
-    setTimeout(() => this.warm(token), 0);
+    this.announceRoads(live);
+    if (!live.warmed()) setTimeout(() => this.warm(token), 0);
+  }
+
+  private announceRoads(live: LiveGame): void {
+    if (this.announced || !live.roadsReady()) return;
+    this.announced = true;
+    this.post({ live: true, kind: 'live-ready' });
   }
 }

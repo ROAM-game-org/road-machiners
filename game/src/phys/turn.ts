@@ -417,7 +417,11 @@ function playerSight(w: World, frames: readonly VehicleFrame[] | undefined): Liv
 export function exploreBodiless(w: World): void {
   const me = playerVehicle(w);
   if (isNear(w, me)) throw new Error(`Player ${me.id} has a physics body but no frames this turn`);
-  exploreSight(w, sightAlong(w, me.trail));
+  exploreAlongTrail(w);
+}
+
+export function exploreAlongTrail(w: World): void {
+  exploreSight(w, sightAlong(w, playerVehicle(w).trail));
 }
 
 export function applyTurn(w: World, r: TurnResult): void {

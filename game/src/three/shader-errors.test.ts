@@ -4,6 +4,12 @@ import { fakeGpu } from '../test/fake-gpu';
 import { TUNING } from './render/inkTuning';
 import { failLoudOnShaderError, SHADER_LOSS_GRACE_MS, ShaderBuildFailed, ShaderVerdicts, ShaderWarmup } from './shader-errors';
 
+
+function fixedLens(): () => THREE.Camera {
+  const lens = new THREE.PerspectiveCamera();
+  return () => lens;
+}
+
 describe('failLoudOnShaderError', () => {
   const program = {} as WebGLProgram;
   const renderer = () => ({
@@ -94,7 +100,7 @@ describe('ShaderWarmup', () => {
   it('holds a mesh with an uncompiled material out of the frame until its shader is ready, then draws it', async () => {
     const { renderer, drawn, finish } = warmupRenderer();
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-    const warmup = new ShaderWarmup(renderer, sceneWith(mesh), new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
+    const warmup = new ShaderWarmup(renderer, sceneWith(mesh), fixedLens(), (e) => { throw e; }, fakeGpu());
     warmup.render(false);
     warmup.render(false);
     expect(drawn).toEqual([false, false]);
@@ -117,7 +123,7 @@ describe('ShaderWarmup', () => {
       render: () => {},
       getSize: (target: THREE.Vector2) => target.set(800, 600),
     } as unknown as THREE.WebGLRenderer;
-    const warmup = new ShaderWarmup(renderer, sceneWith(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())), new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
+    const warmup = new ShaderWarmup(renderer, sceneWith(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())), fixedLens(), (e) => { throw e; }, fakeGpu());
     warmup.render(false);
     await Promise.resolve();
     warmup.render(false);
@@ -130,7 +136,7 @@ describe('ShaderWarmup', () => {
     const material = new THREE.MeshBasicMaterial();
     const plain = new THREE.Mesh(new THREE.BoxGeometry(), material);
     const scene = sceneWith(plain);
-    const warmup = new ShaderWarmup(renderer, scene, new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
+    const warmup = new ShaderWarmup(renderer, scene, fixedLens(), (e) => { throw e; }, fakeGpu());
     warmup.render(false);
     finish();
     await Promise.resolve();
@@ -148,7 +154,7 @@ describe('ShaderWarmup', () => {
   it('holds a mesh again once a patch changed its material after it compiled, since the patch needs a new program', async () => {
     const { renderer, drawn, finish } = warmupRenderer();
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
-    const warmup = new ShaderWarmup(renderer, sceneWith(mesh), new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
+    const warmup = new ShaderWarmup(renderer, sceneWith(mesh), fixedLens(), (e) => { throw e; }, fakeGpu());
     warmup.render(false);
     finish();
     await Promise.resolve();
@@ -166,19 +172,19 @@ describe('ShaderWarmup', () => {
     const { renderer, drawn } = warmupRenderer();
     const material = new THREE.MeshBasicMaterial();
     (renderer.properties.get(material) as { currentProgram?: object }).currentProgram = { cacheKey: `basic,${material.customProgramCacheKey()}` };
-    new ShaderWarmup(renderer, sceneWith(new THREE.Mesh(new THREE.BoxGeometry(), material)), new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu()).render(false);
+    new ShaderWarmup(renderer, sceneWith(new THREE.Mesh(new THREE.BoxGeometry(), material)), fixedLens(), (e) => { throw e; }, fakeGpu()).render(false);
     expect(drawn.at(-1)).toBe(true);
     const patched = new THREE.MeshBasicMaterial();
     (renderer.properties.get(patched) as { currentProgram?: object }).currentProgram = { cacheKey: `basic,${patched.customProgramCacheKey()}` };
     patched.customProgramCacheKey = () => 'sight-grey';
-    new ShaderWarmup(renderer, sceneWith(new THREE.Mesh(new THREE.BoxGeometry(), patched)), new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu()).render(false);
+    new ShaderWarmup(renderer, sceneWith(new THREE.Mesh(new THREE.BoxGeometry(), patched)), fixedLens(), (e) => { throw e; }, fakeGpu()).render(false);
     expect(drawn.at(-1)).toBe(false);
   });
 
   it('redraws a frozen world only when the camera or the view size changed', () => {
     const { renderer, drawn, size } = warmupRenderer();
     const camera = new THREE.PerspectiveCamera();
-    const warmup = new ShaderWarmup(renderer, sceneWith(new THREE.Mesh()), camera, (e) => { throw e; }, fakeGpu());
+    const warmup = new ShaderWarmup(renderer, sceneWith(new THREE.Mesh()), () => camera, (e) => { throw e; }, fakeGpu());
     warmup.render(false);
     warmup.render(true);
     expect(drawn).toHaveLength(1);
@@ -201,7 +207,7 @@ describe('ShaderWarmup', () => {
     const { renderer } = warmupRenderer();
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
     mesh.visible = false;
-    new ShaderWarmup(renderer, sceneWith(mesh), new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu()).render(false);
+    new ShaderWarmup(renderer, sceneWith(mesh), fixedLens(), (e) => { throw e; }, fakeGpu()).render(false);
     expect(mesh.visible).toBe(false);
   });
 
@@ -209,7 +215,7 @@ describe('ShaderWarmup', () => {
     const { renderer, finish } = warmupRenderer();
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
     const gpu = fakeGpu();
-    const warmup = new ShaderWarmup(renderer, sceneWith(mesh), new THREE.PerspectiveCamera(), (e) => { throw e; }, gpu);
+    const warmup = new ShaderWarmup(renderer, sceneWith(mesh), fixedLens(), (e) => { throw e; }, gpu);
     warmup.render(false);
     gpu.blackout();
     gpu.recover();
@@ -221,7 +227,7 @@ describe('ShaderWarmup', () => {
   it('draws nothing while the context is lost', () => {
     const { renderer, drawn } = warmupRenderer();
     const gpu = fakeGpu();
-    const warmup = new ShaderWarmup(renderer, sceneWith(new THREE.Mesh()), new THREE.PerspectiveCamera(), (e) => { throw e; }, gpu);
+    const warmup = new ShaderWarmup(renderer, sceneWith(new THREE.Mesh()), fixedLens(), (e) => { throw e; }, gpu);
     gpu.blackout();
     warmup.render(false);
     expect(drawn).toEqual([]);
@@ -229,7 +235,7 @@ describe('ShaderWarmup', () => {
 
   it('makes shader build errors fail loud', () => {
     const { renderer } = warmupRenderer();
-    new ShaderWarmup(renderer, new THREE.Scene(), new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
+    new ShaderWarmup(renderer, new THREE.Scene(), fixedLens(), (e) => { throw e; }, fakeGpu());
     expect(renderer.debug.onShaderError).not.toBeNull();
   });
 
@@ -263,7 +269,7 @@ describe('ShaderWarmup', () => {
       const counted = countedMeshes(group, 40);
       scene.add(group);
       const { renderer } = groupRenderer([group]);
-      const warmup = new ShaderWarmup(renderer, scene, new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
+      const warmup = new ShaderWarmup(renderer, scene, fixedLens(), (e) => { throw e; }, fakeGpu());
       warmup.prepare(group);
       await Promise.resolve();
       warmup.render(false);
@@ -280,7 +286,7 @@ describe('ShaderWarmup', () => {
       scene.add(group);
       const late = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
       const { renderer, seen } = groupRenderer([late]);
-      const warmup = new ShaderWarmup(renderer, scene, new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
+      const warmup = new ShaderWarmup(renderer, scene, fixedLens(), (e) => { throw e; }, fakeGpu());
       warmup.prepare(group);
       await Promise.resolve();
       warmup.render(false);
@@ -299,7 +305,7 @@ describe('ShaderWarmup', () => {
       group.add(kept);
       scene.add(group);
       const { renderer, seen } = groupRenderer([kept]);
-      const warmup = new ShaderWarmup(renderer, scene, new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
+      const warmup = new ShaderWarmup(renderer, scene, fixedLens(), (e) => { throw e; }, fakeGpu());
       warmup.prepare(group);
       await Promise.resolve();
       warmup.render(false);

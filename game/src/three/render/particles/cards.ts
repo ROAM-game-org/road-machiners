@@ -11,6 +11,8 @@ export type CardKind = 'lit' | 'glow' | 'density';
 
 export const CARD_CLOCK = { value: 0 };
 
+const CARD_NEAR_METERS = 1;
+const NEAR_FADE = { goneMeters: 10, fullMeters: 18 };
 const ATLAS_CELL_PX = 128;
 const ATLAS_PX = ATLAS_CELL_PX * ATLAS_CELLS;
 const CLOUD_LUMPS: LumpLook = { min: 4, spread: 3, reachFrom: 0.1, reachSpread: 0.08, blurPx: 6 };
@@ -134,7 +136,7 @@ export class CardBatch {
     return this.geo.instanceCount;
   }
 
-  readDepth(depth: THREE.Texture, size: THREE.Vector2, camera: THREE.OrthographicCamera): void {
+  readDepth(depth: THREE.Texture, size: THREE.Vector2, camera: THREE.OrthographicCamera | THREE.PerspectiveCamera): void {
     const u = this.uniforms;
     u.sceneDepth.value = depth;
     u.densitySize.value.copy(size);
@@ -175,6 +177,7 @@ export class CardBatch {
   }
 
   flush(camera: THREE.Camera): void {
+    if (camera instanceof THREE.PerspectiveCamera) this.fadeNear(camera);
     this.fitFill(camera);
     if (this.kind === 'lit') this.sortBackToFront(camera);
     this.cards.forEach((c, i) => {
@@ -189,10 +192,25 @@ export class CardBatch {
     this.cards.length = 0;
   }
 
+  private fadeNear(camera: THREE.PerspectiveCamera): void {
+    const look = camera.getWorldDirection(this.depth);
+    const from = camera.position;
+    let kept = 0;
+    for (const c of this.cards) {
+      const away = (c.x - from.x) * look.x + (c.y - from.y) * look.y + (c.z - from.z) * look.z;
+      const t = Math.min(1, Math.max(0, (away - NEAR_FADE.goneMeters) / (NEAR_FADE.fullMeters - NEAR_FADE.goneMeters)));
+      c.alpha *= t * t * (3 - 2 * t);
+      if (c.alpha > 0) this.cards[kept++] = c;
+    }
+    this.cards.length = kept;
+  }
+
   private fitFill(camera: THREE.Camera): void {
     const e = camera.projectionMatrix.elements;
-    if (e[15] !== 1) throw new Error('The card fill ceiling needs an orthographic camera');
-    const screensOf = (c: Card) => c.size * e[0] * 0.5 * (c.size + Math.hypot(c.sx, c.sy, c.sz)) * e[5] * 0.5;
+    const look = camera.getWorldDirection(this.depth);
+    const from = camera.position;
+    const away = (c: Card) => (e[15] === 1 ? 1 : Math.max(CARD_NEAR_METERS, (c.x - from.x) * look.x + (c.y - from.y) * look.y + (c.z - from.z) * look.z));
+    const screensOf = (c: Card) => (c.size * e[0] * 0.5 * (c.size + Math.hypot(c.sx, c.sy, c.sz)) * e[5] * 0.5) / away(c) ** 2;
     let total = 0;
     for (const c of this.cards) total += screensOf(c);
     if (total <= this.fillScreens) return;

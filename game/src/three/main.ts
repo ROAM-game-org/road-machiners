@@ -357,6 +357,7 @@ radio.hear(world);
 const overlay = element('overlay');
 let building: Game;
 const live = new LiveHost(world, CONFIG.liveBufferSteps);
+live.start();
 const game = await boot.track('scene', async () => {
   await stepAndPaint('building the renderer');
   const core = sceneCore(surface, gpu, element('game'));
@@ -368,6 +369,7 @@ const game = await boot.track('scene', async () => {
   built.paintMinimap();
   const textures = groundTextures({ ...drawn.uniforms, ...landUniforms(drawn.land) }, { map: views.groundMaterial.map, poolMap: NIGHT_POOLS.poolTexture() });
   await runStepped(firstFramePieces(textures, built.firstFrame()), stepAndPaint);
+  await live.ready();
   return built;
 });
 if (questJump) game.screens.quest.jump(questJump.picks, questJump.page);

@@ -17,7 +17,7 @@ const ROUND_EDGE = '(1.0 - smoothstep(0.84, 1.0, length(vBall)))';
 const CLUMP_EDGE = { from: 0, to: 1 };
 const SHAPE_ALPHA = `mix(texture2D(shapes, vUv).a, smoothstep(${CLUMP_EDGE.from.toFixed(2)}, ${CLUMP_EDGE.to.toFixed(2)}, texture2D(shapes, vUv).a), vClump)`;
 const CARD_BODY = `mix(${SHAPE_ALPHA}, pow(max(0.0, 1.0 - dot(vBall, vBall)), 2.0), vRound)`;
-const BALL_DEPTH = 'gl_FragDepth = (vDepth.x + vDepth.y * sqrt(max(0.0, 1.0 - dot(vBall, vBall)))) * 0.5 + 0.5;';
+const BALL_DEPTH = 'float ballZ = vDepth.x + vDepth.y * sqrt(max(0.0, 1.0 - dot(vBall, vBall))); gl_FragDepth = ((vLens.x * ballZ + vLens.y) / (vLens.z * ballZ + vLens.w)) * 0.5 + 0.5;';
 const INV_PI = (1 / Math.PI).toFixed(6);
 
 const f = (n: number) => n.toFixed(3);
@@ -44,6 +44,7 @@ const VARYINGS = `
   varying vec3 vSun;
   varying vec3 vUp;
   varying vec2 vDepth;
+  varying vec4 vLens;
   varying float vViewZ;
   varying float vSpin;
   varying float vHaze;
@@ -90,8 +91,8 @@ export const CARD_VERTEX = `
     vec2 ax = reach > 0.0001 ? along / reach : vec2(1.0, 0.0);
     vec2 corner = position.xy * sizeSpin.x;
     mv.xy += reach > 0.0001 ? ax * position.x * (sizeSpin.x + reach) + vec2(-ax.y, ax.x) * corner.y - along * 0.5 : corner;
-    float centreNdc = projectionMatrix[2][2] * mv.z + projectionMatrix[3][2];
-    vDepth = vec2(centreNdc, projectionMatrix[2][2] * sizeSpin.x * 0.5);
+    vDepth = vec2(mv.z, sizeSpin.x * 0.5);
+    vLens = vec4(projectionMatrix[2][2], projectionMatrix[3][2], projectionMatrix[2][3], projectionMatrix[3][3]);
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -230,7 +231,7 @@ export const DENSITY_FRAGMENT = `
     float r = sqrt(r2) / mix(${f(DENSITY.boil.low)}, ${f(DENSITY.boil.high)}, boil);
     float d = (1.0 - smoothstep(densityRim.x, densityRim.y, r)) * vTint.a * ${f(DENSITY.gain)};
     float scene = texture2D(sceneDepth, gl_FragCoord.xy / densitySize).r;
-    float sceneZ = nearFar.x + scene * (nearFar.y - nearFar.x);
+    float sceneZ = isOrthographic ? nearFar.x + scene * (nearFar.y - nearFar.x) : nearFar.x * nearFar.y / (nearFar.y - scene * (nearFar.y - nearFar.x));
     d *= smoothstep(0.0, ${f(DENSITY.softMeters)}, sceneZ - vViewZ);
     gl_FragColor = vec4(vTint.rgb * d, d);
   }

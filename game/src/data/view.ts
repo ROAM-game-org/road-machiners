@@ -37,3 +37,13 @@ export const TURNING_VIEW = {
   maxTurnRadPerS: Math.PI / 2,
   holdSpinRadPerS: Math.PI / 2,
 };
+
+export const CHASE_VIEW = {
+  distanceMeters: 30,
+  pitchDeg: 36,
+  fovDeg: 46,
+  nearMeters: 1,
+  farMeters: 900,
+  aimHeightMeters: 1.5,
+  shadowReachMeters: 140,
+};

@@ -203,13 +203,13 @@ export class RenderScope {
     this.frameHooks.push(fn);
   }
 
-  update(camera: THREE.OrthographicCamera, caster: THREE.OrthographicCamera | null): void {
+  update(camera: THREE.Camera, caster: THREE.OrthographicCamera | null): void {
     this.root.updateWorldMatrix(true, false);
     if (!this.root.matrixWorld.equals(IDENTITY)) throw new Error('Render scope root moved away from the world origin');
     camera.updateMatrixWorld();
     this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.viewProjection);
-    const range = this.withCaster(this.cellRange(camera), caster);
+    const range = this.withCaster(camera instanceof THREE.OrthographicCamera ? this.cellRange(camera) : this.sightRange(), caster);
     for (const chunk of this.attached) if (!inRange(chunk.cell, range, this.perSide)) this.setShown(chunk, false);
     this.showChunksIn(range);
     this.frameHooks.forEach((hook) => hook());
@@ -270,6 +270,15 @@ export class RenderScope {
       x1: Math.min(cell(box.max.x + reach), last),
       y1: Math.min(cell(box.max.y + reach), last),
     };
+  }
+
+  private sightRange(): CellRange {
+    if (this.highest < this.lowest) return { x0: 1, y0: 1, x1: 0, y1: 0 };
+    const { x, z, radius } = this.limit.circle();
+    const reach = radius + MARGIN + this.overhang;
+    const last = this.perSide - 1;
+    const cell = (meters: number) => Math.floor(meters / CHUNK_METERS);
+    return { x0: Math.max(cell(x - reach), 0), y0: Math.max(cell(z - reach), 0), x1: Math.min(cell(x + reach), last), y1: Math.min(cell(z + reach), last) };
   }
 
   private withCaster(range: CellRange, caster: THREE.OrthographicCamera | null): CellRange {
@@ -390,6 +399,12 @@ export class SightLimit {
       shader.fragmentShader = inject(shader.fragmentShader, '#include <common>', 'uniform vec2 sightCenter;\nuniform float sightRadius;');
       shader.fragmentShader = inject(shader.fragmentShader, '#include <clipping_planes_fragment>', SIGHT_DISCARD);
     };
+  }
+
+  circle(): { x: number; z: number; radius: number } {
+    const { sightCenter, sightRadius } = this.uniforms;
+    if (!Number.isFinite(sightRadius.value)) throw new Error('The sight limit has no circle before its first set');
+    return { x: sightCenter.value.x, z: sightCenter.value.y, radius: sightRadius.value };
   }
 
   set(center: V3, radius: number): void {

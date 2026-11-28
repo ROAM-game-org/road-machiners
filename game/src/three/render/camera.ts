@@ -1,7 +1,7 @@
 
 import * as THREE from 'three';
 import { PHYSICS } from '../../data/physics';
-import { DEFAULT_ZOOM, TURNING_VIEW, VIEW } from '../../data/view';
+import { CHASE_VIEW, DEFAULT_ZOOM, TURNING_VIEW, VIEW } from '../../data/view';
 import type { V3 } from '../../phys/frames';
 import { angleDiff, type Vec } from '../../sim/vec';
 import type { ViewMode } from '../../ui/camera-setting';
@@ -22,7 +22,10 @@ export const SIN_ELEVATION = OFFSET.y / OFFSET.length();
 const COS_ELEVATION = Math.sqrt(1 - SIN_ELEVATION * SIN_ELEVATION);
 
 export class CameraRig {
-  readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 2000);
+  readonly ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 2000);
+  readonly lens = new THREE.PerspectiveCamera(CHASE_VIEW.fovDeg, 1, CHASE_VIEW.nearMeters, CHASE_VIEW.farMeters);
+  private chasing = false;
+  private chaseYaw = OPENING_YAW;
   private center = new THREE.Vector3();
   private chase = new THREE.Vector3();
   private target: V3 | null = null;
@@ -40,10 +43,23 @@ export class CameraRig {
   private ray = new THREE.Raycaster();
   private rect: { left: number; top: number; width: number; height: number } | null = null;
 
+  get camera(): THREE.OrthographicCamera | THREE.PerspectiveCamera {
+    return this.chasing ? this.lens : this.ortho;
+  }
+
+  isChasing(): boolean {
+    return this.chasing;
+  }
+
+  chaseAlong(yaw: number | null): void {
+    this.chasing = yaw !== null;
+    if (yaw !== null) this.chaseYaw = yaw;
+  }
+
   constructor(private view: HTMLElement) {
     this.turnTo(OPENING_YAW);
-    this.camera.position.copy(this.center).add(this.offset);
-    this.camera.lookAt(this.center);
+    this.ortho.position.copy(this.center).add(this.offset);
+    this.ortho.lookAt(this.center);
     this.resize();
   }
 
@@ -54,13 +70,15 @@ export class CameraRig {
     if (!(w > 0 && h > 0)) return;
     const half = VIEW_METERS / 2 / this.zoom;
     const aspect = w / h;
+    this.lens.aspect = aspect;
+    this.lens.updateProjectionMatrix();
     Object.assign(
-      this.camera,
+      this.ortho,
       aspect >= 1 ? { left: -half * aspect, right: half * aspect, top: half, bottom: -half } : { left: -half, right: half, top: half / aspect, bottom: -half / aspect },
     );
-    const { left, right, top, bottom } = this.camera;
+    const { left, right, top, bottom } = this.ortho;
     if (![left, right, top, bottom].every(Number.isFinite)) throw new Error(`Camera view extents must be finite, got zoom ${this.zoom}`);
-    this.camera.updateProjectionMatrix();
+    this.ortho.updateProjectionMatrix();
   }
 
   private refuse(what: string, value: number): void {
@@ -96,14 +114,14 @@ export class CameraRig {
     const sx = hx * this.groundRight.x + hz * this.groundRight.z;
     const sy = (hx * this.groundUp.x + hz * this.groundUp.z) * SIN_ELEVATION;
     const len = Math.hypot(sx, sy);
-    const toEdge = Math.min(this.camera.right / Math.abs(sx / len), this.camera.top / Math.abs(sy / len));
-    return new THREE.Vector2((LEAD * toEdge * sx) / len / this.camera.right, (LEAD * toEdge * sy) / len / this.camera.top);
+    const toEdge = Math.min(this.ortho.right / Math.abs(sx / len), this.ortho.top / Math.abs(sy / len));
+    return new THREE.Vector2((LEAD * toEdge * sx) / len / this.ortho.right, (LEAD * toEdge * sy) / len / this.ortho.top);
   }
 
   private leadMeters(): THREE.Vector3 {
     return this.groundRight.clone()
-      .multiplyScalar(this.lead.x * this.camera.right)
-      .addScaledVector(this.groundUp, (this.lead.y * this.camera.top) / SIN_ELEVATION);
+      .multiplyScalar(this.lead.x * this.ortho.right)
+      .addScaledVector(this.groundUp, (this.lead.y * this.ortho.top) / SIN_ELEVATION);
   }
 
   private keepInFrame(target: V3): void {
@@ -111,14 +129,14 @@ export class CameraRig {
     const dy = target.y - this.center.y;
     const dz = target.z - this.center.z;
     const along = (axis: THREE.Vector3) => dx * axis.x + dz * axis.z;
-    const sx = along(this.groundRight) / this.camera.right;
-    const sy = (along(this.groundUp) * SIN_ELEVATION + dy * COS_ELEVATION) / this.camera.top;
+    const sx = along(this.groundRight) / this.ortho.right;
+    const sy = (along(this.groundUp) * SIN_ELEVATION + dy * COS_ELEVATION) / this.ortho.top;
     const excessX = sx - Math.min(VIEW_EDGE, Math.max(-VIEW_EDGE, sx));
     const excessY = sy - Math.min(VIEW_EDGE, Math.max(-VIEW_EDGE, sy));
     if (excessX === 0 && excessY === 0) return;
     const shift = this.groundRight.clone()
-      .multiplyScalar(excessX * this.camera.right)
-      .addScaledVector(this.groundUp, (excessY * this.camera.top) / SIN_ELEVATION);
+      .multiplyScalar(excessX * this.ortho.right)
+      .addScaledVector(this.groundUp, (excessY * this.ortho.top) / SIN_ELEVATION);
     this.center.add(shift);
     this.chase.add(shift);
   }
@@ -130,14 +148,14 @@ export class CameraRig {
   }
 
   panBy(dxPx: number, dyPx: number): void {
-    if (!(this.view.clientWidth > 0)) return;
+    if (!(this.view.clientWidth > 0) || this.chasing) return;
     if (!Number.isFinite(dxPx) || !Number.isFinite(dyPx)) return this.refuse("pan", Number.isFinite(dxPx) ? dyPx : dxPx);
     this.target = null;
     this.heading = null;
     this.viewMoved = true;
-    const metersPerPixel = (this.camera.right - this.camera.left) / this.view.clientWidth;
-    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0);
-    const up = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1);
+    const metersPerPixel = (this.ortho.right - this.ortho.left) / this.view.clientWidth;
+    const right = new THREE.Vector3().setFromMatrixColumn(this.ortho.matrixWorld, 0);
+    const up = new THREE.Vector3().setFromMatrixColumn(this.ortho.matrixWorld, 1);
     right.y = 0;
     right.normalize();
     up.y = 0;
@@ -197,11 +215,14 @@ export class CameraRig {
   }
 
   groundReach(): number {
-    return Math.hypot(this.camera.right, this.camera.top / SIN_ELEVATION);
+    if (this.chasing) return CHASE_VIEW.shadowReachMeters;
+    return Math.hypot(this.ortho.right, this.ortho.top / SIN_ELEVATION);
   }
 
   screenOf(p: V3): { x: number; y: number } {
-    const v = new THREE.Vector3(p.x, p.y, p.z).project(this.camera);
+    const point = new THREE.Vector3(p.x, p.y, p.z);
+    if (this.chasing && point.clone().applyMatrix4(this.lens.matrixWorldInverse).z >= 0) return { x: Number.NEGATIVE_INFINITY, y: Number.NEGATIVE_INFINITY };
+    const v = point.project(this.camera);
     const rect = (this.rect ??= this.view.getBoundingClientRect());
     return { x: rect.left + (v.x * 0.5 + 0.5) * rect.width, y: rect.top + (1 - (v.y * 0.5 + 0.5)) * rect.height };
   }
@@ -215,6 +236,7 @@ export class CameraRig {
   }
 
   tick(dtMs: number): void {
+    if (this.chasing) return this.tickChase(dtMs);
     if (this.target) {
       const k = 1 - Math.exp(-dtMs / FOLLOW_TAU_MS);
       const leadGoal = this.heading === null ? new THREE.Vector2() : this.leadShare(this.heading);
@@ -225,8 +247,21 @@ export class CameraRig {
     } else {
       this.chase.copy(this.center);
     }
-    this.camera.position.copy(this.center).add(this.offset);
-    this.camera.lookAt(this.center);
+    this.ortho.position.copy(this.center).add(this.offset);
+    this.ortho.lookAt(this.center);
+  }
+
+  private tickChase(dtMs: number): void {
+    if (this.target) this.center.lerp(new THREE.Vector3(this.target.x, this.target.y, this.target.z), 1 - Math.exp(-dtMs / FOLLOW_TAU_MS));
+    this.chase.copy(this.center);
+    const distance = CHASE_VIEW.distanceMeters / this.zoom;
+    const pitch = (CHASE_VIEW.pitchDeg * Math.PI) / 180;
+    const back = distance * Math.cos(pitch);
+    const aim = new THREE.Vector3(this.center.x, this.center.y + CHASE_VIEW.aimHeightMeters, this.center.z);
+    this.lens.position.set(aim.x - Math.cos(this.chaseYaw) * back, aim.y + distance * Math.sin(pitch), aim.z - Math.sin(this.chaseYaw) * back);
+    this.lens.lookAt(aim);
+    this.lens.focus = distance;
+    this.lens.updateMatrixWorld();
   }
 }
 
@@ -292,7 +327,7 @@ export class TruckFollow {
     const playing = worldMs > 0;
     if (this.keyPan.pan(this.rig, dtMs)) this.following = false;
     if (playing) this.recentering = false;
-    this.turn(truck, view, dtMs, worldMs);
+    this.turn(truck, view, worldMs);
     this.track(truck.pos, aim, playing);
     this.rig.tick(this.recentering ? dtMs : worldMs);
     if (this.rig.pointLeftView(truck.pos)) this.resume();
@@ -302,10 +337,12 @@ export class TruckFollow {
     if (this.following) this.aim(truck, aim, playing);
   }
 
-  private turn(truck: TruckPose, view: ViewMode, dtMs: number, worldMs: number): void {
-    if (view === "isometric") return this.rig.turnTo(this.yaw.fix(dtMs));
-    if (this.following) return this.rig.turnTo(this.yaw.follow(truck, worldMs));
-    this.yaw.hold();
+  private turn(truck: TruckPose, view: ViewMode, worldMs: number): void {
+    if (view === "isometric") {
+      this.yaw.reset(truck.heading);
+      return this.rig.chaseAlong(null);
+    }
+    this.rig.chaseAlong(this.yaw.follow(truck, worldMs));
   }
 
   private aim(truck: V3, aim: LeadAim, playing: boolean): void {
@@ -363,22 +400,18 @@ export class ViewYaw {
   private last: TruckPose | null = null;
   private turning = false;
 
-  constructor(private readonly fixed: number) {
-    this.yaw = fixed;
+  constructor(start: number) {
+    this.yaw = start;
   }
 
   get value(): number {
     return this.yaw;
   }
 
-  fix(frameMs: number): number {
+  reset(heading: number): void {
+    this.yaw = heading;
     this.last = null;
     this.turning = false;
-    return this.ease(angleDiff(this.yaw, this.fixed), frameMs);
-  }
-
-  hold(): void {
-    this.last = null;
   }
 
   follow(pose: TruckPose, worldMs: number): number {

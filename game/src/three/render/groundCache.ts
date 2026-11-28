@@ -34,6 +34,7 @@ export class GroundCache {
   private readonly back = new THREE.Vector3();
   private readonly offset = new THREE.Vector3();
   private readonly wide = new THREE.OrthographicCamera();
+  private readonly wideLens = new THREE.PerspectiveCamera();
   private readonly drawSize = new THREE.Vector2();
   private shift = { x: 0, y: 0 };
   private view = "";
@@ -54,11 +55,12 @@ export class GroundCache {
   }
 
   draw(camera: THREE.Camera, render: () => void): void {
-    if (!(camera instanceof THREE.OrthographicCamera)) throw new Error("The ground cache shifts by whole pixels, which only holds for an orthographic camera");
     const into = this.renderer.getRenderTarget();
     if (into) this.drawSize.set(into.width, into.height);
     else this.renderer.getDrawingBufferSize(this.drawSize);
     holdGroundDetail(this.writes, camera, this.drawSize.x, this.drawSize.y);
+    if (camera instanceof THREE.PerspectiveCamera) return this.drawFresh(camera, into, render);
+    if (!(camera instanceof THREE.OrthographicCamera)) throw new Error("The ground cache draws through an orthographic or a perspective camera only");
     this.held.copy(camera.position);
     try {
       this.snapAndFill(camera, into);
@@ -68,6 +70,24 @@ export class GroundCache {
       this.drawing = false;
       camera.position.copy(this.held);
       camera.updateMatrixWorld();
+    }
+  }
+
+  private drawFresh(camera: THREE.PerspectiveCamera, into: THREE.WebGLRenderTarget | null, render: () => void): void {
+    this.forget();
+    this.density = 1;
+    this.uniforms.groundCacheDensity.value.set(1, 1);
+    const { x: width, y: height } = this.drawSize;
+    const target = this.targetFor(width + 2 * HAZE_REACH_PX, height + 2 * HAZE_REACH_PX);
+    this.shift = { x: 0, y: 0 };
+    this.uniforms.groundCacheShift.value.set(0, 0);
+    timed("ground-fill", () => this.fill(camera, target, [visibleArea(0, 0, width, height, HAZE_REACH_PX)], 0, 0, width, height));
+    this.renderer.setRenderTarget(into);
+    this.drawing = true;
+    try {
+      render();
+    } finally {
+      this.drawing = false;
     }
   }
 
@@ -154,8 +174,8 @@ export class GroundCache {
     return target;
   }
 
-  private widened(camera: THREE.OrthographicCamera, width: number, height: number): THREE.OrthographicCamera {
-    const wide = this.wide.copy(camera);
+  private widened(camera: THREE.OrthographicCamera | THREE.PerspectiveCamera, width: number, height: number): THREE.Camera {
+    const wide = camera instanceof THREE.PerspectiveCamera ? this.wideLens.copy(camera) : this.wide.copy(camera);
     wide.updateMatrixWorld();
     const across = width / (width + 2 * HAZE_REACH_PX);
     const down = height / (height + 2 * HAZE_REACH_PX);
@@ -168,7 +188,7 @@ export class GroundCache {
     return wide;
   }
 
-  private fill(camera: THREE.OrthographicCamera, target: THREE.WebGLRenderTarget, areas: Area[], x: number, y: number, width: number, height: number): void {
+  private fill(camera: THREE.OrthographicCamera | THREE.PerspectiveCamera, target: THREE.WebGLRenderTarget, areas: Area[], x: number, y: number, width: number, height: number): void {
     const wide = this.widened(camera, width, height);
     const autoClear = this.renderer.autoClear;
     const swapped: THREE.Mesh[] = [];

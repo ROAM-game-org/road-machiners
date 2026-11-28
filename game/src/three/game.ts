@@ -925,7 +925,6 @@ export class Game {
   }
 
   startLive(): void {
-    this.live.start();
     this.liveRunning = true;
     this.lastClock = this.dayClock();
   }

@@ -772,10 +772,10 @@ describe('the turning view', () => {
     expect(yaw.follow({ pos: { x: 0, y: 0, z: 50 }, heading: Math.PI / 2 }, 0)).toBe(0);
   });
 
-  it('eases back to the fixed isometric angle and stops on it', () => {
+  it('starts right behind the truck when the view switches to third person', () => {
     const yaw = new ViewYaw(0);
-    drive(yaw, 4, (t) => ({ x: 0, z: 12 * t, heading: Math.PI / 2 }));
-    for (let i = 0; i < 600; i++) yaw.fix(FRAME_MS);
-    expect(yaw.value).toBeCloseTo(0, 6);
+    yaw.reset(Math.PI / 2);
+    expect(yaw.value).toBe(Math.PI / 2);
+    expect(yaw.follow({ pos: { x: 0, y: 0, z: 0 }, heading: Math.PI / 2 }, FRAME_MS)).toBe(Math.PI / 2);
   });
 });

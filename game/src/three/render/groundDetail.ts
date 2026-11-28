@@ -7,12 +7,22 @@ const detailBack = new THREE.Vector3();
 export function holdGroundDetail(uniforms: Record<string, THREE.IUniform>, camera: THREE.Camera, drawWidth: number, drawHeight: number): void {
   const detail = uniforms.drawnDetailPx;
   if (!detail) throw new Error("Ground uniforms have no drawnDetailPx to hold the detail level");
-  if (!(camera instanceof THREE.OrthographicCamera)) throw new Error("Ground detail reads meters per pixel, which only holds for an orthographic camera");
-  detail.value = groundDetailPx(camera, drawWidth, drawHeight);
+  detail.value = camera instanceof THREE.PerspectiveCamera ? lensDetailPx(camera, drawHeight) : orthoDetailPx(camera, drawWidth, drawHeight);
   const toward = uniforms.drawnToward;
   if (!toward) throw new Error("Ground uniforms have no drawnToward to turn the ground marks with the view");
   detailBack.setFromMatrixColumn(camera.matrixWorld, 2);
   (toward.value as THREE.Vector2).set(detailBack.x, detailBack.z).normalize();
+}
+
+function orthoDetailPx(camera: THREE.Camera, drawWidth: number, drawHeight: number): number {
+  if (!(camera instanceof THREE.OrthographicCamera)) throw new Error("Ground detail reads meters per pixel from an orthographic or a perspective camera only");
+  return groundDetailPx(camera, drawWidth, drawHeight);
+}
+
+function lensDetailPx(camera: THREE.PerspectiveCamera, drawHeight: number): number {
+  if (!(camera.focus > 0)) throw new Error(`Ground detail needs the perspective camera's focus distance, got ${camera.focus}`);
+  const pixel = (2 * camera.focus * Math.tan((camera.fov * Math.PI) / 360)) / drawHeight;
+  return 2 ** Math.floor(Math.log2(pixel));
 }
 
 export function groundDetailPx(camera: THREE.OrthographicCamera, drawWidth: number, drawHeight: number): number {

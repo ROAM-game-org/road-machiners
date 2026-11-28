@@ -3,6 +3,7 @@ import { addVehicle, emptyWorld } from '../sim/testkit';
 import type { World } from '../sim/types';
 import { getResources } from '../sim/resources';
 import { update } from '../sim/world';
+import { give } from '../sim/cheats';
 import { initPhysics } from './drive';
 import { TURN_STEPS } from './frames';
 import { NPCS } from '../data/npcs';
@@ -154,6 +155,42 @@ describe('world patch', () => {
     expect(() => worldPatch(before, { ...after, terrain: structuredClone(before.terrain) })).toThrow('terrain');
   });
 
+  it('gives the ids a stale command made new numbers past the ones the sim made meanwhile', () => {
+    const before = scene();
+    const given = give(before, 'scrap', 1);
+    const patch = worldPatch(before, given);
+    const live = structuredClone(before);
+    const own = give(live, 'scrap', 1);
+    const ownIds = own.vehicles[0].items.map((it) => it.id);
+    const merged = structuredClone(own);
+    applyWorldPatch(merged, patch);
+    const ids = merged.vehicles[0].items.map((it) => it.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ownIds) expect(ids).toContain(id);
+    expect(merged.nextId).toBe(own.nextId + (given.nextId - before.nextId));
+  });
+
+  it('keeps the sim dice when a command rolled on its stale copy', () => {
+    const before = scene();
+    const rolled = { ...structuredClone(before), terrain: before.terrain, obstacles: before.obstacles, rngState: before.rngState + 7 };
+    const live = structuredClone(before);
+    live.rngState = before.rngState + 3;
+    applyWorldPatch(live, worldPatch(before, rolled));
+    expect(live.rngState).toBe(before.rngState + 3);
+  });
+
+  it('merges a list of things with ids item by item, keeping changes the sim made to other items', () => {
+    const before = give(scene(), 'scrap', 2);
+    const [first, second] = before.vehicles[0].items;
+    const after = update(before, (w) => void w.vehicles[0].items.splice(0, 1));
+    const live = structuredClone(before);
+    live.vehicles[0].items[1] = { ...live.vehicles[0].items[1], x: 9 };
+    applyWorldPatch(live, worldPatch(before, after));
+    expect(live.vehicles[0].items.map((it) => it.id)).toEqual(before.vehicles[0].items.slice(1).map((it) => it.id));
+    expect(live.vehicles[0].items.find((it) => it.id === second.id)).toMatchObject({ x: 9 });
+    expect(live.vehicles[0].items.some((it) => it.id === first.id)).toBe(false);
+  });
+
   it('replaces a changed array whole', () => {
     const before = scene();
     const after = { ...structuredClone(before), terrain: before.terrain, obstacles: before.obstacles };
@@ -197,6 +234,14 @@ describe('LiveWorker', () => {
     expect('terrain' in world).toBe(false);
     expect(boundaries[0].boundary!.obstacles.kind).toBe('same');
     expect(Object.keys(all[0].frames)).toContain(scene().vehicles[0].id);
+  });
+
+  it('keeps each boundary world as it was at its own second, though later steps in the batch run on', () => {
+    const { send } = worker();
+    send({ kind: 'live-tick', ms: 2500, stick: GAS, questLanguage: language });
+    const [first, second] = entries().filter((e) => e.boundary).map((e) => e.boundary!.world);
+    expect(first.turn).toBe(second.turn - 1);
+    expect(first.vehicles[0].pos).not.toEqual(second.vehicles[0].pos);
   });
 
   it('answers a pause with the synced world and step, and rejects a tick while paused', () => {
