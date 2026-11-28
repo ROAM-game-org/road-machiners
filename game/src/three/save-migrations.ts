@@ -853,6 +853,7 @@ export const FOLDED_AND_TINY_STEPS: readonly NamedStep[] = [
   { name: 'withoutPartClaimsOnBoards', step: withoutPartClaimsOnBoards },
   { name: 'withRescueLeads', step: withRescueLeads },
   { name: 'withSearchFinds', step: (world) => world },
+  { name: 'withClaimBids', step: (world) => world },
   { name: 'withEscortEnded', step: withEscortEnded },
 ];
 
