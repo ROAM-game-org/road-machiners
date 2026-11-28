@@ -54,6 +54,7 @@ export class LiveHost {
   private failure: Error | null = null;
   private roadsReady = false;
   private readonly roadWaiters: (() => void)[] = [];
+  private readonly syncWaiters: (() => void)[] = [];
 
   constructor(world: World, private readonly bufferSteps: number) {
     this.world_ = world;
@@ -68,6 +69,11 @@ export class LiveHost {
   ready(): Promise<void> {
     if (this.roadsReady) return Promise.resolve();
     return new Promise((resolve) => this.roadWaiters.push(resolve));
+  }
+
+  whenSynced(): Promise<void> {
+    if (this.inSync || !this.pausing) return Promise.resolve();
+    return new Promise((resolve) => this.syncWaiters.push(resolve));
   }
 
   synced(): boolean {
@@ -243,6 +249,7 @@ export class LiveHost {
     this.syncReply = null;
     this.inSync = true;
     news.worldChanged = true;
+    for (const resolve of this.syncWaiters.splice(0)) resolve();
   }
 
   private install(body: LiveBoundary['world'], sync: ObstacleSync, applied: number): void {

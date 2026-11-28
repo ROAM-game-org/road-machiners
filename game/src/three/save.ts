@@ -533,7 +533,7 @@ export class GameSaves {
   private readonly hold = new SaveHold();
   private moving = false;
 
-  constructor(private readonly run: Run, private readonly note: (text: Msg) => void, private readonly record: (text: Msg) => void) {
+  constructor(private readonly run: Run, private readonly note: (text: Msg) => void, private readonly record: (text: Msg) => void, private readonly settled: () => Promise<void>) {
     run.slots.onError = (err) => this.failed(err);
   }
 
@@ -541,14 +541,15 @@ export class GameSaves {
     const saves = saveStore(this.run.slots, this.run.log, window.sessionStorage, world, this.run.runId, CONFIG.saveSlots, this.run.savedLog);
     return {
       ...saves,
-      save: (slot: SlotId) => this.saveManual(slot, saves.save),
+      save: (slot: SlotId) => this.saveManual(slot, saves.save).catch((err) => this.failed(err)),
       exportSave: () => this.exportSave(world()),
       importSave: this.run.importSave,
       exportLog: () => this.exportLog(world()).catch((err) => this.failed(err)),
     };
   }
 
-  private saveManual(slot: SlotId, save: (slot: SlotId) => boolean): void {
+  private async saveManual(slot: SlotId, save: (slot: SlotId) => boolean): Promise<void> {
+    await this.settled();
     if (this.hold.held) return this.note(SAVE_HELD_NOTE);
     if (save(slot)) this.record(t('save.savedTo', { slot: slotLabel(slot) }));
   }

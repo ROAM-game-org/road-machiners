@@ -15,7 +15,7 @@ import { clock } from "./format";
 export type SavePanelActions = {
   list: () => SlotInfo[];
   manualSlots: () => SlotId[];
-  save: (slot: SlotId) => void;
+  save: (slot: SlotId) => Promise<void>;
   mode: () => GameModeId;
   reboot: (slot: SlotId) => void;
   exportSave: () => void;
@@ -155,7 +155,7 @@ export class SavePanel {
       const question = t("save.confirmOverwrite", { slot: slotLabel(slot), saved: modeName(saved), current: modeName(mode) });
       if (!(await askConfirm({ question, yes: t("menu.save") }))) return;
     }
-    this.actions.save(slot);
+    await this.actions.save(slot);
     this.openSave();
   }
 

@@ -245,7 +245,7 @@ export class Game {
     this.lastClock = this.dayClock();
     this.liveExplored = this.world.player.explored.slice();
     this.liveKeys = new LiveKeys((e) => !this.ignoresKey(e) && !this.modalOpen() && !this.death.isShown());
-    this.saves = new GameSaves(run, (text) => this.hud.note(this.world, text, "bad", "attention"), (text) => this.hud.note(this.world, text, "dim", "info"));
+    this.saves = new GameSaves(run, (text) => this.hud.note(this.world, text, "bad", "attention"), (text) => this.hud.note(this.world, text, "dim", "info"), () => this.live.whenSynced());
     subscribeInputMode(() => this.refreshUi());
     installTips(uiRoot(), touchMode, [overlay]);
     followRenderScale(this.renderer, () => window.devicePixelRatio, () => this.fitView());
