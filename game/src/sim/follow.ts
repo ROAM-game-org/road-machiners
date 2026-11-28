@@ -84,7 +84,7 @@ export function planPlayerFollow(w: World): void {
     return;
   }
   plainStop(me);
-  w.events.push({ t: 'followEnded', vehicle: order.follow, why: why! });
+  w.events.push({ t: 'followEnded', vehicle: order.follow, why: why ?? 'gone' });
 }
 
 function endOf(w: World, me: Vehicle, target: Vehicle): EndReason | null {

@@ -12,8 +12,6 @@ import { asFighter, fightMoveFor } from './fighter';
 
 export type Stall = StallMemory & { turn?: number };
 
-export const followMove = trailOrder;
-
 export function escortFoe(world: World, me: Vehicle): Vehicle | null {
   const hauler = haulerOf(world).id;
   return visibleHostiles(world, asFighter(me)).find((v) => v.id !== hauler && !isKnockedOut(v)) ?? null;
@@ -30,7 +28,7 @@ function onMe(world: World, me: Vehicle, foe: Vehicle): boolean {
 }
 
 export function escortMove(world: World, me: Vehicle, foe: Vehicle | null, stall: Stall): MoveOrder {
-  return unlessStuck(world, me, stall, () => (foe ? fightMove(world, me, foe) : followMove(world, me, haulerOf(world))));
+  return unlessStuck(world, me, stall, () => (foe ? fightMove(world, me, foe) : trailOrder(world, me, haulerOf(world))));
 }
 
 export function unlessStuck(world: World, me: Vehicle, stall: Stall, move: () => MoveOrder): MoveOrder {
