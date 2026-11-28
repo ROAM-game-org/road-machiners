@@ -555,6 +555,7 @@ export const SCREENS = {
   'inv.suppliesValue': m('{n} / {cap}', { n: 'int', cap: 'int' }),
   'inv.costSpend': m('−{n}', { n: 'int' }),
   'inv.costGain': m('+{n}', { n: 'int' }),
+  'inv.costParts': m('{parts, plural, one {# part} other {# parts}}', { parts: 'count' }),
   'inv.costWords': m('{turns, plural, one {# turn} other {# turns}}, {parts, plural, one {# part} other {# parts}}', { turns: 'count', parts: 'count' }),
   'cond.value': m('{hp}/{max}', { hp: 'int', max: 'int' }),
   'icon.wrench': 'Condition',

@@ -95,7 +95,8 @@ describe('strip at a garage', () => {
   it('refuses a built-in part at a garage', () => {
     const w = atTownGarage();
     const core = playerVehicle(w).items.find((it) => it.kind === 'part' && partDef(it.part.defId).kind === 'core');
-    expect(() => startStrip(w, core!.kind === 'part' ? core.part.id : '')).toThrow();
+    expect(core?.kind).toBe('part');
+    expect(() => startStrip(w, core?.kind === 'part' ? core.part.id : '')).toThrow();
   });
 });
 
