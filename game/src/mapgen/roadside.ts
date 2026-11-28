@@ -1,5 +1,5 @@
 import { GEOLOGY, ROADSIDE, TERRAIN, type RoadsideBand } from '../data/terrain';
-import { REGION } from '../data/region';
+import { REGION, ROAD_HALVES } from '../data/region';
 import { chance, hashRandom, randInt, randRange, type Rng } from '../sim/rng';
 import { BUILT_BLACK_MUD, BUILT_FIELD, BUILT_NONE, BUILT_OLD_ROAD, BUILT_SCRUB, TYPE_IDS, type BakedProp } from '../sim/terrain';
 import { dist, polylineDist, type Vec } from '../sim/vec';
@@ -8,7 +8,6 @@ import { onReservedGround } from './start-ground';
 import { RoadLine, clearGround, facing, offset, prop, roadJunctions, ruleRng, sideOf, stations, tileCenter, tileFlow, tileOf, tilesWithin } from './oldworld';
 
 const R = ROADSIDE;
-const HALF = REGION.roadWidth / 2;
 const TURN = Math.PI * 2;
 const BUCKET = 8;
 const GAP = REGION.obstacles.gap;
@@ -153,17 +152,17 @@ function stream(seed: number, index: number): Rng {
 function roadSigns(seed: number, p: Placer): void {
   const rng = stream(seed, 1);
   const S = R.signs;
-  for (const road of REGION.roads) {
+  REGION.roads.forEach((road, r) => {
     const line = new RoadLine(road);
     let last = -Infinity;
     for (const s of stations(line.length, S.step)) {
       if (s - last < S.spacing || !chance(rng, S.chance)) continue;
       const out = sideOf(line.dirAt(s), chance(rng, 0.5) ? 1 : -1);
-      const by = HALF + S.gap + S.radius + randRange(rng, 0, S.spread);
+      const by = ROAD_HALVES[r] + S.gap + S.radius + randRange(rng, 0, S.spread);
       const yaw = facing({ x: -out.x, y: -out.y }) + randRange(rng, -S.yawJitter, S.yawJitter);
       if (p.place('signs', prop('roadSign', offset(line.pointAt(s), out, by), S.radius, yaw), { ground: 'dry', roadGap: S.gap })) last = s;
     }
-  }
+  });
   oldRoadSigns(seed, p);
 }
 
@@ -198,29 +197,29 @@ function routeBoards(seed: number, p: Placer): void {
   const arms = [...roadJunctions().map((at) => ({ at, base: 0 })), ...REGION.towns.map((t) => ({ at: t.pos, base: t.radius }))];
   boardsAlong(rng, p);
   for (const { at: from, base } of arms) {
-    for (const road of REGION.roads) {
+    REGION.roads.forEach((road, r) => {
       const line = armFrom(road, from);
-      if (!line || !chance(rng, B.chance)) continue;
+      if (!line || !chance(rng, B.chance)) return;
       const s = base + randRange(rng, B.along[0], B.along[1]);
       const out = sideOf(line.dirAt(s), chance(rng, 0.5) ? 1 : -1);
-      const by = HALF + B.gap + B.radius + randRange(rng, 0, B.spread);
+      const by = ROAD_HALVES[r] + B.gap + B.radius + randRange(rng, 0, B.spread);
       const yaw = facing({ x: -out.x, y: -out.y }) + randRange(rng, -B.yawJitter, B.yawJitter);
       p.place('boards', prop('routeSign', offset(line.pointAt(s), out, by), B.radius, yaw), { ground: 'dry', roadGap: B.gap });
-    }
+    });
   }
 }
 
 function boardsAlong(rng: Rng, p: Placer): void {
   const B = R.boards;
-  for (const road of REGION.roads) {
+  REGION.roads.forEach((road, r) => {
     const line = new RoadLine(road);
     for (const s of stations(line.length, B.step)) {
       if (s === 0 || !chance(rng, B.stepChance)) continue;
       const out = sideOf(line.dirAt(s), chance(rng, 0.5) ? 1 : -1);
       const yaw = facing({ x: -out.x, y: -out.y }) + randRange(rng, -B.yawJitter, B.yawJitter);
-      p.place('boards', prop('routeSign', offset(line.pointAt(s), out, HALF + B.gap + B.radius + randRange(rng, 0, B.spread)), B.radius, yaw), { ground: 'dry', roadGap: B.gap });
+      p.place('boards', prop('routeSign', offset(line.pointAt(s), out, ROAD_HALVES[r] + B.gap + B.radius + randRange(rng, 0, B.spread)), B.radius, yaw), { ground: 'dry', roadGap: B.gap });
     }
-  }
+  });
 }
 
 function armFrom(road: readonly Vec[], from: Vec): RoadLine | null {

@@ -207,7 +207,7 @@ function drainChannels(pond: Float32Array, size: number): Float32Array {
 
 function builtType(c: Vec): TerrainTypeId | null {
   if (deckAt(ICARUS_DECKS, c.x, c.y) !== null) return 'road';
-  if (ROAD_INDEX.nearestWithin(c.x, c.y, REGION.roadWidth / 2) < REGION.roadWidth / 2) return 'road';
+  if (ROAD_INDEX.edgeWithin(c.x, c.y, 0) < 0) return 'road';
   return SITES.some((s) => siteGap(s, c) < T.siteMargin) ? 'hardpan' : null;
 }
 
@@ -321,8 +321,8 @@ function placeBoulder(d: MapDraft, rng: Rng, i: number, j: number, kind: 'rock' 
 
 function fitsOffRoad(size: number, heights: ArrayLike<number>, built: Uint8Array, placed: BakedProp[], pos: Vec, r: number): boolean {
   if (Math.min(pos.x, pos.y, size - pos.x, size - pos.y) < O.edgeMargin) return false;
-  const roadGap = REGION.roadWidth / 2 + O.roadClearance + r;
-  if (ROAD_INDEX.nearestWithin(pos.x, pos.y, roadGap) < roadGap) return false;
+  const roadGap = O.roadClearance + r;
+  if (ROAD_INDEX.edgeWithin(pos.x, pos.y, roadGap) < roadGap) return false;
   return fitsGround(size, heights, built, pos, r) && !onDeck(icarusAtlas(), pos, r) && clearOfSites(icarusAtlas(), pos, r) && placed.every((o) => dist(pos, o.pos) >= o.r + r + O.gap);
 }
 

@@ -181,8 +181,7 @@ describe('the territory layer', () => {
     const drawn = drawnProps();
     expect(drawn).toHaveLength(rules.patches.reduce((n, p) => n + p.spots + p.debris.reduce((m, d) => m + d.count, 0), 0));
     for (const p of drawn) {
-      const reach = REGION.roadWidth / 2 + p.r;
-      expect(ROAD_INDEX.nearestWithin(p.pos.x, p.pos.y, reach), p.kind).toBe(Infinity);
+      expect(ROAD_INDEX.edgeWithin(p.pos.x, p.pos.y, p.r), p.kind).toBe(Infinity);
       for (const b of boxes) expect(boxDistance(b, p.pos), `${p.kind} at ${p.pos.x},${p.pos.y}`).toBeGreaterThan(p.r);
       expect(dist(p.pos, zone.pos) - p.r, p.kind).toBeGreaterThan(zone.radius);
     }
@@ -266,7 +265,7 @@ describe("the Fallen Sun's dirt roads, decks and lanes on the baked map", () => 
   const web = [...roads, ...spurs];
   const strips = landingStrips(t);
   const pieceAt = (p: BakedProp) => pieces.some((q) => q.look === p.kind && dist(q.pos, p.pos) < 1e-3);
-  const onRegionRoad = (c: Vec) => ROAD_INDEX.nearestWithin(c.x, c.y, REGION.roadWidth / 2) < REGION.roadWidth / 2;
+  const onRegionRoad = (c: Vec) => ROAD_INDEX.edgeWithin(c.x, c.y, 0) < 0;
 
   function roadTiles(road: { points: Vec[]; width: number }): number[] {
     const out = new Set<number>();

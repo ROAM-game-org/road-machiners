@@ -1,5 +1,6 @@
 import { START_KITS } from '../data/start';
 import { REGION } from '../data/region';
+import { roadClassWidth } from '../data/roads';
 import { TERRAIN, TERRAIN_TYPES } from '../data/terrain';
 import { PHYSICS } from '../data/physics';
 import { boxDistance, boxSegmentDistance, isBreakable, isDriveObstacle, propBoxes, propReach } from '../sim/mapgen';
@@ -45,7 +46,7 @@ export namespace Ref {
     const tile = tileAt(t, p);
     const type = t.types[tile];
     const c = { x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 };
-    const bySite = SITES_PRICED_LIKE_ROAD.some((s) => siteGap(s, c) < REGION.roadWidth);
+    const bySite = SITES_PRICED_LIKE_ROAD.some((s) => siteGap(s, c) < roadClassWidth('road'));
     const s = tileSlope(t, tile);
     const slope = flat ? 1 : 1 + REGION.navigation.slopeCost * (Math.hypot(s.x, s.y) / TERRAIN.drive.maxSlope) ** 2;
     return ((type === 'road' || bySite ? 1 : REGION.navigation.offRoadCost) / TERRAIN_TYPES[type].speed) * slope;

@@ -1,4 +1,5 @@
 
+import { DRAWN_SHARE, roadClassWidth } from "../data/roads";
 import { REGION } from "../data/region";
 import { HIGHWAY } from "../data/modes";
 import { atlasSites, type Atlas, type AtlasRoad } from "../sim/atlas";
@@ -13,7 +14,7 @@ import { PAL, mix, shade } from "./palette";
 export const ROAD_DETAIL_SIDE = 256;
 export const ROAD_TONE_SIDE = 64;
 export const ROAD_TONE_PIXELS = 12;
-const WIDTH = REGION.roadWidth * 0.9;
+const WIDTH = roadClassWidth("road") * DRAWN_SHARE;
 const BLUR = 2.4;
 export const TRACK_FIELD_REACH = 4;
 export const DRAWN_ROAD_HALF = 2.7;

@@ -1,5 +1,6 @@
 
 import { PHYSICS } from "./physics";
+import { roadClassWidth } from "./roads";
 import { BROKEN_WING, BROKEN_WING_POINT, draftName, FALLEN_SUN_POS, GLASS_FLATS_POS, MAP_AREA_SPREAD, MAP_DRAFT, MAP_SCALE, MAP_SPREAD, REGION, scalePoint } from "./region";
 import { FALLEN_SUN_DECKS } from "./territory";
 import type { PropKind } from "../sim/terrain";
@@ -101,7 +102,7 @@ const WING_DECK: DeckSpec = {
     { at: BROKEN_WING_POINT(-BROKEN_WING.deckHalf, 0), rise: 0 },
     { at: BROKEN_WING_POINT(BROKEN_WING.deckHalf, 0), rise: 0 },
   ],
-  width: REGION.roadWidth,
+  width: roadClassWidth('road'),
   cut: null,
   skirt: true,
 };

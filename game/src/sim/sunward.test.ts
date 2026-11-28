@@ -1,3 +1,4 @@
+import { ROAD_CLASS_MAX_HALF } from "../data/roads";
 import { describe, expect, it } from 'vitest';
 import { HOLLOW, SUNWARD } from '../data/sunward';
 import { REGION } from '../data/region';
@@ -297,7 +298,7 @@ describe('the vigil posts', () => {
         const n = Math.max(1, Math.ceil(dist(a, b)));
         for (let k = 0; k < n; k++) {
           const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
-          if (ROAD_INDEX.nearestWithin(p.x, p.y, REGION.roadWidth) <= REGION.roadWidth) onRoad += dist(a, b) / n;
+          if (ROAD_INDEX.edgeWithin(p.x, p.y, ROAD_CLASS_MAX_HALF * 2) <= ROAD_CLASS_MAX_HALF * 2) onRoad += dist(a, b) / n;
           for (const s of inhabited) expect(siteGap(s, p), `${s.id} at ${p.x.toFixed(0)}, ${p.y.toFixed(0)}`).toBeGreaterThan(gray);
         }
       }
@@ -399,7 +400,7 @@ describe('the hunting parties', () => {
 
     const hide = watchPost(w, hunt.grounds[0])!;
     expect(topGoal(leader)).toMatchObject({ kind: 'wait', reason: 'huntRoad', destination: hide, until: duskTurn(day) });
-    expect(ROAD_INDEX.nearestWithin(hide.x, hide.y, REGION.roadWidth)).toBeGreaterThan(REGION.roadWidth / 2);
+    expect(ROAD_INDEX.edgeWithin(hide.x, hide.y, 2 * ROAD_CLASS_MAX_HALF)).toBeGreaterThan(0);
     expect(topGoal(follower)).toMatchObject({ kind: 'follow', reason: 'huntRoad', targetId: leader.id });
 
     w.turn = duskTurn(day);

@@ -1,3 +1,4 @@
+import { ROAD_CLASS_MAX_HALF } from "../data/roads";
 import { describe, expect, it } from 'vitest';
 import { MAP_SCALE, onOrchardRoad, REGION } from '../data/region';
 import { TERRAIN } from '../data/terrain';
@@ -42,7 +43,7 @@ describe('Icarus exploration distances', () => {
     expect(toRoad).toBeLessThan(gray);
     expect(toRoad).toBeGreaterThan(TERRAIN.vision.radius * (1 + SKILL_EFFECTS.perception.sight * MAX_RANK));
     const ahead = { x: player.pos.x + Math.cos(player.heading) * gray, y: player.pos.y + Math.sin(player.heading) * gray };
-    expect(polylineDist(ahead, REGION.roads[REGION.playerStart.road])).toBeLessThan(gray - toRoad + REGION.roadWidth);
+    expect(polylineDist(ahead, REGION.roads[REGION.playerStart.road])).toBeLessThan(gray - toRoad + (2 * ROAD_CLASS_MAX_HALF));
     for (const site of [...REGION.towns, ...REGION.locations]) expect(siteGap(site, player.pos)).toBeGreaterThan(TERRAIN.vision.radius);
   }, budget(15_000));
 

@@ -1,3 +1,4 @@
+import { roadClassHalf } from "../src/data/roads.ts";
 
 import { REGION } from '../src/data/region.ts';
 import { TERRAIN, TERRAIN_TYPES } from '../src/data/terrain.ts';
@@ -123,7 +124,7 @@ const BOX_SHAPES = {
   box: (r) => [r * Math.SQRT1_2, r * Math.SQRT1_2],
   long: (r) => [r, r / 2],
   rail: (r, halfPixel) => [r, halfPixel],
-  deck: (r) => [r, REGION.roadWidth / 2],
+  deck: (r) => [r, roadClassHalf("road")],
   board: (r, halfPixel) => [Math.max(r / 5, halfPixel), r],
 };
 

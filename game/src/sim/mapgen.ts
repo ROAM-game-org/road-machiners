@@ -3,6 +3,7 @@ import { FORT_MODELS, type FortModel } from './fortress';
 import { PHYSICS } from '../data/physics';
 import SHAPES from '../data/prop-shapes.json';
 import { REGION } from '../data/region';
+import { roadClassHalf } from '../data/roads';
 import { BREAKABLE, CAR_WRECK_SINK, DEAD_TREE_LOOK } from '../data/rules';
 import { STORY_WRECKS } from '../data/salvage';
 import { groundAt, heightAt, PROP_KINDS, type BakedMap, type BakedProp, type PropKind, type Terrain } from './terrain';
@@ -75,12 +76,13 @@ function placeRoadWrecks(world: World, out: Obstacle[]): void {
 
 export function findRoadWreckSpot(world: World, obstacles: Obstacle[], allowed: (pos: Vec, r: number) => boolean): { pos: Vec; r: number } {
   for (let tries = 1; tries <= O.maxTries; tries++) {
-    const road = REGION.roads[randInt(world, 0, REGION.roads.length - 1)];
+    const roadIndex = randInt(world, 0, REGION.roads.length - 1);
+    const road = REGION.roads[roadIndex];
     const seg = randInt(world, 0, road.length - 2);
     const t = randRange(world, 0.2, 0.8);
     const a = road[seg];
     const b = road[seg + 1];
-    const side = (randInt(world, 0, 1) * 2 - 1) * randRange(world, O.roadWreckShoulder[0], O.roadWreckShoulder[1]) * (REGION.roadWidth / 2);
+    const side = (randInt(world, 0, 1) * 2 - 1) * randRange(world, O.roadWreckShoulder[0], O.roadWreckShoulder[1]) * roadClassHalf(REGION.roadKinds[roadIndex]);
     const len = dist(a, b);
     const pos = { x: a.x + (b.x - a.x) * t - ((b.y - a.y) / len) * side, y: a.y + (b.y - a.y) * t + ((b.x - a.x) / len) * side };
     const r = randRange(world, 0.55, 0.8);

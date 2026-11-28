@@ -13,7 +13,7 @@ import { BUILT_SCRUB, BUILT_TRACK } from './newworld';
 import { BUILT_NONE, BUILT_OLD_ROAD, tileCenter, tileOf, tilesWithin } from './oldworld';
 
 const ROAD_END_SLACK = 1;
-const NEW_ROAD_SURFACE = REGION.roadWidth / 2 + 1;
+const NEW_ROAD_SURFACE = 1;
 
 export type Touch = (pos: Vec, r: number) => boolean;
 export type Line = { points: Vec[]; width: number };
@@ -42,7 +42,7 @@ export function gradeTerritoryRoads(d: MapDraft, t: TerritoryDef, roads: readonl
 }
 
 export function newRoadHold(p: Vec): number {
-  const nearest = ROAD_INDEX.nearestWithin(p.x, p.y, NEW_ROAD_SURFACE + TERRAIN.farmGradeMargin);
+  const nearest = ROAD_INDEX.edgeWithin(p.x, p.y, NEW_ROAD_SURFACE + TERRAIN.farmGradeMargin);
   return nearest === Infinity ? 0 : flattenFalloff(nearest - NEW_ROAD_SURFACE, TERRAIN.farmGradeMargin);
 }
 
@@ -110,8 +110,7 @@ export function mark(d: MapDraft, tile: number, code: number): void {
 }
 
 export function onNewRoad(pos: Vec, r: number): boolean {
-  const reach = REGION.roadWidth / 2 + r;
-  return ROAD_INDEX.nearestWithin(pos.x, pos.y, reach) < reach;
+  return ROAD_INDEX.edgeWithin(pos.x, pos.y, r) < r;
 }
 
 export function steep(d: MapDraft, tile: number): boolean {
