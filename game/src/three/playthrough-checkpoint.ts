@@ -25,7 +25,7 @@ export async function resumeCheckpoint(text: string, map: BakedMap): Promise<Res
   if (typeof archetype !== 'string' || !isArchetype(archetype)) throw new Error('The checkpoint names no archetype');
   if (typeof seed !== 'number') throw new Error('The checkpoint names no seed');
   if (!Array.isArray(flights)) throw new Error('The checkpoint has no flights');
-  const slots = await SaveSlots.open(memoryBackend(), null, `checkpoint-${seed}`, [SLOT]);
+  const slots = await SaveSlots.open(memoryBackend(), null, `checkpoint-${seed}`);
   slots.put(SLOT, { ...envelope, savedAt: 0, runId: `playthrough-${seed}` });
   const world = loadWorld(slots, SLOT, map);
   if (!world) throw new Error('The checkpoint holds no world');

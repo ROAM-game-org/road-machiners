@@ -4,10 +4,9 @@ import { startKit } from '../data/start';
 import { newWorld } from '../sim/world';
 import { TEST_MAP } from '../test/map';
 import { loadWorld, saveOf, writeSave } from './save';
-import { DatabaseLost, IDB_OPEN_MS, desktopHost, HostShapeError, hostBackend, idbBackend, memoryBackend, openSaves, SaveSlots, storageBackend, type SaveBackend } from './save-db';
-import { allSlots, slotKey, type SlotId } from './save-slots';
+import { DatabaseLost, IDB_OPEN_MS, desktopHost, HostShapeError, hostBackend, idbBackend, memoryBackend, openSaves, SaveSlots, scopeAutosaves, storageBackend, type SaveBackend } from './save-db';
+import { slotKey, type SlotId } from './save-slots';
 
-const SLOTS = allSlots(3);
 
 function makeStorage(): Storage {
   const values = new Map<string, string>();
@@ -30,7 +29,7 @@ describe('SaveSlots.open', () => {
     legacy.setItem('roam.tips', '[]');
     const backend = memoryBackend();
 
-    const slots = await SaveSlots.open(backend, legacy, 'roam.save', SLOTS);
+    const slots = await SaveSlots.open(backend, legacy, 'roam.save');
 
     expect(loadWorld(slots, 'auto', TEST_MAP)).toEqual(world);
     expect(loadWorld(slots, 'slot2', TEST_MAP)?.turn).toBe(9);
@@ -46,7 +45,7 @@ describe('SaveSlots.open', () => {
     legacy.setItem('roam.save:day', JSON.stringify({ savedAt: 90, world: { turn: 4 } }));
     await backend.put('day', { savedAt: 60, world: { turn: 2 } });
 
-    const slots = await SaveSlots.open(backend, legacy, 'roam.save', SLOTS);
+    const slots = await SaveSlots.open(backend, legacy, 'roam.save');
 
     expect(slots.get('auto')).toEqual({ savedAt: 50, world: { turn: 9 } });
     expect(slots.get('day')).toEqual({ savedAt: 90, world: { turn: 4 } });
@@ -56,18 +55,18 @@ describe('SaveSlots.open', () => {
   it('moves a local storage save that does not parse as its text', async () => {
     const legacy = makeStorage();
     legacy.setItem('roam.save:day', '{"format":');
-    const slots = await SaveSlots.open(memoryBackend(), legacy, 'roam.save', SLOTS);
+    const slots = await SaveSlots.open(memoryBackend(), legacy, 'roam.save');
     expect(slots.get('day')).toBe('{"format":');
   });
 
   it('opens what an earlier session saved', async () => {
     const backend = memoryBackend();
     const world = newWorld(1337, startKit('standard'), TEST_MAP, defaultSetup('roaming'));
-    const first = await SaveSlots.open(backend, makeStorage(), 'roam.save', SLOTS);
+    const first = await SaveSlots.open(backend, makeStorage(), 'roam.save');
     writeSave(first, 'slot1', world, 'r', 1);
     await first.flush();
 
-    const reopened = await SaveSlots.open(backend, makeStorage(), 'roam.save', SLOTS);
+    const reopened = await SaveSlots.open(backend, makeStorage(), 'roam.save');
 
     expect(loadWorld(reopened, 'slot1', TEST_MAP)).toEqual(world);
   });
@@ -134,7 +133,7 @@ describe('SaveSlots after the database is lost', () => {
   const stored = (storage: Storage, slot: SlotId) => JSON.parse(storage.getItem(slotKey(KEY, slot)) ?? 'null');
 
   function lostSlots(backend: SaveBackend, mirror: [SlotId, unknown][], storage: Storage) {
-    const slots = new SaveSlots(backend, new Map(mirror), { backend: storageBackend(storage, KEY, SLOTS), slots: SLOTS });
+    const slots = new SaveSlots(backend, new Map(mirror), storageBackend(storage, KEY));
     const errors: unknown[] = [];
     slots.onError = (err) => errors.push(err);
     return { slots, errors };
@@ -188,7 +187,7 @@ describe('SaveSlots after the database is lost', () => {
     await slots.flush();
 
     const database = memoryBackend();
-    const next = await SaveSlots.open(database, storage, KEY, SLOTS);
+    const next = await SaveSlots.open(database, storage, KEY);
 
     expect([next.get('auto'), next.get('day')]).toEqual([{ savedAt: 3 }, { savedAt: 2 }]);
     expect(storage.length).toBe(0);
@@ -544,22 +543,22 @@ describe('storageBackend', () => {
 
   it('round trips a save and removes it', async () => {
     const storage = makeStorage();
-    await storageBackend(storage, KEY, SLOTS).put('auto', { savedAt: 5, world: { turn: 1 } });
-    expect((await storageBackend(storage, KEY, SLOTS).readAll()).get('auto')).toEqual({ savedAt: 5, world: { turn: 1 } });
-    await storageBackend(storage, KEY, SLOTS).remove('auto');
+    await storageBackend(storage, KEY).put('auto', { savedAt: 5, world: { turn: 1 } });
+    expect((await storageBackend(storage, KEY).readAll()).get('auto')).toEqual({ savedAt: 5, world: { turn: 1 } });
+    await storageBackend(storage, KEY).remove('auto');
     expect(storage.length).toBe(0);
   });
 
   it('reads text that does not parse as its text', async () => {
     const storage = makeStorage();
     storage.setItem(slotKey(KEY, 'auto'), '{broken');
-    expect((await storageBackend(storage, KEY, SLOTS).readAll()).get('auto')).toBe('{broken');
+    expect((await storageBackend(storage, KEY).readAll()).get('auto')).toBe('{broken');
   });
 
   it('reports a refused write and keeps the mirror', async () => {
     const storage = makeStorage();
     storage.setItem = () => { throw new Error('Quota exceeded'); };
-    const slots = await SaveSlots.open(storageBackend(storage, KEY, SLOTS), null, KEY, SLOTS);
+    const slots = await SaveSlots.open(storageBackend(storage, KEY), null, KEY);
     const errors: unknown[] = [];
     slots.onError = (err) => errors.push(err);
     slots.put('auto', { savedAt: 1 });
@@ -570,7 +569,7 @@ describe('storageBackend', () => {
 
   it('keeps the run log in memory', async () => {
     const storage = makeStorage();
-    const backend = storageBackend(storage, KEY, SLOTS);
+    const backend = storageBackend(storage, KEY);
     await backend.appendLog('r', [{ kind: 'a', turn: 1, day: 1 }]);
     await backend.appendLog('r', [{ kind: 'b', turn: 2, day: 1 }]);
     expect((await backend.readLog('r')).map((r) => r.seq)).toEqual([0, 1]);
@@ -579,10 +578,10 @@ describe('storageBackend', () => {
 
   it('is moved into a database on a later boot, keeping the newer save', async () => {
     const storage = makeStorage();
-    await storageBackend(storage, KEY, SLOTS).put('auto', { savedAt: 9 });
+    await storageBackend(storage, KEY).put('auto', { savedAt: 9 });
     const database = memoryBackend();
     await database.put('auto', { savedAt: 3 });
-    const slots = await SaveSlots.open(database, storage, KEY, SLOTS);
+    const slots = await SaveSlots.open(database, storage, KEY);
     expect(slots.get('auto')).toEqual({ savedAt: 9 });
     expect(storage.length).toBe(0);
   });
@@ -653,7 +652,7 @@ describe('openSaves', () => {
       },
     });
     const storage = makeStorage();
-    const opening = openSaves(KEY, storage, SLOTS, null);
+    const opening = openSaves(KEY, storage, null);
     await vi.advanceTimersByTimeAsync(IDB_OPEN_MS * 2 + 1000);
     const slots = await opening;
     expect(requests).toHaveLength(2);
@@ -673,7 +672,7 @@ describe('openSaves', () => {
     const stub = stubOpen(2);
     const storage = makeStorage();
     storage.setItem(slotKey(KEY, 'auto'), JSON.stringify({ savedAt: 2 }));
-    const opening = openSaves(KEY, storage, SLOTS, null);
+    const opening = openSaves(KEY, storage, null);
     await vi.runAllTimersAsync();
     const slots = await opening;
     vi.useRealTimers();
@@ -692,7 +691,7 @@ describe('openSaves', () => {
     const stub = stubOpen(1);
     const storage = makeStorage();
     storage.setItem(slotKey(KEY, 'auto'), JSON.stringify({ savedAt: 2 }));
-    const opening = openSaves(KEY, storage, SLOTS, null);
+    const opening = openSaves(KEY, storage, null);
     await vi.runAllTimersAsync();
     const slots = await opening;
     vi.useRealTimers();
@@ -710,7 +709,7 @@ describe('openSaves', () => {
     const stub = stubOpen(0, true);
     const storage = makeStorage();
     storage.setItem(slotKey(KEY, 'auto'), JSON.stringify({ savedAt: 2 }));
-    const opening = openSaves(KEY, storage, SLOTS, null);
+    const opening = openSaves(KEY, storage, null);
     await vi.runAllTimersAsync();
     const slots = await opening;
     vi.useRealTimers();
@@ -745,7 +744,7 @@ describe('openSaves with a desktop host', () => {
     const storage = makeStorage();
     storage.setItem('roam.save', JSON.stringify({ savedAt: 9, world: { turn: 1 } }));
 
-    const slots = await openSaves('roam.save', storage, SLOTS, host);
+    const slots = await openSaves('roam.save', storage, host);
 
     expect(slots.get('slot1')).toEqual({ savedAt: 3, world: { turn: 8 } });
     expect(slots.has('auto')).toBe(false);
@@ -754,7 +753,7 @@ describe('openSaves with a desktop host', () => {
 
   it('writes and removes through the host', async () => {
     const { host, files, calls } = fakeHost();
-    const slots = await openSaves('roam.save', makeStorage(), SLOTS, host);
+    const slots = await openSaves('roam.save', makeStorage(), host);
     slots.put('auto', { savedAt: 1, world: { turn: 2 } });
     slots.put('day', { savedAt: 1, world: { turn: 3 } });
     slots.remove('day');
@@ -765,7 +764,7 @@ describe('openSaves with a desktop host', () => {
 
   it('keeps run logs on the host', async () => {
     const { host } = fakeHost();
-    const slots = await openSaves('roam.save', makeStorage(), SLOTS, host);
+    const slots = await openSaves('roam.save', makeStorage(), host);
     await slots.appendLog('run', [{ kind: 'turn', turn: 1 }]);
     expect(await slots.readLog('run')).toEqual([{ kind: 'turn', turn: 1, runId: 'run', seq: 0 }]);
   });
@@ -774,7 +773,7 @@ describe('openSaves with a desktop host', () => {
     const { host } = fakeHost();
     host.saves.readAll = async () => { throw new Error('disk gone'); };
     const storage = makeStorage();
-    await expect(openSaves('roam.save', storage, SLOTS, host)).rejects.toThrow('disk gone');
+    await expect(openSaves('roam.save', storage, host)).rejects.toThrow('disk gone');
   });
 
   it('hostBackend turns the host pairs into a map', async () => {
@@ -815,5 +814,94 @@ describe('desktopHost', () => {
     const broken: Record<string, unknown> = { ...hostSaves };
     delete broken[name];
     expect(() => desktopHost({ roamDesktop: { kind: 'desktop', saves: broken } })).toThrow(new RegExp(`saves.${name} is not a function`));
+  });
+});
+
+describe('scopeAutosaves', () => {
+  const KEY = 'roam.save';
+  const envelope = (runId: string | undefined, savedAt: number, seed = 7) => ({ savedAt, ...(runId ? { runId } : {}), world: { seed, turn: 3 } });
+  const keys = (slots: SaveSlots) => slots.ids().sort();
+
+  it('moves auto and day to their own run slots, byte-equal, and removes the old keys', async () => {
+    const slots = new SaveSlots(memoryBackend(), new Map<SlotId, unknown>([['auto', envelope('r1', 5)], ['day', envelope('r1', 4)], ['slot1', envelope('r2', 3)]]));
+    const moved = await scopeAutosaves(slots);
+    expect(keys(slots)).toEqual(['auto-r1', 'day-r1', 'slot1']);
+    expect(slots.get('auto-r1')).toEqual(envelope('r1', 5));
+    expect(slots.get('day-r1')).toEqual(envelope('r1', 4));
+    expect([...moved]).toEqual([['auto', 'auto-r1'], ['day', 'day-r1']]);
+  });
+
+  it('files a save with no run id under its legacy seed id, and one without a seed under legacy', async () => {
+    const slots = new SaveSlots(memoryBackend(), new Map<SlotId, unknown>([['auto', envelope(undefined, 5, 12)], ['day', { savedAt: 1 }]]));
+    await scopeAutosaves(slots);
+    expect(keys(slots)).toEqual(['auto-legacy-12', 'day-legacy']);
+  });
+
+  it('keeps the newer save when the target slot is taken and is safe to rerun', async () => {
+    const slots = new SaveSlots(memoryBackend(), new Map<SlotId, unknown>([['auto', envelope('r1', 5)], ['auto-r1', envelope('r1', 9)], ['day', envelope('r1', 2)], ['day-r1', envelope('r1', 1)]]));
+    await scopeAutosaves(slots);
+    await scopeAutosaves(slots);
+    expect(keys(slots)).toEqual(['auto-r1', 'day-r1']);
+    expect(slots.get('auto-r1')).toEqual(envelope('r1', 9));
+    expect(slots.get('day-r1')).toEqual(envelope('r1', 2));
+  });
+
+  it('leaves the newest save by savedAt the same', async () => {
+    const slots = new SaveSlots(memoryBackend(), new Map<SlotId, unknown>([['auto', envelope('r1', 5)], ['day', envelope('r2', 8)], ['slot1', envelope('r3', 6)]]));
+    const newest = (s: SaveSlots) => s.ids().map((id) => s.get(id) as { savedAt: number }).sort((a, b) => b.savedAt - a.savedAt)[0];
+    const before = newest(slots);
+    await scopeAutosaves(slots);
+    expect(newest(slots)).toEqual(before);
+  });
+
+  it('persists through the memory, local storage and host backends', async () => {
+    const hosted = new Map<SlotId, unknown>([['auto', envelope('r1', 5)]]);
+    const host = hostBackend({ readAll: async () => [...hosted], put: async (slot, value) => { hosted.set(slot, value); }, remove: async (slot) => { hosted.delete(slot); }, appendLog: async () => {}, readLog: async () => [] });
+    const storage = makeStorage();
+    storage.setItem(KEY, JSON.stringify(envelope('r1', 5)));
+    storage.setItem(`${KEY}:day`, JSON.stringify(envelope('r1', 4)));
+    const memory = memoryBackend();
+    await memory.put('auto', envelope('r1', 5));
+    for (const backend of [host, storageBackend(storage, KEY), memory]) {
+      const slots = await SaveSlots.open(backend, null, KEY);
+      await scopeAutosaves(slots);
+      expect([...(await backend.readAll()).keys()].filter((id) => id.startsWith('auto')).sort()).toEqual(['auto-r1']);
+    }
+    expect(storage.getItem(KEY)).toBeNull();
+    expect(storage.getItem(`${KEY}:day-r1`)).not.toBeNull();
+  });
+});
+
+describe('playthrough autosaves in local storage', () => {
+  const KEY = 'roam.save';
+
+  it('round trips autosave slots of two runs and ignores keys of other bases and bad run ids', async () => {
+    const storage = makeStorage();
+    const backend = storageBackend(storage, KEY);
+    await backend.put('auto-a', { savedAt: 1 });
+    await backend.put('day-b', { savedAt: 2 });
+    storage.setItem(`${KEY}.factory:slot1`, '{}');
+    storage.setItem(`${KEY}:auto-a.b`, '{}');
+    expect([...(await backend.readAll()).keys()].sort()).toEqual(['auto-a', 'day-b']);
+  });
+
+  it('moves local storage day saves of a run into the database', async () => {
+    const storage = makeStorage();
+    storage.setItem(`${KEY}:day-r1`, JSON.stringify({ savedAt: 2 }));
+    const slots = await SaveSlots.open(memoryBackend(), storage, KEY);
+    expect(slots.get('day-r1')).toEqual({ savedAt: 2 });
+    expect(storage.length).toBe(0);
+  });
+
+  it('copies every mirrored autosave of two runs when the database is lost', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const storage = makeStorage();
+    const lost = new DatabaseLost(KEY, new DOMException('gone', 'InvalidStateError'));
+    const backend: SaveBackend = { ...memoryBackend(), put: () => Promise.reject(lost), remove: () => Promise.reject(lost) };
+    const slots = new SaveSlots(backend, new Map<SlotId, unknown>([['auto-a', { savedAt: 1 }], ['day-b', { savedAt: 2 }]]), storageBackend(storage, KEY));
+    slots.put('auto-b', { savedAt: 3 });
+    await slots.flush();
+    expect([...(await storageBackend(storage, KEY).readAll()).keys()].sort()).toEqual(['auto-a', 'auto-b', 'day-b']);
+    warn.mockRestore();
   });
 });
