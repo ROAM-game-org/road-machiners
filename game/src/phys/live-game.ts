@@ -210,12 +210,16 @@ export class LiveGame {
 
   private runSlot(second: OpenSecond): void {
     for (const id of second.planners.get(second.step) ?? []) timed('live-think', () => this.think(id));
-    if (this.farWaits(second)) return;
-    for (const id of second.far.get(second.step) ?? []) timed('live-far', () => this.moveFar(id));
+    if (!second.farByCombat) this.runFar(second.far.get(second.step) ?? []);
   }
 
-  private farWaits(second: OpenSecond): boolean {
-    return second.farByCombat || !this.warmed();
+  private runFar(far: readonly string[]): void {
+    if (!this.warmed()) return this.holdFar(far);
+    for (const id of far) timed('live-far', () => this.moveFar(id));
+  }
+
+  private holdFar(ids: readonly string[]): void {
+    for (const v of this.w.vehicles) if (ids.includes(v.id) && this.drive.bodies[v.id] === undefined) v.speed = 0;
   }
 
   private think(id: string): void {
