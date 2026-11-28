@@ -357,6 +357,9 @@
   animation: quest-art-zoom 40s ease-out forwards;
 }
 
+#ui .panel.modal.ink-page:has(.town-split) {
+  --page-height: calc(var(--layer-h) - var(--modal-top) - var(--page-bottom));
+}
 #ui .panel.modal.ink-page {
   z-index: var(--z-log-open);
   top: var(--modal-top);

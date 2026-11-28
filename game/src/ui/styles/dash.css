@@ -1725,10 +1725,6 @@
   z-index: var(--z-hud-lit);
 }
 
-#ui .kit-lamp-piece > .lamp-glow {
-  position: relative;
-}
-
 #ui .info .info-body {
   position: relative;
   z-index: var(--z-hud-part);

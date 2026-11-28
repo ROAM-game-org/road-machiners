@@ -4,8 +4,10 @@ import { START_KITS } from '../../data/start';
 import { TIME } from '../../data/time';
 import { wreckVehicle } from '../combat';
 import { playerVehicle } from '../damage';
-import { buyGood, rationing } from '../economy';
+import { hangUp } from '../dialogue';
+import { buyGood, rationing, type Supply } from '../economy';
 import { moveFarCombat } from '../far';
+import { hasCargoRoom } from '../inventory';
 import { goodPrice, goodStock, pressureOf, shopState, siteOf, stockTarget, watchStock, type StockCause } from '../market';
 import { yieldTo } from '../parley';
 import { isOutlaw } from '../relations';
@@ -46,6 +48,7 @@ const HAUL_CRATES = 20;
 const HAUL_FUEL_PER_TILE = 0.4;
 const RECOVERED_SHARE = 0.2;
 const SAMPLE_TURNS = Math.round(TIME.workDayTurns / 4);
+const RATIONED_KINDS: readonly Supply[] = ['fuel', 'supplies'];
 
 function npcsOf(world: World, templates: readonly string[]): Vehicle[] {
   return world.vehicles.filter((v) => v.brain && templates.includes(v.brain.templateId));
@@ -79,11 +82,7 @@ function stockpile(world: World): World {
   me.speed = 0;
   world.player.money = 1000000;
   let w = world;
-  while (goodStock(shopState(w, 'granary'), 'rations') > 0) {
-    const room = me.items.length;
-    w = buyGood(w, 'rations', 1);
-    if (playerVehicle(w).items.length === room) break;
-  }
+  while (goodStock(shopState(w, 'granary'), 'rations') > 0 && hasCargoRoom(playerVehicle(w))) w = buyGood(w, 'rations', 1);
   return w;
 }
 
@@ -170,11 +169,13 @@ function tryShock(rec: Recording, shock: Shock, shockAt: number): void {
 
 function noteHour(rec: Recording): void {
   pressureRange(rec.world, rec.range);
-  for (const shopId of Object.keys(rec.world.shops)) if (rationing(rec.world, shopId, 'fuel')) rec.rationingHours[shopId] = (rec.rationingHours[shopId] ?? 0) + 1;
+  for (const shopId of Object.keys(rec.world.shops)) {
+    for (const kind of RATIONED_KINDS) if (rationing(rec.world, shopId, kind)) rec.rationingHours[`${shopId}:${kind}`] = (rec.rationingHours[`${shopId}:${kind}`] ?? 0) + 1;
+  }
 }
 
 function playTurn(rec: Recording, onDay: (s: DaySample) => void): void {
-  rec.world.player.call = null;
+  if (rec.world.player.call) rec.world = hangUp(rec.world);
   rec.world = endTurn(rec.world, (x) => moveFarCombat(x));
   if (rec.world.turn % Math.round(TIME.workDayTurns / 24) === 0) noteHour(rec);
   if (rec.world.turn % SAMPLE_TURNS !== 0) return;
@@ -217,7 +218,7 @@ function formatRun(run: ShockRun): string[] {
   return [
     `## ${run.shock}, seed ${run.seed}, ${run.days} days`, '',
     `Shock turn: ${run.shockTurn ?? 'none'}. Pressure range ${run.pressureRange.min.toFixed(2)} to ${run.pressureRange.max.toFixed(2)}.`, '',
-    ...table(['day', 'traders', 'convoys', 'fuel rationing hours so far'], run.samples.map((d) => [d.day.toFixed(2), `${d.traders}`, `${d.convoys}`, hours(d)])),
+    ...table(['day', 'traders', 'convoys', 'rationing hours so far (site:kind)'], run.samples.map((d) => [d.day.toFixed(2), `${d.traders}`, `${d.convoys}`, hours(d)])),
     ...table(['flow', 'crates per day'], Object.entries(run.flows).sort().map(([k, n]) => [k, (n / run.days).toFixed(1)])),
     ...table(['site:good', 'stock by quarter day'], stockRows(run)),
     ...table(['essential', 'days to recover within 20%'], Object.entries(run.recoveryDays).map(([k, d]) => [k, d === null ? 'not yet' : `${d}`])),
