@@ -39,11 +39,11 @@ export const TURNING_VIEW = {
 };
 
 export const CHASE_VIEW = {
-  distanceMeters: 30,
-  pitchDeg: 36,
-  fovDeg: 46,
-  nearMeters: 1,
-  farMeters: 900,
+  distanceMeters: 205,
+  pitchDeg: 30,
+  fovDeg: 20,
+  nearMeters: 20,
+  farMeters: 1400,
   aimHeightMeters: 1.5,
-  shadowReachMeters: 140,
+  shadowReachMeters: 110,
 };

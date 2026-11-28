@@ -221,9 +221,10 @@ export class CameraRig {
 
   screenOf(p: V3): { x: number; y: number } {
     const point = new THREE.Vector3(p.x, p.y, p.z);
-    if (this.chasing && point.clone().applyMatrix4(this.lens.matrixWorldInverse).z >= 0) return { x: Number.NEGATIVE_INFINITY, y: Number.NEGATIVE_INFINITY };
+    const behind = this.chasing && point.clone().applyMatrix4(this.lens.matrixWorldInverse).z >= 0;
     const v = point.project(this.camera);
     const rect = (this.rect ??= this.view.getBoundingClientRect());
+    if (behind) return { x: rect.left - rect.width, y: rect.top + rect.height * 2 };
     return { x: rect.left + (v.x * 0.5 + 0.5) * rect.width, y: rect.top + (1 - (v.y * 0.5 + 0.5)) * rect.height };
   }
 
