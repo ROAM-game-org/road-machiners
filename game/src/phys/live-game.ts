@@ -2,7 +2,7 @@ import { CHASSIS } from '../data/chassis';
 import { NPCS } from '../data/npcs';
 import { waveGear } from '../sim/chaos-highway';
 import { truckMoney } from '../sim/chaos-highway-director';
-import { gearKey, generateNpcLoadout, openGear, useGearSource, type GearAsk, type NpcLoadout } from '../sim/npc-loadout';
+import { dropGearSource, gearKey, generateNpcLoadout, openGear, useGearSource, type GearAsk, type GearSource, type NpcLoadout } from '../sim/npc-loadout';
 import { modeRules } from '../sim/settings';
 import { npcPlanners, planNpcOrder } from '../sim/ai';
 import { advanceFar, settleWoken } from '../sim/far';
@@ -52,6 +52,7 @@ export class LiveGame {
   private readonly warmups: ((deadline: number) => boolean)[];
 
   private readonly gear = new GearPool(GEAR_DEPTH);
+  private readonly gearSource: GearSource = (ask) => this.gear.take(ask);
   private gearRolls = 0;
 
   constructor(private w: World) {
@@ -59,7 +60,7 @@ export class LiveGame {
     this.drive = buildDrive(w);
     this.run = new LiveRun(this.drive, w);
     this.warmups = warmupsOf(w);
-    useGearSource((ask) => this.gear.take(ask));
+    useGearSource(this.gearSource);
   }
 
   gearWanted(): GearRoll[] {
@@ -126,7 +127,7 @@ export class LiveGame {
   }
 
   free(): void {
-    useGearSource(null);
+    dropGearSource(this.gearSource);
     this.run.free();
     freeDrive(this.drive);
   }
@@ -312,7 +313,8 @@ function isPlain(x: unknown): x is Rec {
 }
 
 export function worldPatch(before: World, after: World): WorldPatch {
-  const ops: PatchOp[] = [];
+  if (after.terrain !== before.terrain) throw new Error('A UI command changed the terrain, which a live patch cannot carry');
+  const ops: PatchOp[] = after.obstacles === before.obstacles ? [] : [{ path: ['obstacles'], value: after.obstacles }];
   diffFields(before as unknown as Rec, after as unknown as Rec, [], ops);
   const seenEvents = new Set(before.events);
   const seenRemoved = new Set(before.removed.map((v) => v.id));
@@ -413,13 +415,13 @@ export type LiveStepEntry = {
 export type LiveRequest =
   | { kind: 'live-start'; world: LiveBody; obstacles: Obstacle[]; questLanguage: QuestLanguage }
   | { kind: 'live-tick'; ms: number; stick: Stick | null; questLanguage: QuestLanguage }
-  | { kind: 'live-pause' }
+  | { kind: 'live-pause'; seq: number }
   | { kind: 'live-resume'; world: TurnState | null }
   | { kind: 'live-patch'; patch: WorldPatch }
   | { kind: 'live-gear-roll'; rolls: GearRoll[]; world: LiveBody };
 export type LiveReply =
   | { live: true; kind: 'live-news'; entries: LiveStepEntry[] }
-  | { live: true; kind: 'live-synced'; world: LiveBody; obstacles: ObstacleSync; step: number; patches: number }
+  | { live: true; kind: 'live-synced'; seq: number; world: LiveBody; obstacles: ObstacleSync; step: number; patches: number }
   | { live: true; kind: 'live-gear'; key: string; loadout: NpcLoadout }
   | { live: true; error: string };
 
@@ -475,7 +477,7 @@ export class LiveWorker {
   }
 
   private control(request: Exclude<LiveRequest, { kind: 'live-start' | 'live-tick' }>): void {
-    if (request.kind === 'live-pause') return this.pause();
+    if (request.kind === 'live-pause') return this.pause(request.seq);
     if (request.kind === 'live-resume') return this.resume(request.world);
     if (request.kind === 'live-patch') return this.patch(request.patch);
     this.rollAll(request.rolls, request.world);
@@ -548,16 +550,16 @@ export class LiveWorker {
     for (const roll of rolls) this.post({ live: true, kind: 'live-gear', key: gearKey(roll.ask), loadout: timed('gear-roll', () => rollGear(world, roll)) });
   }
 
-  private pause(): void {
+  private pause(seq: number): void {
     const w = this.game().world;
     this.paused = true;
-    this.post({ live: true, kind: 'live-synced', world: bodyOf(w), obstacles: this.syncObstacles(w), step: this.step, patches: this.patches });
+    this.post({ live: true, kind: 'live-synced', seq, world: bodyOf(w), obstacles: this.syncObstacles(w), step: this.step, patches: this.patches });
   }
 
   private resume(world: TurnState | null): void {
     const live = this.game();
     this.paused = false;
-    if (world) live.command((w) => ({ ...world, terrain: w.terrain }));
+    if (world) live.command((w) => ({ ...world, terrain: w.terrain, events: [], removed: [] }));
   }
 
   private patch(patch: WorldPatch): void {

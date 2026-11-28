@@ -45,7 +45,7 @@ export class LiveHost {
   private logBase = 0;
   private pausing = false;
   private syncReply: SyncedReply | null = null;
-  private staleSyncs = 0;
+  private pauseSeq = 0;
   private inSync = false;
   private dirty = false;
   private failure: Error | null = null;
@@ -127,8 +127,7 @@ export class LiveHost {
     if ('error' in reply) this.fail(new Error(`Live worker failed: ${reply.error}`));
     if (reply.kind === 'live-news') return this.takeNews(reply.entries);
     if (reply.kind === 'live-gear') this.fail(new Error('Live worker sent spawn gear to the main thread'));
-    if (this.staleSyncs > 0) this.staleSyncs--;
-    else this.syncReply = reply;
+    if (reply.seq === this.pauseSeq && this.pausing) this.syncReply = reply;
   }
 
   private takeNews(entries: readonly LiveStepEntry[]): void {
@@ -154,11 +153,10 @@ export class LiveHost {
     if (paused === this.pausing) return;
     this.pausing = paused;
     if (paused) {
-      this.post({ kind: 'live-pause' });
+      this.post({ kind: 'live-pause', seq: ++this.pauseSeq });
       return;
     }
     this.post({ kind: 'live-resume', world: this.dirty ? this.resumeWorld() : null });
-    if (!this.syncReply && !this.inSync) this.staleSyncs++;
     this.syncReply = null;
     this.inSync = false;
     this.dirty = false;

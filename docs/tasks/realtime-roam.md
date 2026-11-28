@@ -1,6 +1,6 @@
 # Real-time ROAM
 
-Status: executing
+Status: reviewing
 Branch: claude/wasd-controls-prototype-8ael2j
 Worktree: .worktrees/wasd-controls
 Goal: The user plays ROAM in real time with WASD for several minutes, both on Icarus among live NPCs and on a Chaos Highway run through at least one fort, and judges how it feels. Trucks move without snaps or stalls at second boundaries, NPCs drive, guns fire and hit, and fuel, damage, time of day and the HUD keep up. Confirming it needs the user's own play session. Useless if: it is smooth only because NPC brains, combat or other rules are off or run less often than once per game second; it only runs on an empty or test map, or only on one of the two game modes; on Chaos Highway the hauler stops driving, the groups do not come, or the next level does not open; time freezes whenever no key is held; trucks look smooth but world state such as fuel, damage or wrecks lags or stops updating; shots or crashes show up a second late.
@@ -20,12 +20,12 @@ Mode: hands-off
 
 ## Design
 
-ROAM runs real time on one continuous physics world on the main thread. Rules still run once per game second, as a tick between two physics steps. Real time replaces turn-based play in the browser game on this branch. There is no mode toggle.
+ROAM runs real time on one continuous physics world. Rules still run once per game second, as a tick between two physics steps. The live game runs in the turn worker and the main thread renders it behind a 100 ms buffer. PH3b records why the main thread lost. Real time replaces turn-based play in the browser game on this branch. There is no mode toggle.
 
 Approach options:
 
-- A. Main thread owns the live world and physics, rules tick in place each second. One world, no messages, no patching and no input lag. The tick runs on the frame thread, so it must fit the frame budget. Chosen.
-- B. The worker owns the live loop and streams poses and worlds to the main thread, which renders behind a buffer. The main thread stays free, but WASD gains the buffer's lag, and every UI command still needs merging into the worker's world. That merge is where the prototype broke.
+- A. Main thread owns the live world and physics, rules tick in place each second. One world, no messages, no patching and no input lag. The tick runs on the frame thread, so it must fit the frame budget. Chosen first, then dropped when single NPC thinks, sight samples and boundary closes measured far over a frame.
+- B. The worker owns the live loop and streams poses and worlds to the main thread, which renders behind a buffer. The main thread stays free, but WASD gains the buffer's lag, and every UI command still needs merging into the worker's world. That merge is where the prototype broke. Built in the end, with field-level patches while running and a whole-world sync while paused.
 - C. Physics on the main thread, rules in the worker on a copy, results merged back. It has the same merge problem as B with two writers of the world.
 
 The tick must never drop a frame. When its passes take longer than a frame, the tick spreads them over several frames while physics keeps stepping. The order of passes stays the same, and the next tick starts only after the last pass ran. A single pass that is too long for one frame gets split or made cheaper.
@@ -79,7 +79,7 @@ TDD: yes for the live stepper and the tick, which are deterministic sim and phys
 - IV2 — Across a tick, a truck's per-step move stays within what its speed allows in one step. A test drives three ticks with a held stick and checks it.
 - IV3 — Every rule in `openTurn` and `closeTurn` runs once per 60 live steps, and `w.turn` rises by one per tick.
 - IV4 — A UI command during live play keeps the damage, poses, events and removals the stepper made earlier in that second.
-- IV5 — Game time advances with real time. Only Space, an open radio call, scene or modal, and the death screen pause it.
+- IV5 — Game time advances with real time. Only Space, an open radio call, scene or modal, the death screen, and a worker that falls a full buffer behind hold it.
 - IV6 — The live loop runs on both Icarus and Chaos Highway, and a move to the next highway level reloads into the live loop.
 
 ### Principles
@@ -206,7 +206,58 @@ Measured in `game/tmp/live-bench7.ts` after a full warm-up, with a steady popula
 - PH3b IF3 -> IF4 @ game/src/phys/turn.ts, game/src/phys/live-game.ts, game/src/three/live-host.ts, game/src/config.ts
 - PH4 IF4 -> @ game/src/three/game.ts, game/src/three/main.ts, game/src/three/travel.ts, game/src/three/volley.ts, game/scripts/
 
+## Verify
+
+Played in Chromium on the M3 Pro GPU with `game/tmp/live-play.mjs`, which drives with WASD, logs the drawn player position every frame, records video and profiles the main thread.
+
+- CK1 Icarus driving, 60 s: frame median 16.7 ms, 2 frames over 25 ms outside boot, no holds. Turns rise one per second.
+- CK2 Icarus fight with a hostile gunwagon: guns fire both ways, parts break, damage shows. The main thread drops to 30 fps for single frames in heavy fights, 9% of frames over 25 ms. Turn play measured 5% in the same fight on `dev`, so heavy fights strain drawing in both modes.
+- CK3 Chaos Highway with god mode, 330 s: the hauler drives, groups arrive and fight, fort 1 pays out, Drive on reloads into level 2 in real time, and level 2 plays on. 23 of 19,152 frames over 25 ms.
+- CK4 Chaos Highway without god mode: the gun truck got wrecked by a group and the run ended with the wrecked screen.
+- CK5 Space pauses and resumes, the inventory pauses, and the position holds while paused. The render lag stays near 6 steps from boot on.
+- CK6 Unit tests: `live-run`, `live-game`, `live-host`, `live-schedule`, obstacles, timed combat and save anchors pass. The full suite run is recorded below.
+
+Found and fixed while playing: the stick drove a stranded truck; the render clock froze for a full refill on every worker hiccup; spawn gear choice took up to 380 ms per truck in the worker; every boundary dropped a frame from the garage replan and the fog, prop and map refresh; truck models rebuilt on every hit; a prop smash crashed before its second closed; Drive on threw because the combat step is always open mid-second; a cold worker left the screen 2.5 s behind.
+
 ## Conclusion
+
+Outcome: real-time ROAM plays on Icarus and through a Chaos Highway fort into the next level, verified by recorded play. The feel needs your own play session, so the task stays at validating. Commit ID: see the branch head.
+
+Invariants:
+- IV1 — held: `live-run.test.ts` checks for no snapshot and for the same controllers across seconds.
+- IV2 — held: `live-run.test.ts` checks the per-step move across 3 seconds. The browser frame log shows no snaps except the reload into a new highway level.
+- IV3 — held: `live-game.test.ts` raises the turn once per 60 steps, and each NPC thinks once per second.
+- IV4 — held: `live-game.test.ts` checks events, damage and poses across a mid-second command and a patch.
+- IV5 — held with the amended wording: the browser check paused on Space and on the inventory.
+- IV6 — held: CK3.
+
+### Assumptions check
+- AS1 — held: physics steps take about 0.05 ms each in the worker.
+
+### Unknowns
+- UK1 — resolved: NPC thinking, far route searches, sight samples, spawn gear and the boundary close each exceeded a frame. The live game moved to the worker, and spawn gear moved to a second worker.
+- UK2 — resolved: route terrain prep takes under 1 ms. The full route cell warm-up takes about 20 s of idle slices in the worker.
+
+### Deviations from plan
+- The live game runs in the turn worker behind a 100 ms buffer, not on the main thread. PH3b holds the numbers.
+- The host holds time when a buffer's worth of ticks is unanswered, instead of never dropping owed time. Without it a cold worker left the screen 2.5 s behind for 7 s.
+- `LiveRun` keeps its 60-step window and throws past it. Each window is one rule second.
+- Spawn gear rolls on a second worker through a module-level source in `npc-loadout.ts`, a GPC1 deviation. A spawn that misses the pool rolls gear on the spot, and the `gear-miss` counter records it.
+- Trucks re-dress once per second, as turn play did. Under fire, rebuilding on every hit cost about 35 ms each.
+
+### Review
+- The resume path doubled the events of the open second. Fixed.
+- The patch dropped obstacle changes without a word. It now carries them whole and throws on a terrain change.
+- A gear source could be cleared by a game that no longer owned it. Fixed.
+- Pause replies are now matched by sequence number.
+- Splitting `live-game.ts` into patch and protocol modules was rejected for now. Two more files break the `phys` folder's file-count gate, and the file stays under the line limit.
+- Scope note from the reviewer: the main thread and the worker each keep a world, so every new command field needs to fit the patch rules. Today `PATCH_SKIPS`, `LiveHost.place` and `replaceHit` decide who owns what.
+
+### Future work
+- Turn wording left in the UI, for example "ready in 1 turn" on gun tags and the turn button, which now toggles pause.
+- Heavy fights drop single frames, 9% over 25 ms against 5% in turn play. Truck rebuild steps and drawing dominate.
+- `npm run perf` and the plan preview code still assume turn playback.
+
 
 ### Hands-off decisions
 - uplan: plan auto-approved.

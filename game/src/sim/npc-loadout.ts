@@ -558,8 +558,12 @@ export type GearSource = (ask: GearAsk) => NpcLoadout | null;
 
 let gearSource: GearSource | null = null;
 
-export function useGearSource(source: GearSource | null): void {
+export function useGearSource(source: GearSource): void {
   gearSource = source;
+}
+
+export function dropGearSource(source: GearSource): void {
+  if (gearSource === source) gearSource = null;
 }
 
 export function gearKey(ask: GearAsk): string {

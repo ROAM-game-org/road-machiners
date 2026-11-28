@@ -135,12 +135,17 @@ describe('world patch', () => {
     expect(gone.vehicles.map((v) => v.id)).toEqual([other.id]);
   });
 
-  it('replaces a changed array whole and ignores terrain and obstacles', () => {
+  it('carries a changed obstacle list whole and refuses a changed terrain', () => {
     const before = scene();
-    const after = structuredClone(before);
+    const after = { ...structuredClone(before), terrain: before.terrain, obstacles: [] };
+    expect(worldPatch(before, after).ops).toContainEqual({ path: ['obstacles'], value: [] });
+    expect(() => worldPatch(before, { ...after, terrain: structuredClone(before.terrain) })).toThrow('terrain');
+  });
+
+  it('replaces a changed array whole', () => {
+    const before = scene();
+    const after = { ...structuredClone(before), terrain: before.terrain, obstacles: before.obstacles };
     after.vehicles[0].trail = [{ x: 1, y: 2, heading: 0 }];
-    after.obstacles = [];
-    after.terrain.size += 1;
     const patch = worldPatch(before, after);
     expect(patch.ops.map((op) => op.path.join('/'))).toEqual([`vehicles/${before.vehicles[0].id}/trail`]);
   });
@@ -185,7 +190,7 @@ describe('LiveWorker', () => {
   it('answers a pause with the synced world and step, and rejects a tick while paused', () => {
     const { send } = worker();
     send({ kind: 'live-tick', ms: 500, stick: GAS, questLanguage: language });
-    send({ kind: 'live-pause' });
+    send({ kind: 'live-pause', seq: 1 });
     const synced = replies.find((r) => 'kind' in r && r.kind === 'live-synced');
     expect(synced).toMatchObject({ step: 30, patches: 0 });
     send({ kind: 'live-tick', ms: 100, stick: GAS, questLanguage: language });
@@ -200,12 +205,26 @@ describe('LiveWorker', () => {
     send({ kind: 'live-tick', ms: 500, stick: GAS, questLanguage: language });
     const ordered = update(w, (d) => void (d.vehicles[0].weaponOrders = { gun: { targetId: w.vehicles[1].id, aim: 'body' } }));
     send({ kind: 'live-patch', patch: worldPatch(w, ordered) });
-    send({ kind: 'live-pause' });
+    send({ kind: 'live-pause', seq: 1 });
     const synced = replies.at(-1);
     if (!synced || !('world' in synced)) throw new Error('no synced reply');
     expect(synced.patches).toBe(1);
     expect(synced.world.vehicles[0].weaponOrders.gun.targetId).toBe(w.vehicles[1].id);
     expect(synced.world.vehicles[0].pos.x).toBeGreaterThan(30);
+  });
+
+  it('resumes with a changed world without doubling the events of the open second', () => {
+    const { send } = worker();
+    send({ kind: 'live-tick', ms: 500, stick: GAS, questLanguage: language });
+    send({ kind: 'live-pause', seq: 1 });
+    const synced = replies.at(-1);
+    if (!synced || !('world' in synced)) throw new Error('no synced reply');
+    const world = { ...synced.world, obstacles: scene().obstacles, events: [...synced.world.events, { t: 'info' as const, note: { id: 'overdriveCutOut' as const } }] };
+    send({ kind: 'live-resume', world });
+    send({ kind: 'live-pause', seq: 2 });
+    const again = replies.at(-1);
+    if (!again || !('world' in again)) throw new Error('no second synced reply');
+    expect(again.world.events.length).toBe(synced.world.events.length);
   });
 
   it('answers a failure as an error reply', () => {
