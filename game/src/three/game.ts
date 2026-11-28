@@ -1,4 +1,5 @@
 import { combatEventPoint } from './timed-display';
+import { RULES } from "../data/rules";
 
 import * as THREE from "three";
 import { QUESTS, relanguageQuest } from "../sim/quests";
@@ -41,7 +42,7 @@ import { Minimap } from "../ui/minimap";
 import { minimapSetting } from "../ui/minimap-setting";
 import type { RadioPanel } from "../ui/radio";
 import { aimActions, HoverHold, InspectPin, SLOT_KEYS, toggleBodyAim, vehicleMarks, WeaponPanel, mountedSelection, weaponsForClick } from "../ui/weapons";
-import { type CameraRig, KeyPan, TruckFollow } from "./render/camera";
+import { type CameraRig, KeyPan, TruckFollow, leadAim, type LeadAim } from "./render/camera";
 import type { FogView } from "./render/fog";
 import { Fx3D, TruckFx } from "./render/fx";
 import { aimedTarget, LiveNews, playCookOff, posesOf, breakEmphasis, type CombatHost } from "./volley";
@@ -505,6 +506,12 @@ export class Game {
     this.hitCard.show();
   }
 
+  private cameraAim(): LeadAim {
+    const me = playerVehicle(this.world);
+    const moving = Math.abs(me.speed) > RULES.parkedSpeed;
+    return leadAim(cameraSetting().mode() === "auto", moving, me.speed >= 0 ? me.heading : me.heading + Math.PI);
+  }
+
   private refreshTargetMarkers(): void {
     this.markers.refresh(vehicleMarks(this.world, this.inspected()));
   }
@@ -560,8 +567,11 @@ export class Game {
     const key = this.keys[code];
     if (!key || (key.screen && this.menu.isOpen()) || (key.noModal && (key.inventoryOk ? this.blockingModalOpen() : this.modalOpen()))) return;
     if (key.inventoryOk && this.screens.inventory.isOpen()) this.screens.inventory.close();
-    if (from === "key" && key.control !== "none") keyPress(key.control());
-    key.run();
+    try {
+      if (from === "key" && key.control !== "none") keyPress(key.control());
+    } finally {
+      key.run();
+    }
   }
 
   private readonly keys: Record<string, GameKey> = {
@@ -969,7 +979,7 @@ export class Game {
     const truck = this.frames[playerVehicle(this.world).id].pos;
     const sightRadius = sightAround(this.sightLimit, this.streamer, this.world, truck);
     this.rig.leash(truck, sightRadius);
-    this.follow.update(truck, null, dt, playMs);
+    this.follow.update(truck, this.cameraAim(), dt, playMs);
     this.drawOverlays();
     this.hud.showRecenter(!this.follow.isFollowing());
     this.lightWorld(now, truck, playMs, dt);

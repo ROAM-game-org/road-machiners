@@ -28,6 +28,7 @@ import {
   dockSummary,
   guardLeavesIn,
   heldContractClock,
+  heldClockSizers,
   heldContractDeadline,
   contractSummary,
   surveyProgress,
@@ -59,7 +60,7 @@ import { isPlayerTruck, playerTrucks, playerVehicle } from "../sim/damage";
 import { playerGuard } from "../sim/hire";
 import { affordableRanks, basicSkill, hasBasic, hasPerk, pendingPerkPairs } from "../sim/progress";
 import { knowsCargo, lookOverError } from "../sim/look-over";
-import { douseBlock, engineOverheating, type DouseBlock } from "../sim/engine-heat";
+import { douseBlock, engineHot, type DouseBlock } from "../sim/engine-heat";
 import { firstAidTurnSupplies } from "../sim/health";
 import { ENGINE_HEAT } from "../data/wear";
 import type { RadioPanel } from "./radio";
@@ -392,7 +393,7 @@ export class Hud {
     this.siteStatus.style.display = "none";
     this.stranded.style.display = "none";
     this.recenter.style.display = "none";
-    this.recenter.append(el("div", { class: "tooltip hover-tip recenter-tip", role: "button", onclick: () => actions.recenter() }, keyTip(t("hud.recenter"), RECENTER_KEY)));
+    this.recenter.append(recenterTip(() => actions.recenter()));
   }
 
   systemKey(name: SystemKey): HTMLButtonElement {
@@ -574,7 +575,7 @@ export class Hud {
       heat: p.engineHeat,
       heatTitle: t("hud.readout", { label: t("readout.engineHeat"), value: engine.value }),
       heatWarn: engine.warning,
-      heatAlarm: engineOverheating(w),
+      heatAlarm: engineHot(w),
       ...driveControlsOf(w, readout.manual, this.actions.headlightsOn()),
     });
   }
@@ -772,6 +773,10 @@ function actionButton(label: Msg, key: string, refusal: Msg | null, onclick: () 
   return [el("button", { class: "hud-key", "data-shortcut": key, ...disabledWith(refusal, onclick), title: keyTip(refusal ?? tip, key) }, el("span", { class: "key-label" }, label))];
 }
 
+export function recenterTip(onclick: () => void): HTMLElement {
+  return el("button", { type: "button", class: "tooltip hover-tip recenter-tip", onclick }, keyTip(t("hud.recenter"), RECENTER_KEY));
+}
+
 export function cardActions(w: World, v: Vehicle, handlers: CardHandlers): HTMLElement | null {
   const buttons: HTMLElement[] = v.faction === "player" ? [] : otherTruckButtons(w, v, handlers);
   return buttons.length === 0 ? null : el("div", { class: "info-actions hud-controls", "data-count": buttons.filter((b) => b.tagName === "BUTTON").length }, ...buttons);
@@ -815,8 +820,13 @@ export function heldContractLine(w: World, c: Contract): HTMLElement {
     'div',
     { class: 'contract-line' },
     el('span', {}, survey ? contractSummary(c) : dockSummary(c), survey ? el('span', { class: 'dim' }, SPACE, surveyProgress(c), ...surveyClueLines(c)) : null, claimRivalMark(w, c)),
-    c.kind === 'escort' ? escortLine(w, c) : el('span', { class: isLate(w, c) ? 'num bad' : 'num', title: heldContractDeadline(w, c) ?? undefined }, heldContractClock(w, c)),
+    c.kind === 'escort' ? escortLine(w, c) : heldClockCell(w, c),
   );
+}
+
+function heldClockCell(w: World, c: Contract): HTMLElement {
+  const sizers = heldClockSizers(c).map((msg) => el('span', { class: 'clock-sizer', 'aria-hidden': 'true' }, msg));
+  return el('span', { class: isLate(w, c) ? 'num clock-cell bad' : 'num clock-cell', title: heldContractDeadline(w, c) ?? undefined }, ...sizers, el('span', { class: 'clock-now' }, heldContractClock(w, c)));
 }
 
 function guardLine(w: World, merc: Vehicle, turnsLeft: number): HTMLElement {
