@@ -152,6 +152,14 @@ describe("contract text", () => {
     expect(en(heldContractClock(emptyWorld(), order))).toMatch(/^\d+:\d\d left$/);
   });
 
+  it("logs a truck that gave up as gave up and a knocked-out one as knocked out", () => {
+    const w = emptyWorld();
+    const npc = addVehicle(w, "scrapjaw", "buggy", [], { x: 40, y: 30 });
+    const said = (gaveUp: boolean) => en(eventText(w, { t: "npcKnockout", vehicle: npc.id, by: w.player.vehicleId, gaveUp })!.text);
+    expect(said(true)).toBe(`${en(vehicleName(w, npc.id))} gave up`);
+    expect(said(false)).toBe(`${en(vehicleName(w, npc.id))} knocked out`);
+  });
+
   it("logs a collected bounty when the player's truck collected it", () => {
     const w = emptyWorld();
     const line = eventText(w, { t: "bountyClosed", case: "k1", target: "gone", status: "collected", amount: 55, collector: w.player.vehicleId })!;

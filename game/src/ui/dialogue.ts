@@ -3,9 +3,9 @@ import { keyPress } from './control-sound';
 import type { LineId } from '../data/dialogue';
 import { HIRE } from '../data/npc-behavior';
 import { playerVehicle, vehicleById } from '../sim/damage';
-import { isKnockedOut } from '../sim/defeat';
+import { gaveUp, isKnockedOut } from '../sim/defeat';
 import { callVehicle, chooseOption, currentOptions, hangUp, honk } from '../sim/dialogue';
-import type { CallVar, CallVars, GameEvent, World } from '../sim/types';
+import type { CallVar, CallVars, GameEvent, Vehicle, World } from '../sim/types';
 import { playerSees } from '../sim/vision';
 import { playerCanAct } from '../sim/world';
 import { language, say } from '../text/language';
@@ -115,8 +115,14 @@ export function callError(w: World, id: string): Msg | null {
   const v = w.vehicles.find((x) => x.id === id);
   if (!playerCanAct(w)) return refusalText(w, { id: 'cannotAct' });
   if (!v?.brain) return refusalText(w, { id: 'noTruck' });
-  if (isKnockedOut(v)) return t('call.knockedOut');
+  const downed = downedCallText(v);
+  if (downed) return downed;
   return playerSees(w, v.pos) ? null : refusalText(w, { id: 'unseen' });
+}
+
+function downedCallText(v: Vehicle): Msg | null {
+  if (!isKnockedOut(v)) return null;
+  return t(gaveUp(v) ? 'call.gaveUp' : 'call.knockedOut');
 }
 
 export function canCall(w: World, id: string): boolean {

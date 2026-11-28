@@ -242,6 +242,7 @@ export const LOG = {
   'log.scrapPatch': 'You patch your truck with scrap until it moves again.',
   'log.scrapPatchFuel': m('You patch your truck with scrap until it moves again. The locals spare you {liters} L of fuel.', { liters: 'int' }),
   'log.npcKnockout': m('{who} knocked out', { who: 'text' }),
+  'log.npcGaveUp': m('{who} gave up', { who: 'text' }),
   'log.joins': m('{who} joins the fight', { who: 'text' }),
   'log.truce': m('Truce with {who}', { who: 'text' }),
   'log.trucePaid': m('Truce with {who} for {fee}', { who: 'text', fee: 'text' }),

@@ -39,6 +39,7 @@ export const UI = {
   'card.lookOverTip': m('Look over, takes {n, plural, one {# turn} other {# turns}}', { n: 'count' }),
   'hud.horn': 'Horn',
   'call.knockedOut': 'Their driver is knocked out',
+  'call.gaveUp': 'Their driver gave up',
   'money.minus': m("−{n, plural, one {# M} other {# M's}}", { n: 'count' }),
   'money.m': m("{n, plural, one {# M} other {# M's}}", { n: 'count' }),
   'menu.menu': 'Menu',

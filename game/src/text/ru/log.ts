@@ -254,6 +254,7 @@ export const LOG: Translation<typeof EN> = {
   'log.scrapPatch': 'Вы латаете грузовик ломом, и он снова трогается с места.',
   'log.scrapPatchFuel': 'Вы латаете грузовик ломом, и он снова трогается с места. Местные отдали вам {liters} л топлива.',
   'log.npcKnockout': '{who} {who, gender, m {потерял} f {потеряла} n {потеряло} pl {потеряли}} сознание',
+  'log.npcGaveUp': '{who} {who, gender, m {сдался} f {сдалась} n {сдалось} pl {сдались}}',
   'log.joins': '{who} вступает в бой',
   'log.truce': 'Перемирие с {who, case, ins}',
   'log.trucePaid': 'Перемирие с {who, case, ins} за {fee}',
