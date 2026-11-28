@@ -430,7 +430,9 @@ async function townPageLandsTheReticle(width, height) {
   await pad.press('a');
   await pad.frames(8);
   await pad.shot('town');
-  if (!(await pad.reticleOn('button'))) pad.fail('opening a town page left the reticle on no control');
+  await page.waitForTimeout(4000);
+  const story = await page.locator('.quest-screen').isVisible();
+  if (!(await pad.reticleOn(story ? '.quest-next, .quest-choice' : 'button'))) pad.fail(`opening a town ${story ? 'story did not land the reticle on Next or a reply' : 'page left the reticle on no control'}`);
   await page.close();
 }
 
