@@ -150,12 +150,20 @@ function standDownPlayer(world: World, me: Vehicle, winnerId: string): void {
 }
 
 export function knockOutNpc(world: World, v: Vehicle): void {
+  layOutNpc(world, v, false);
+}
+
+export function giveUpNpc(world: World, v: Vehicle): void {
+  layOutNpc(world, v, true);
+}
+
+function layOutNpc(world: World, v: Vehicle, gaveUp: boolean): void {
   noteDefeat(world, v, false);
   noteKnockout(world, v);
   reportLostTruck(world, v, "knockedOut");
-  layDown(world, v, foesOf(world, v), false);
+  layDown(world, v, foesOf(world, v), gaveUp);
   const by = beatenBy(world, v);
-  world.events.push({ t: "npcKnockout", vehicle: v.id, by });
+  world.events.push({ t: "npcKnockout", vehicle: v.id, by, gaveUp });
   if (by === world.player.vehicleId && chance(world, NPC_BEHAVIOR.revengeChance))
     addState(world, "revenge", v.id, world.player.vehicleId, { kind: "none" });
   if (modeRules(world).looting) sendToLoot(world, v, strippers(world, v));

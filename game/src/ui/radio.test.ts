@@ -228,7 +228,7 @@ describe('RadioStation', () => {
     raider.brain = npcBrain('buggy', raider.pos, ['raider']);
     const trader = addVehicle(w, 'independent', 'buggy', [], { x: bowl.pos.x + 4, y: bowl.pos.y });
     const s = tuned(w);
-    const ko: GameEvent = { t: 'npcKnockout', vehicle: trader.id, by: raider.id };
+    const ko: GameEvent = { t: 'npcKnockout', vehicle: trader.id, by: raider.id, gaveUp: false };
     s.hear(later(w, RADIO.minGapTurns, [ko]));
     expect(en(s.next()!.text)).toContain('near Bowl');
     s.hear(later(w, 2 * RADIO.minGapTurns, [ko]));

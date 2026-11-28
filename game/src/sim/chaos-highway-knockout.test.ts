@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { resolveDestroyed } from './combat';
+import { fireBlock, resolveDestroyed } from './combat';
 import { playerVehicle } from './damage';
-import { advanceNpcKnockouts, checkKnockout, isKnockedOut, knockOutNpc } from './defeat';
-import { advanceChaosHighway, driveOn, planStretch } from './chaos-highway';
-import { corePart } from './grid';
+import { advanceNpcKnockouts, checkKnockout, gaveUp, isKnockedOut, knockOutNpc } from './defeat';
+import { advanceChaosHighway, driveOn, hurtShare, planStretch } from './chaos-highway';
+import { CHAOS_HIGHWAY } from '../data/modes';
+import { vehicleStats } from './stats';
+import { damagePart, maxHp } from './wear';
+import { corePart, mountedParts } from './grid';
 import { downedListNear, downedHere } from './locations';
 import { topGoal } from './npc-activities';
 import { getResources } from './resources';
@@ -42,6 +45,17 @@ function knockOut(w: World, v: Vehicle): void {
   knockOutNpc(w, v);
 }
 
+function shakeNerve(v: Vehicle): void {
+  const cab = corePart(v, 'cab');
+  for (const part of mountedParts(v)) if (part !== cab) damagePart(part, part.hp * 0.6, 0);
+}
+
+function gunOf(w: World, v: Vehicle) {
+  const gun = vehicleStats(w, v).weapons[0];
+  if (!gun) throw new Error(`${v.id} has no gun`);
+  return gun;
+}
+
 function wreck(w: World, v: Vehicle): void {
   w.events = [];
   getResources(w, v).health = 0;
@@ -52,6 +66,41 @@ function nextLevel(w: World): World {
   parkInYard(w, runOf(w).window + 1);
   return driveOn(endTurn(w, still));
 }
+
+describe('a Chaos Highway truck past its nerve line', () => {
+  it('lies down as a driver who gave up, with its cab whole, and counts beaten once', () => {
+    const w = chaosHighwayWorld();
+    const group = spawnGroup(w);
+    const v = trucksOf(w, group).find((x) => vehicleStats(w, x).weapons.length > 0)!;
+    const cab = corePart(v, 'cab');
+    shakeNerve(v);
+    expect(hurtShare(v)).toBeGreaterThanOrEqual(CHAOS_HIGHWAY.nerve);
+    w.events = [];
+
+    advanceChaosHighway(w);
+
+    expect(cab.hp).toBe(maxHp(cab));
+    expect(isKnockedOut(v)).toBe(true);
+    expect(gaveUp(v)).toBe(true);
+    expect(w.events).toContainEqual({ t: 'npcKnockout', vehicle: v.id, by: expect.any(String), gaveUp: true });
+    expect(fireBlock(w, v, gunOf(w, v), playerVehicle(w))).toBe('gaveUp');
+    advanceChaosHighway(w);
+    expect(group.counted).toEqual([v.id]);
+    expect(group.wrecked).toBe(1);
+  });
+
+  it('still reads as knocked out when its cab broke', () => {
+    const w = chaosHighwayWorld();
+    const v = trucksOf(w, spawnGroup(w)).find((x) => vehicleStats(w, x).weapons.length > 0)!;
+    w.events = [];
+
+    knockOut(w, v);
+
+    expect(gaveUp(v)).toBe(false);
+    expect(w.events).toContainEqual(expect.objectContaining({ t: 'npcKnockout', vehicle: v.id, gaveUp: false }));
+    expect(fireBlock(w, v, gunOf(w, v), playerVehicle(w))).toBe('out');
+  });
+});
 
 describe('a knocked-out Chaos Highway truck', () => {
   it('can be looted by nobody', () => {

@@ -10,7 +10,7 @@ import { footprint } from './rig';
 import { makeVehicle } from './factory';
 import { groupPrey } from './combat';
 import { holdAlong, stretchSpan } from './hunters';
-import { isDefeated, knockOutNpc } from './defeat';
+import { isDefeated, giveUpNpc } from './defeat';
 import { haulerOf, playerTrucks, playerVehicle } from './damage';
 import { acrossOf, alongOf, highwayMap, milestoneAt, outpostId, outpostSite, roadHeading, roadPoint, stretchStream, toRoad, windowShift } from './highway';
 import { betweenLevels, gatesShut, inYard, yardSpots, yardSpotsAt, type YardSpots } from './outpost-gates';
@@ -195,7 +195,7 @@ function countBeaten(world: World, run: ChaosHighwayRun): void {
 
 function breakHurt(world: World, run: ChaosHighwayRun): void {
   for (const group of run.groups) {
-    for (const v of fighting(world, group)) if (hurtShare(v) >= CHAOS_HIGHWAY.nerve) knockOutNpc(world, v);
+    for (const v of fighting(world, group)) if (hurtShare(v) >= CHAOS_HIGHWAY.nerve) giveUpNpc(world, v);
   }
 }
 

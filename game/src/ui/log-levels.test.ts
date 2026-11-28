@@ -145,7 +145,7 @@ describe("deal results", () => {
     const other = addVehicle(w, "independent", "scout", [], { x: 42, y: 40 });
     refreshVision(w);
     expect(eventLevel(w, { t: "truce", a: raider.id, b: other.id, fee: 0 })).toBe("info");
-    expect(eventLevel(w, { t: "npcKnockout", vehicle: other.id, by: raider.id })).toBe("info");
+    expect(eventLevel(w, { t: "npcKnockout", vehicle: other.id, by: raider.id, gaveUp: false })).toBe("info");
     expect(eventLevel(w, { t: "destroyed", vehicle: other.id, by: raider.id })).toBe("info");
     expect(eventLevel(w, { t: "cargoSpilled", vehicle: other.id, part: "x", pile: null, units: 1 })).toBe("info");
   });
@@ -153,7 +153,7 @@ describe("deal results", () => {
   it("gives a contract reward one Brief line", () => {
     const { w, me, raider } = fight();
     expect(eventLevel(w, { t: "money", amount: 50, reason: { kind: "contract" } })).toBe("info");
-    expect(eventLevel(w, { t: "npcKnockout", vehicle: raider.id, by: me.id })).toBe("notable");
+    expect(eventLevel(w, { t: "npcKnockout", vehicle: raider.id, by: me.id, gaveUp: false })).toBe("notable");
   });
 
   it("keeps the steps of a deal in Verbose", () => {

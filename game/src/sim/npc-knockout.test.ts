@@ -55,7 +55,7 @@ describe('NPC knockout', () => {
     expect(buggy.defeat).toMatchObject({ phase: 'out', turns: 0 });
     expect(buggy.order).toEqual({ kind: 'brake' });
     expect(w.salvage.some((s) => s.id.includes(buggy.id))).toBe(false);
-    expect(w.events).toContainEqual({ t: 'npcKnockout', vehicle: buggy.id, by: w.player.vehicleId });
+    expect(w.events).toContainEqual({ t: 'npcKnockout', vehicle: buggy.id, by: w.player.vehicleId, gaveUp: false });
   });
 
   it('dies into a wreck when the death roll hits', () => {
@@ -358,7 +358,7 @@ describe('cab knock', () => {
     expect(w.vehicles).toContain(buggy);
     expect(corePart(buggy, 'cab').hp).toBeGreaterThan(0);
     expect(buggy.defeat).toMatchObject({ phase: 'out', gaveUp: false });
-    expect(w.events).toContainEqual({ t: 'npcKnockout', vehicle: buggy.id, by: w.player.vehicleId });
+    expect(w.events).toContainEqual({ t: 'npcKnockout', vehicle: buggy.id, by: w.player.vehicleId, gaveUp: false });
   });
 
   it('keeps an NPC active when the roll fails', () => {

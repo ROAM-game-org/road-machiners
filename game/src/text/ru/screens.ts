@@ -334,6 +334,7 @@ export const SCREENS: Translation<typeof EN> = {
   'block.covered': 'за укрытием',
   'block.talking': 'на связи',
   'block.out': 'водитель без сознания',
+  'block.gaveUp': 'водитель сдался',
   'blockShort.disabled': 'сломано',
   'weapon.bodyShot': 'по корпусу',
   'weapon.readyIn': 'готово через {n, plural, one {# ход} few {# хода} many {# ходов} other {# хода}}',

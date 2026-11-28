@@ -96,7 +96,7 @@ describe('states', () => {
     const { w, a, b } = apart();
     addState(w, 'feud', a, b, FEUD);
     w.turn++;
-    w.events = [{ t: 'npcKnockout', vehicle: b, by: a }];
+    w.events = [{ t: 'npcKnockout', vehicle: b, by: a, gaveUp: false }];
     advanceStates(w);
     expect(w.events.some((e) => e.t === 'stateEnded' && e.state.holder === a && e.ending === 'fulfilled')).toBe(true);
   });

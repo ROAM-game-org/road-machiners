@@ -292,6 +292,7 @@ export const SCREENS = {
   'block.covered': 'behind cover',
   'block.talking': 'on the radio',
   'block.out': 'driver knocked out',
+  'block.gaveUp': 'driver gave up',
   'blockShort.disabled': 'broken',
   'weapon.bodyShot': 'body shot',
   'weapon.readyIn': m('ready in {n, plural, one {# turn} other {# turns}}', { n: 'count' }),
