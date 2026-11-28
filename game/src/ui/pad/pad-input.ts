@@ -1,6 +1,6 @@
 import { PAD } from "../../config";
 import { setPadMode } from "../input-mode";
-import { controlTargets, emulatePadCapture, hoverAt, landingTarget, sameScreens, screensNow, storyOnTop, PadDrag, PadPress, PadRadial, PadReticle, pressKey, scrollAt, sendKey, stepTab, zoomAt } from "./pad-dom";
+import { controlTargets, emulatePadCapture, hoverAt, landingTarget, screensNow, PadDrag, PadPress, PadRadial, PadReticle, pressKey, scrollAt, sendKey, stepTab, zoomAt } from "./pad-dom";
 import {
   cycledTarget,
   framesActive,
@@ -37,6 +37,7 @@ const DIRECTIONS: Partial<Record<PadButton, Point>> = { up: { x: 0, y: -1 }, dow
 const CYCLE: Partial<Record<PadButton, 1 | -1>> = { lb: -1, rb: 1 };
 const ZOOM: Partial<Record<PadButton, number>> = { up: -1, down: 1 };
 const SCROLL_NUDGE_PX = 120;
+const CLICK_LABEL: Record<PadPlace, string> = { world: "RT", screen: "A" };
 const NAVIGATES: ReadonlySet<PadButton> = new Set(["up", "down", "left", "right", "lb", "rb"]);
 
 export class PadInput {
@@ -55,7 +56,7 @@ export class PadInput {
   private worldAt: Point | null = null;
   private lost: PadTarget | null = null;
   private stuckTarget: PadTarget | null = null;
-  private stuckScreens: readonly Element[] = [];
+  private stuckScreens = "";
   private relanding = false;
   private waking = new Set<PadButton>();
   private clicking: PadButton | null = null;
@@ -129,6 +130,7 @@ export class PadInput {
     this.targets = this.targetsIn(place);
     if (moved) this.landOnScreen(place);
     this.place = place;
+    this.reticle.clickLabel(CLICK_LABEL[place]);
     this.follow();
   }
 
@@ -160,27 +162,23 @@ export class PadInput {
   }
 
   private follow(): void {
+    const target = this.stuck === null ? undefined : this.targets.find((t) => t.key === this.stuck);
+    if (target) this.stuckTarget = target;
+    else if (this.stuck !== null) this.loseStuck();
     if (this.relanding) return this.reland();
-    if (this.stuck === null) return;
-    const target = this.targets.find((t) => t.key === this.stuck);
-    if (target) {
-      this.stuckTarget = target;
-      return this.reticle.place({ x: target.x, y: target.y }, true);
-    }
+    if (target) this.reticle.place({ x: target.x, y: target.y }, true);
+  }
+
+  private loseStuck(): void {
     this.stuck = null;
     if (this.place !== "screen") return;
-    this.lost = sameScreens(this.stuckScreens, screensNow()) ? this.stuckTarget : null;
+    this.lost = this.stuckScreens === screensNow() ? this.stuckTarget : null;
     this.relanding = true;
-    this.reland();
   }
 
   private reland(): void {
-    const land = this.sameAsLost() ?? this.opening() ?? this.fallback();
+    const land = this.sameAsLost() ?? landingTarget(this.targets) ?? this.fallback();
     if (land) this.moveTo(land);
-  }
-
-  private opening(): PadTarget | null {
-    return this.lost === null ? landingTarget(this.targets) : null;
   }
 
   private sameAsLost(): PadTarget | null {
@@ -188,9 +186,8 @@ export class PadInput {
   }
 
   private fallback(): PadTarget | null {
-    if (this.lost === null) return nearestTarget(this.reticle.where(), this.targets, Infinity);
-    if (storyOnTop()) return null;
-    return nearestTarget(this.reticle.where(), this.targets, PAD.snapPx);
+    if (this.lost !== null) return null;
+    return nearestTarget(this.reticle.where(), this.targets, Infinity);
   }
 
 
@@ -324,7 +321,7 @@ export class PadInput {
   }
 
   private settle(): void {
-    if (this.stuck !== null || this.press.pressing()) return;
+    if (this.stuck !== null || this.relanding || this.press.pressing()) return;
     const near = snapTarget(this.reticle.where(), this.targets, this.place, PAD.snapPx);
     if (near) return this.moveTo(near);
     if (this.place === "world") this.hover();

@@ -62,12 +62,8 @@ function openScreens(): Element[] {
   return [...document.querySelectorAll(SCREENS)].filter(onTop);
 }
 
-export function screensNow(): readonly Element[] {
-  return openScreens();
-}
-
-export function sameScreens(before: readonly Element[], now: readonly Element[]): boolean {
-  return before.length === now.length && before.every((screen, i) => screen === now[i]);
+export function screensNow(): string {
+  return openScreens().map((screen) => screen.className).join("|");
 }
 
 function controlTarget(node: Element): PadTarget | null {
@@ -79,10 +75,6 @@ function controlTarget(node: Element): PadTarget | null {
 
 function inScreens(screens: readonly Element[], node: Element): boolean {
   return screens.length === 0 || screens.some((screen) => screen.contains(node));
-}
-
-export function storyOnTop(): boolean {
-  return openScreens().some((screen) => screen.classList.contains("quest-screen"));
 }
 
 export function controlTargets(skip: (node: Element) => boolean): PadTarget[] {
@@ -257,12 +249,18 @@ const RADIAL_GAP_PX = 8;
 
 export class PadReticle {
   private readonly node = el("div", { class: "pad-reticle", "aria-hidden": "true" });
+  private readonly cap = el("span", { class: "pad-reticle-cap" });
   private at: Point = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
   private onTarget = false;
 
   constructor() {
+    this.node.append(this.cap);
     document.body.append(this.node);
     this.show(false);
+  }
+
+  clickLabel(button: string): void {
+    if (this.cap.textContent !== button) this.cap.textContent = button;
   }
 
   where(): Point {
