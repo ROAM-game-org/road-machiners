@@ -1,6 +1,6 @@
 # Real-time ROAM
 
-Status: reviewing
+Status: validating
 Branch: claude/wasd-controls-prototype-8ael2j
 Worktree: .worktrees/wasd-controls
 Goal: The user plays ROAM in real time with WASD for several minutes, both on Icarus among live NPCs and on a Chaos Highway run through at least one fort, and judges how it feels. Trucks move without snaps or stalls at second boundaries, NPCs drive, guns fire and hit, and fuel, damage, time of day and the HUD keep up. Confirming it needs the user's own play session. Useless if: it is smooth only because NPC brains, combat or other rules are off or run less often than once per game second; it only runs on an empty or test map, or only on one of the two game modes; on Chaos Highway the hauler stops driving, the groups do not come, or the next level does not open; time freezes whenever no key is held; trucks look smooth but world state such as fuel, damage or wrecks lags or stops updating; shots or crashes show up a second late.
@@ -215,9 +215,9 @@ Played in Chromium on the M3 Pro GPU with `game/tmp/live-play.mjs`, which drives
 - CK3 Chaos Highway with god mode, 330 s: the hauler drives, groups arrive and fight, fort 1 pays out, Drive on reloads into level 2 in real time, and level 2 plays on. 23 of 19,152 frames over 25 ms.
 - CK4 Chaos Highway without god mode: the gun truck got wrecked by a group and the run ended with the wrecked screen.
 - CK5 Space pauses and resumes, the inventory pauses, and the position holds while paused. The render lag stays near 6 steps from boot on.
-- CK6 Unit tests: `live-run`, `live-game`, `live-host`, `live-schedule`, obstacles, timed combat and save anchors pass. The full suite run is recorded below.
+- CK6 The full Vitest suite passes: 1041 files in one run, plus 3 files that had hit CPU limits from a parallel browser run and pass alone. `npm run playtest` passes, including the Icarus and highway night checks and hardened Firefox, at 60.5 fps.
 
-Found and fixed while playing: the stick drove a stranded truck; the render clock froze for a full refill on every worker hiccup; spawn gear choice took up to 380 ms per truck in the worker; every boundary dropped a frame from the garage replan and the fog, prop and map refresh; truck models rebuilt on every hit; a prop smash crashed before its second closed; Drive on threw because the combat step is always open mid-second; a cold worker left the screen 2.5 s behind.
+Found and fixed while playing: the stick drove a stranded truck; the render clock froze for a full refill on every worker hiccup; spawn gear choice took up to 380 ms per truck in the worker; every boundary dropped a frame from the garage replan and the fog, prop and map refresh; truck models rebuilt on every hit; a prop smash crashed before its second closed; Drive on threw because the combat step is always open mid-second; a cold worker left the screen 2.5 s behind; a pause jumped the day clock by a turn; a save taken mid-second could not load; the night checks still read turn playback.
 
 ## Conclusion
 
@@ -265,3 +265,10 @@ Invariants:
 - uplan: the tick boundary budget is 8 ms, half of one 60 Hz frame, so rendering keeps the other half.
 - uexecute: `LiveGame` runs in the turn worker behind a 100 ms render buffer, chosen by the host rule written before the steady-state bench. 24% of steps ran over 8 ms on the main thread.
 - uplan: `npm run perf` stays broken, because it measures automatic travel, which real-time play removes.
+- uexecute: merged `dev` into the branch to pick up the save fold the save anchors test asked for. The camera lead from `dev` follows the live truck's heading.
+- uexecute: the night playtest keeps the highway truck in its fort yard, because the Icarus trucks it spawns for headlights cannot live on the highway once time runs.
+- uexecute: a commit early on carries a Claude co-author line against your rule. Removing it needs history rewriting, which needs your approval.
+
+### Deferred (needs user input)
+- The feel: confirming the goal needs your own play session on Icarus and Chaos Highway. Run `npm run dev` in `game/` and press Space to pause.
+- Pushing or landing the branch: `scripts/land-dev.sh claude/wasd-controls-prototype-8ael2j` when you want it on `dev`.
