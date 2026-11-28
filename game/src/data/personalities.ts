@@ -33,9 +33,9 @@ export type Voice = {
   moods?: Partial<Record<Mood, LineId>>;
 };
 
-export type Mood = 'attacking' | 'underFire' | 'stranded' | 'justFought';
+export type Mood = 'attacking' | 'underFire' | 'stranded' | 'justFought' | 'escorted' | 'towed' | 'guarded';
 
-export const MOOD_GREETINGS: Record<Mood, LineId> = { attacking: 'youCalledSayItFast', underFire: 'shotsFlyingWhatNeed', stranded: 'lookStuckWhatNow', justFought: 'thatWasSomeShooting' };
+export const MOOD_GREETINGS: Record<Mood, LineId> = { attacking: 'youCalledSayItFast', underFire: 'shotsFlyingWhatNeed', stranded: 'lookStuckWhatNow', justFought: 'thatWasSomeShooting', escorted: 'escortedGoAhead', towed: 'onYourRopeGoAhead', guarded: 'guardListening' };
 
 export type TraitTalk = { voice: Voice | null; topics: TopicId[]; only?: true };
 
@@ -59,7 +59,7 @@ const HELP: TopicId[] = ['askHelp'];
 const MOMENT_TALK: TopicId[] = ['fromTheWest', 'eightToNine', 'crucible'];
 const COURIER_STORY: TopicId[] = ['courierShort', 'courierThanks', 'courierSquare', 'courierCold', 'courierGrudge', 'courierFavor'];
 
-const PARLEY: TopicId[] = ['spillClaim', 'surrender', 'giveUp', 'claim', 'whatDoYouWant', 'truce', 'mercy', 'yieldDemand', 'buyTruce', 'rob', 'robCut', 'lootWarning', 'lookWarning', 'warnOff', 'truceOffer', 'mercyPlea', 'offerTow', 'releaseTow', 'offerPatch', 'offerPatchWorn', 'offerAid'];
+const PARLEY: TopicId[] = ['claimBid', 'spillClaim', 'surrender', 'giveUp', 'claim', 'whatDoYouWant', 'truce', 'mercy', 'yieldDemand', 'buyTruce', 'rob', 'robCut', 'lootWarning', 'lookWarning', 'warnOff', 'truceOffer', 'mercyPlea', 'offerTow', 'releaseTow', 'offerPatch', 'offerPatchWorn', 'offerAid'];
 
 export const TRAIT_TALK: Record<TraitId, TraitTalk> = { ...SUNWARD_TRAIT_TALK,
   marshal: { voice: { greeting: 'marshalGreeting', repeatLine: 'marshalRepeat', refusal: 'marshalRefusal', warnOff: 'marshalWarnOff', honksBack: true, moods: { attacking: 'marshalStopAndListen', underFire: 'shootingOnMyRoad', stranded: 'stalledOutThere', justFought: 'heardTheShooting' } }, topics: ['bountyDemand', 'payBounty', 'directions', 'lastSeen', 'roadLesson', 'tow', 'towFree', ...PARLEY] },
@@ -174,6 +174,10 @@ export const URGENT_TOPICS: readonly UrgentTopic[] = [
   { topic: 'buyTruce', when: [] },
   { topic: 'yieldDemand', when: [] },
   { topic: 'payBounty', when: [] },
+  { topic: 'escortHold', when: [] },
+  { topic: 'escortGo', when: [] },
+  { topic: 'releaseTow', when: [] },
+  { topic: 'dismissGuard', when: [] },
   { topic: 'lastSeen', when: [] },
   { topic: 'parcel', when: [] },
   { topic: 'claimWreck', when: [] },
