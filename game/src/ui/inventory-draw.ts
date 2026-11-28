@@ -144,6 +144,14 @@ export function chooseLayout(rooms: readonly FitRoom[], truck: TruckMeters): Gri
   return first ?? tries.reduce((best, t) => (t.pxPerMeter > best.pxPerMeter ? t : best));
 }
 
+export function keysCoverGrid(grid: PixelRect, keys: PixelRect): boolean {
+  return keys.left < grid.left + grid.width && keys.left + keys.width > grid.left && keys.top < grid.top + grid.height && keys.top + keys.height > grid.top;
+}
+
+export function lowered(rooms: readonly FitRoom[], by: number): FitRoom[] {
+  return rooms.map((room) => ({ ...room, height: Math.max(1, room.height - by) }));
+}
+
 export function stackedLayout(height: number, truck: TruckMeters): GridLayout {
   const gap = truck.spareHeight > 0 ? SPARE_GAP_CELLS * truck.col : 0;
   const fits = height / (truck.truckHeight + gap + truck.spareHeight);
@@ -183,10 +191,11 @@ export class GridScale {
     return this.layout?.store;
   }
 
-  measure(v: Vehicle, own: boolean): GridMetrics {
+  measure(v: Vehicle, own: boolean, magnify = 1): GridMetrics {
     const fallback: GridLayout = { columns: 3, cargoBeside: false, pxPerMeter: CELL_PX / cellSteps(v.chassisId).col, spareCellPx: CELL_PX };
     const chosen = (own ? this.layout : (this.targetLayout ?? this.layout)) ?? fallback;
-    const m = gridMetrics(v.chassisId, gridOf(v), chosen.pxPerMeter, chosen.cargoBeside, chosen.spareCellPx);
+    const zoom = own ? magnify : 1;
+    const m = gridMetrics(v.chassisId, gridOf(v), chosen.pxPerMeter * zoom, chosen.cargoBeside, chosen.spareCellPx * zoom);
     if (own) this.own = m;
     else this.target = m;
     return m;
