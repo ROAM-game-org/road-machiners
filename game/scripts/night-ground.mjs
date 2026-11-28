@@ -23,9 +23,10 @@ export const lightUpNight = (page) => page.evaluate(async (hour) => {
   const { BEAM_CAP } = await import('/src/three/render/daylight.ts');
   const { nearestSitePad } = await import('/src/sim/sites.ts');
   const { atlasOf } = await import('/src/sim/atlas.ts');
+  const { CHAOS_HIGHWAY } = await import('/src/data/modes.ts');
   const g = window.__ROAM__;
   const OFF_PAD = 6;
-  const kinds = Object.keys(NPCS);
+  const kinds = g.state.chaosHighway ? Object.keys(CHAOS_HIGHWAY.cards) : Object.keys(NPCS);
   let w = cheats.skipToHour(g.state, hour);
   let atSite = false;
   try {
@@ -121,19 +122,16 @@ export const waitForTurnDismissingPanels = async (page, turnDone, arg, limitMs) 
 
 const endTurnIfNotPlayed = (turn) => {
   const g = window.__ROAM__;
-  if (g.state.turn < turn && !g.travel.isPlaying(g.anim)) g.endTurn();
+  if (g.state.turn < turn) void g.endTurn();
 };
 
 export const playNightTurns = async (page, turns, turnLimitMs) => {
-  const endTurn = () => page.evaluate(() => window.__ROAM__.endTurn());
+  const endTurn = () => page.evaluate(() => void window.__ROAM__.endTurn());
   for (let i = 0; i < turns; i++) {
     if (await page.evaluate(() => window.__ROAM__.state.call !== null)) await page.keyboard.press('Escape');
     const next = await page.evaluate(() => window.__ROAM__.state.turn + 1);
     await endTurn();
-    await waitForTurnDismissingPanels(page, (turn) => {
-      const g = window.__ROAM__;
-      return g.state.turn >= turn && !g.travel.isPlaying(g.anim);
-    }, next, turnLimitMs * NIGHT_TURN_FACTOR);
+    await waitForTurnDismissingPanels(page, (turn) => window.__ROAM__.state.turn >= turn, next, turnLimitMs * NIGHT_TURN_FACTOR);
   }
 };
 
@@ -168,6 +166,8 @@ export async function startNewGame(page, mode, bootLimitMs) {
   await waitForGame(page, bootLimitMs);
 }
 
+const PAUSE_SETTLE_MS = 500;
+
 const loseContext = (page) =>
   page.evaluate(() => {
     const gl = window.__ROAM__.renderer.getContext();
@@ -184,6 +184,7 @@ const loseAndRestore = async (page, mode, shot, check, problems) => {
   page.on('pageerror', onError);
   if (!(await loseContext(page))) problems.push(`${mode}: the context did not report itself lost`);
   await page.keyboard.press('i');
+  await page.waitForTimeout(PAUSE_SETTLE_MS);
   const turn = await page.evaluate(() => window.__ROAM__.state.turn);
   await page.waitForTimeout(1500);
   const held = await page.evaluate(() => window.__ROAM__.state.turn);

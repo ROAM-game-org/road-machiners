@@ -12,7 +12,7 @@ import { buildCellsAround, prepareRouteTerrain } from '../sim/nav/layer';
 import { warmRoutes } from '../sim/path';
 import { record, timed } from '../perf';
 import { isStranded } from '../sim/stats';
-import { hasTimedFire, type TimedRecord } from '../sim/timed-combat';
+import { hasTimedFire, settledSavedSecond, type TimedRecord } from '../sim/timed-combat';
 import { isOnRope } from '../sim/tow';
 import type { GameEvent, Vehicle, World } from '../sim/types';
 import { dist, type Vec } from '../sim/vec';
@@ -56,6 +56,7 @@ export class LiveGame {
   private gearRolls = 0;
 
   constructor(private w: World) {
+    w.combat = settledSavedSecond(w.combat);
     prepareRouteTerrain(w.terrain);
     this.drive = buildDrive(w);
     this.run = new LiveRun(this.drive, w);

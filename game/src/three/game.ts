@@ -909,7 +909,7 @@ export class Game {
   }
 
   private dayClock(): number {
-    return this.world.turn + this.live.stepFraction();
+    return this.live.turnClock();
   }
 
   private tick(now: number): void {

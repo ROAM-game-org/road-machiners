@@ -70,7 +70,8 @@ it('moves the player forward every frame without going back, and ticks the world
   expect(xs.at(-1)).toBeGreaterThan(xs[0]);
   expect(boundaries).toBe(2);
   expect(h.world.vehicles[0].pos.x).toBeGreaterThan(30);
-  expect(h.stepFraction()).toBeGreaterThan(0);
+  expect(h.turnClock()).toBeGreaterThan(h.world.turn);
+  expect(h.turnClock()).toBeLessThan(h.world.turn + 1);
 });
 
 it('keeps the damage the sim made and gets the order when a command lands mid-second', () => {
@@ -121,4 +122,15 @@ it('stops sending time while a buffer of ticks is unanswered, so a stalled worke
   for (let i = 0; i < 30; i++) h.frame(FRAME_MS, GAS, false);
   const ticks = fake.posted.filter((r) => r.kind === 'live-tick').length;
   expect(ticks).toBe(Math.floor(BUFFER / (FRAME_MS * 60 / 1000)));
+});
+
+it('keeps the day clock where it was when a pause adopts a mid-second world', () => {
+  const h = host();
+  run(h, 90);
+  const before = h.turnClock();
+  run(h, 30, true);
+  expect(h.synced()).toBe(true);
+  expect(h.world.turn).toBe(Math.floor(before) + 1);
+  expect(h.turnClock()).toBeGreaterThanOrEqual(before);
+  expect(h.turnClock()).toBeLessThan(before + 0.2);
 });

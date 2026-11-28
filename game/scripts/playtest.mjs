@@ -258,7 +258,7 @@ if (!process.argv.includes('--no-firefox')) {
 
 const problems = [...errors, ...hitProblems, ...languageProblems, ...nightProblems];
 if (state.crashed) problems.push('crash screen shown');
-if (state.turn !== turns + 1) problems.push(`expected turn ${turns + 1}, got ${state.turn}`);
+if (state.turn < turns + 1) problems.push(`expected turn ${turns + 1} or later, got ${state.turn}`);
 if (blank) problems.push('no WebGL canvas');
 if (fpsGate && fps < MIN_FPS) problems.push(`fps ${fps} under ${MIN_FPS}`);
 console.log(`turns ${state.turn - 1}, fps ${fps}`);

@@ -7,7 +7,7 @@ import { emptyWorld, addVehicle } from './testkit';
 import { mountedParts } from './grid';
 import { refreshVision } from './vision';
 import { declareFeud } from './states';
-import { beginTimedCombat, endTimedCombat, launchTimedRound, newTimedCombat, stepTimedCombat, transformedCombat } from './timed-combat';
+import { beginTimedCombat, endTimedCombat, launchTimedRound, newTimedCombat, settledSavedSecond, stepTimedCombat, transformedCombat } from './timed-combat';
 import { getResources } from './resources';
 
 function fight() {
@@ -322,4 +322,15 @@ it('moves an open combat step with no shots or wrecks due to another map, and re
   expect(moved.now).toBe(500);
   const due = { ...quiet, attempts: [{} as ReturnType<typeof newTimedCombat>['attempts'][number]] };
   expect(() => transformedCombat(due, (p) => p, 1)).toThrow('shots or wrecks still due');
+});
+
+it('settles a combat step saved mid-second: drops the shots not yet fired and keeps rounds in flight', () => {
+  const open = { ...newTimedCombat(), active: true, now: 700, attempts: [{} as ReturnType<typeof newTimedCombat>['attempts'][number]], flights: [{} as ReturnType<typeof newTimedCombat>['flights'][number]] };
+  const settled = settledSavedSecond(open);
+  expect(settled.active).toBe(false);
+  expect(settled.attempts).toEqual([]);
+  expect(settled.flights).toHaveLength(1);
+  expect(settled.now).toBe(700);
+  const closed = newTimedCombat();
+  expect(settledSavedSecond(closed)).toBe(closed);
 });

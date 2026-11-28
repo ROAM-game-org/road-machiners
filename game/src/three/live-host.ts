@@ -38,6 +38,7 @@ export class LiveHost {
   private readonly queue: LiveStepEntry[] = [];
   private readonly samples = new Map<string, Sample[]>();
   private newest = 0;
+  private closedTurn: number;
   private readonly unanswered: number[] = [];
   private clock = 0;
   private begun = false;
@@ -52,6 +53,7 @@ export class LiveHost {
 
   constructor(world: World, private readonly bufferSteps: number) {
     this.world_ = world;
+    this.closedTurn = world.turn;
     this.syncedObstacles = world.obstacles;
   }
 
@@ -63,8 +65,8 @@ export class LiveHost {
     return this.inSync;
   }
 
-  stepFraction(): number {
-    return (this.clock % TURN_STEPS) / TURN_STEPS;
+  turnClock(): number {
+    return this.closedTurn + (this.clock % TURN_STEPS) / TURN_STEPS;
   }
 
   start(): void {
@@ -209,6 +211,7 @@ export class LiveHost {
 
   private adoptBoundary(boundary: LiveBoundary, news: LiveFrameNews): void {
     this.install(boundary.world, boundary.obstacles, boundary.patches);
+    this.closedTurn = boundary.world.turn;
     news.boundaries++;
     news.worldChanged = true;
   }
