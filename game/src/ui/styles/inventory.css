@@ -1074,6 +1074,10 @@
   grid-column: 1;
   grid-row: 1;
 }
+.modal .town-band > .tabs {
+  padding: 0 0 var(--space-2);
+  margin-bottom: 0;
+}
 .town-band:empty {
   display: none;
 }
