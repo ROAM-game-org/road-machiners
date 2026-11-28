@@ -55,7 +55,7 @@ import { BAKED } from "./dash/baked";
 import { placeDeviceCasts } from "./dash/skin";
 import { Tips, type TipSwitch } from "./tips";
 import { fuelLiters, hp, kph, moneyEl } from "./units";
-import { isPlayerTruck, playerVehicle } from "../sim/damage";
+import { isPlayerTruck, playerTrucks, playerVehicle } from "../sim/damage";
 import { playerGuard } from "../sim/hire";
 import { affordableRanks, basicSkill, hasBasic, hasPerk, pendingPerkPairs } from "../sim/progress";
 import { knowsCargo, lookOverError } from "../sim/look-over";
@@ -71,6 +71,7 @@ import { GARAGE_STEP_MS, GarageRenders } from "../three/render/garageRender";
 import { PixelReadback } from "../three/render/pixelReadback";
 import type { GpuContext } from "../three/gpu-context";
 import { backgroundNeeds } from "./garage-draw";
+import { wearLookStep } from "../render/partLooks";
 import { setText } from "../text/language";
 import { list, SPACE, t, type Msg } from "../text/msg";
 import { isLate, isMet, type Contract } from "../sim/market";
@@ -200,7 +201,7 @@ export class Hud {
   private readonly system: SystemKeys;
   private readonly portraits: TruckPortraits;
   readonly garage: GarageRenders;
-  private garageWorld: World | null = null;
+  private garageKey: string | null = null;
   private readonly condition: TruckConditionView;
   private haulerGauge = new HaulerGauge();
   private readonly inspected: TruckConditionView;
@@ -691,8 +692,9 @@ export class Hud {
     const me = playerVehicle(w);
     const opened = focus && focus.id !== me.id ? [focus] : [];
     this.portraits.want([me], opened, focus?.id ?? null, w.player.paint);
-    if (this.garageWorld !== w) this.garage.want(backgroundNeeds(w));
-    this.garageWorld = w;
+    const key = garageKeyOf(w);
+    if (this.garageKey !== key) this.garage.want(backgroundNeeds(w));
+    this.garageKey = key;
   }
 
   stepPortraits(playing: boolean, garageShown: boolean): void {
@@ -834,4 +836,9 @@ function escortLine(w: World, c: EscortContract): HTMLElement | null {
 function wantedRow(w: World, c: CrimeCase): HTMLElement {
   const label = t(`desk.case.${c.offense}`, { victim: caseVictimName(w, c) });
   return el("div", { class: "tooltip-row" }, el("span", {}, label), el("span", { class: "num" }, t("hud.wantedFiled", { site: siteName(c.site), when: clock(c.turn).full })));
+}
+
+function garageKeyOf(w: World): string {
+  const parts = (truck: Vehicle) => truck.items.map((item) => (item.kind === 'part' ? [item.part.id, item.part.defId, wearLookStep(item.part), item.x, item.y, item.rot] : [item.id, item.x, item.y, item.rot]));
+  return JSON.stringify([w.player.paint, w.player.storage.map((part) => [part.id, part.defId, wearLookStep(part)]), playerTrucks(w).map((truck) => [truck.chassisId, parts(truck)])]);
 }

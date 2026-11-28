@@ -16,7 +16,7 @@ class FakeWorker {
   onerror: ((event: { message: string }) => void) | null = null;
   readonly posted: { kind: string }[] = [];
   private terrain: World['terrain'] | null = null;
-  private readonly inner = new LiveWorker((reply) => this.onmessage?.({ data: reply }));
+  private readonly inner = new LiveWorker((reply) => this.onmessage?.({ data: reply }), null);
 
   constructor(readonly world: World) {
     FakeWorker.last = this;

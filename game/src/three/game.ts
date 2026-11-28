@@ -24,8 +24,6 @@ import type { Vec } from "../sim/vec";
 import { TERRAIN } from "../data/terrain";
 import { isTowed, setBeacon, unhitch } from "../sim/tow";
 import { inCombat } from "../sim/combat";
-import { hearsHorn } from "../sim/road-horn";
-import { radioSpeakers } from "../sim/dialogue";
 import { engineOverheating } from "../sim/engine-heat";
 import { Refused, hostileToPlayer, playerCanAct, waitsOnPlayer } from "../sim/world";
 import { refusalText } from "../text/names";
@@ -46,12 +44,12 @@ import { aimActions, HoverHold, InspectPin, SLOT_KEYS, toggleBodyAim, vehicleMar
 import { type CameraRig, KeyPan, TruckFollow } from "./render/camera";
 import type { FogView } from "./render/fog";
 import { Fx3D, TruckFx } from "./render/fx";
-import { aimedTarget, playCookOff, playLiveCrashes, playLiveRecords, playUtilitySounds, posesOf, shotAimsOf, breakEmphasis, type CombatHost } from "./volley";
+import { aimedTarget, LiveNews, playCookOff, posesOf, breakEmphasis, type CombatHost } from "./volley";
 import { Labels, VehicleMarkers } from "./render/labels";
 import type { ObstacleViews } from "./render/obstacles";
 import type { CraterViews } from "./render/craters";
 import { playBreak } from "./render/partDebris";
-import { BreakCues, type PartBreak } from "./breakCues";
+import type { PartBreak } from "./breakCues";
 import type { RenderScope, SightLimit } from "./render/scope";
 import type { CellStreamer } from "./render/streamer";import type { SiteLights } from "./render/siteLights";
 import { sightAround, type FirstFrameHost, type SceneCore, type WorldViews } from "./world-views";
@@ -86,7 +84,7 @@ import { confirmEndRun, DeathScreen, deathShows } from "../ui/death";
 import { MIX } from "../data/sounds";
 import type { CombatMusic } from "./combat-music";
 import type { MusicTracks } from "../audio/music-shelf";
-import { ACCENT, engineGlide, EngineStrain, musicPlaceAt, scoreEventOf, SoundDirector, SoundLoops, stingOf, PanelSounds, TurnCues, type Strain } from "./sound";
+import { engineGlide, EngineStrain, musicPlaceAt, SoundDirector, SoundLoops, stingOf, PanelSounds, TurnCues, type Strain } from "./sound";
 import type { SoundPlayer } from "../audio/player";
 import { cameraSetting, followRenderScale, renderScaleSetting } from "../ui/camera-setting";
 import { isBrowserChord, uiRoot } from "../ui/dom";
@@ -151,6 +149,9 @@ export class Game {
   private readonly lastSeen = new Map<string, number>();
   private readonly shade: ShadeView;
   uiStale = false;
+  private boundaryJobs: (() => void)[] = [];
+  private panelsStale = false;
+  private readonly dressed = new Map<string, Vehicle>();
   private readonly weather: WeatherView;
   private readonly labels: Labels;
   private readonly contacts = new ContactsView();
@@ -184,11 +185,22 @@ export class Game {
   private radioLines: GameEvent[] = [];
   private lastCommand: World;
   private shotAims = new Map<string, string>();
-  private readonly blasted = new Set<string>();
   private liveVisible: Set<number> | null = null;
   private liveExplored: Uint8Array;
   private liveEvents: readonly GameEvent[] = [];
   private liveBreaks: Break[] = [];
+  private readonly news = new LiveNews({
+    world: () => this.world,
+    combatHost: (events) => this.combatHost(events),
+    playBreak: (b, shooter) => this.playBreak(b, shooter),
+    eventPoint: (id) => this.eventPoint(id),
+    playHorn: (id, delayMs, cue) => this.playHorn(id, delayMs, cue),
+    heldRadio: (lines) => void this.radioLines.push(...lines),
+    aimedAt: (gun, target) => void this.shotAims.set(gun, target),
+    sound: () => this.sound,
+    hud: () => this.hud,
+    fx: () => this.fx,
+  });
   private turnWaiters: { from: number; resolve: () => void }[] = [];
   private previousFrames: Record<string, VehicleFrame> = {};
   private smoothSpeed = 0;
@@ -431,15 +443,38 @@ export class Game {
 
   private refreshUi(): void {
     this.uiStale = false;
+    this.boundaryJobs = [];
+    for (const part of this.uiParts()) part();
+  }
+
+  private spreadRefreshUi(): void {
+    this.uiStale = false;
+    this.boundaryJobs = this.uiParts();
+  }
+
+  private uiParts(): (() => void)[] {
+    return [() => this.refreshPanels(), () => this.refreshFog(), () => this.refreshProps(), () => this.refreshMap()];
+  }
+
+  private refreshFog(): void {
+    timed("fog", () => this.fog.update(this.combatFogWorld(), playerSeenPropTiles(this.world)));
+    this.shade.update(this.world);
+  }
+
+  private refreshMap(): void {
+    this.syncMinimap();
+    timed("minimap", () => this.minimap?.update(this.world));
+  }
+
+  private refreshProps(): void {
+    this.obstacles.sync(this.world.obstacles, this.world.salvage, this.world.broken);
+    this.craters.sync(this.world);
+  }
+
+  private refreshPanels(): void {
     this.menu.refresh();
     const me = playerVehicle(this.world);
     this.selected = mountedSelection(vehicleStats(this.world, me).weapons, this.selected);
-    timed("fog", () => this.fog.update(this.world, playerSeenPropTiles(this.world)));
-    this.shade.update(this.world);
-    this.syncMinimap();
-    timed("minimap", () => this.minimap?.update(this.world));
-    this.obstacles.sync(this.world.obstacles, this.world.salvage, this.world.broken);
-    this.craters.sync(this.world);
     this.hud.renderTop(this.world, this.world);
     this.hud.renderRescue(this.world, this.callShown());
     if (deathShows(this.world)) this.death.show(this.world);
@@ -889,7 +924,7 @@ export class Game {
     if (!this.liveRunning) return 0;
     const news = timed("live-frame", () => this.live.frame(dt, this.liveKeys.stick(), this.timePaused()));
     this.world = this.live.world;
-    if (news.worldChanged && news.boundaries === 0) this.uiStale = true;
+    if (news.worldChanged && news.boundaries === 0) this.panelsStale = true;
     const clock = this.dayClock();
     const playMs = Math.max(0, clock - this.lastClock) * TURN_MS;
     this.lastClock = clock;
@@ -897,10 +932,21 @@ export class Game {
     this.liveEvents = news.events;
     this.revealDueCall();
     this.playNews(news);
-    if (news.boundaries > 0) this.landSecond();
-    this.updateSighting();
-    if (this.uiStale) timed("flush-ui", () => this.refreshUi());
+    this.afterNews(news.boundaries > 0);
     return playMs;
+  }
+
+  private afterNews(boundary: boolean): void {
+    if (boundary) this.landSecond();
+    else this.boundaryJobs.shift()?.();
+    this.updateSighting();
+    this.flushStaleUi();
+  }
+
+  private flushStaleUi(): void {
+    if (this.uiStale) timed("flush-ui", () => this.refreshUi());
+    else if (this.panelsStale) this.refreshPanels();
+    this.panelsStale = false;
   }
 
   private frame(now: number): void {
@@ -998,7 +1044,7 @@ export class Game {
       if (seen) this.lastSeen.set(v.id, this.world.turn);
       const look = this.lookOf(v, f, seen);
       if (!look) { hidden.push(v); continue; }
-      const view = this.trucks.viewOf(v.id, v, seen, this.world.player.paint);
+      const view = this.trucks.viewOf(v.id, this.dressOf(v), seen, this.world.player.paint);
       if (!view) continue;
       view.lamps(vehicleLampsOn(this.world, v, this.dayClock()));
       view.radio(this.radioLights.lit(v.id, now));
@@ -1011,6 +1057,12 @@ export class Game {
     this.pin.settle();
     this.trucks.park(this.world, hidden);
     this.trucks.prune(now, this.world.events);
+  }
+
+  private dressOf(v: Vehicle): Vehicle {
+    const dressed = this.dressed.get(v.id) ?? v;
+    this.dressed.set(v.id, dressed);
+    return dressed;
   }
 
   private lookOf(v: Vehicle, f: VehicleFrame, seen: boolean): "full" | "dark" | null {
@@ -1043,73 +1095,11 @@ export class Game {
   private playNews(news: LiveFrameNews): void {
     this.liveBreaks = news.breaks;
     if (news.sight) this.updateLiveVision(news.sight);
-    this.playShots(news);
-    this.playImpacts(news);
-    this.playEvents(news.events, news.destroyed);
-  }
-
-  private playShots(news: LiveFrameNews): void {
-    if (news.records.length + news.destroyed.length + news.events.length === 0) return;
-    const aimed = news.records.flatMap((r) => (r.event ? [r.event] : []));
-    for (const [gun, target] of shotAimsOf([...news.events, ...aimed])) this.shotAims.set(gun, target);
-    const cues = new BreakCues([...news.events]);
-    const host = this.combatHost(news.events);
-    playLiveRecords(host, news.records, news.destroyed, cues);
-    for (const b of cues.rest()) this.playBreak(b, null);
-    for (const id of news.destroyed) this.blasted.add(id);
-    this.scoreShots(aimed);
-  }
-
-  private scoreShots(shots: readonly GameEvent[]): void {
-    const me = this.world.player.vehicleId;
-    for (const e of shots) {
-      const pick = scoreEventOf(e, me);
-      if (pick) this.sound.scoreEvent(pick.kind, 0);
-    }
-  }
-
-  private playImpacts(news: LiveFrameNews): void {
-    const crashes = [...news.crashes, ...news.breaks.map((b) => ({ a: b.vehicle, b: b.prop, impact: b.impact }))];
-    if (crashes.length === 0 && news.events.length === 0) return;
-    const host = this.combatHost(news.events);
-    playLiveCrashes(host, crashes, news.events);
-    playUtilitySounds(host, "start");
-    playUtilitySounds(host, "end");
-  }
-
-  private playEvents(events: readonly GameEvent[], destroyed: readonly string[]): void {
-    if (events.length === 0) return;
-    const me = this.world.player.vehicleId;
-    const radio = events.filter((e) => radioSpeakers([e], me).length > 0);
-    this.radioLines.push(...radio);
-    this.hud.logHeld(this.world, events.filter((e) => !radio.includes(e)));
-    for (const e of events) this.playEventCue(e, me, destroyed);
-  }
-
-  private playEventCue(e: GameEvent, me: string, destroyed: readonly string[]): void {
-    if (e.t === "roadHorn") return this.playRoadHorn(e);
-    if (e.t === "destroyed") this.blastUntimed(e.vehicle, destroyed);
-    if (e.t === "shot") return;
-    const pick = scoreEventOf(e, me);
-    if (pick) this.sound.scoreEvent(pick.kind, 0);
-  }
-
-  private blastUntimed(id: string, destroyed: readonly string[]): void {
-    if (this.blasted.has(id) || destroyed.includes(id)) return;
-    this.blasted.add(id);
-    const p = this.eventPoint(id);
-    if (!p) return;
-    this.fx.explode(p);
-    this.sound.event("explosion", p, 0, 1, ACCENT);
-  }
-
-  private playRoadHorn(e: Extract<GameEvent, { t: "roadHorn" }>): void {
-    const honker = this.world.vehicles.find((v) => v.id === e.vehicle);
-    if (!honker || !hearsHorn(playerVehicle(this.world), honker)) return;
-    this.playHorn(honker.id, 0, `${e.cause} ${e.vehicle}`);
+    this.news.play(news);
   }
 
   private landSecond(): void {
+    this.dressed.clear();
     this.liveVisible = null;
     this.liveExplored = this.world.player.explored.slice();
     this.shotAims.clear();
@@ -1119,7 +1109,6 @@ export class Game {
     }
     const world = this.world;
     this.saves.logWorld(world);
-    timed("fog", () => this.fog.update(this.combatFogWorld(), playerSeenPropTiles(world)));
     this.craters.revealAll(world.turn);
     this.strain = this.engineStrain.next(world.turn, engineOverheating(world));
     for (const cue of this.turnCues.after(world)) this.sound.ui(cue);
@@ -1128,9 +1117,8 @@ export class Game {
     this.saves.afterTurn(world);
     this.saves.beginTurn();
     this.hud.flushHorn();
-    this.shade.update(world);
     this.settleTurnWaiters(world.turn);
-    this.refreshUi();
+    this.spreadRefreshUi();
   }
 
   private landRadio(): void {

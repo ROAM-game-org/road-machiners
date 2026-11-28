@@ -299,8 +299,8 @@ export class VehicleView {
   }
 
   private rebuildToward(v: Vehicle, playerPaint: TruckPaint, sig: string, budget: RebuildBudget): void {
-    const pending = this.pending?.sig === sig ? this.pending : this.startRebuild(v, playerPaint, sig);
-    if (advanceBuild(pending, budget) && budget.ready(pending.twin.root)) this.finishRebuild(pending.twin, sig);
+    const pending = this.pending ?? this.startRebuild(v, playerPaint, sig);
+    if (advanceBuild(pending, budget) && budget.ready(pending.twin.root)) this.finishRebuild(pending.twin, pending.sig);
   }
 
   get built(): boolean {

@@ -12,7 +12,12 @@ import { carriedPartDef } from "../sim/salvage";
 import { isShield } from "../data/parts";
 import type { Vec } from "../sim/vec";
 import type { GameEvent, ShotRound, Vehicle, World } from "../sim/types";
-import type { BreakCues, PartBreak, ShotLike } from "./breakCues";
+import { BreakCues, type PartBreak, type ShotLike } from "./breakCues";
+import { radioSpeakers } from "../sim/dialogue";
+import { playerVehicle } from "../sim/damage";
+import { hearsHorn } from "../sim/road-horn";
+import type { Hud } from "../ui/hud";
+import type { LiveFrameNews } from "./live-host";
 import { roundLabel } from "../ui/format";
 import { computeRoundPoint, groundPoint, headingOf, toMap, type TurnFrames, type V3, type VehicleFrame } from "../phys/frames";
 import type { Fx3D } from "./render/fx";
@@ -732,5 +737,92 @@ export class HornCues {
     const out = this.pending.filter((t) => step === null || t.step <= step);
     this.pending = this.pending.filter((t) => !out.includes(t));
     return out.map((t) => t.event);
+  }
+}
+
+export type NewsHost = {
+  world(): World;
+  combatHost(events: readonly GameEvent[]): CombatHost;
+  playBreak(b: PartBreak, shooter: string | null): void;
+  eventPoint(id: string): V3 | null;
+  playHorn(id: string, delayMs: number, cue: string): void;
+  heldRadio(lines: readonly GameEvent[]): void;
+  aimedAt(gun: string, target: string): void;
+  sound(): SoundDirector;
+  hud(): Hud;
+  fx(): Fx3D;
+};
+
+export class LiveNews {
+  private readonly blasted = new Set<string>();
+
+  constructor(private readonly host: NewsHost) {}
+
+  play(news: LiveFrameNews): void {
+    this.playShots(news);
+    this.playImpacts(news);
+    this.playEvents(news.events, news.destroyed);
+  }
+
+  private playShots(news: LiveFrameNews): void {
+    if (news.records.length + news.destroyed.length + news.events.length === 0) return;
+    const aimed = news.records.flatMap((r) => (r.event ? [r.event] : []));
+    for (const [gun, target] of shotAimsOf([...news.events, ...aimed])) this.host.aimedAt(gun, target);
+    const cues = new BreakCues([...news.events]);
+    playLiveRecords(this.host.combatHost(news.events), news.records, news.destroyed, cues);
+    for (const b of cues.rest()) this.host.playBreak(b, null);
+    for (const id of news.destroyed) this.blasted.add(id);
+    this.scoreShots(aimed);
+  }
+
+  private scoreShots(shots: readonly GameEvent[]): void {
+    const me = this.host.world().player.vehicleId;
+    for (const e of shots) {
+      const pick = scoreEventOf(e, me);
+      if (pick) this.host.sound().scoreEvent(pick.kind, 0);
+    }
+  }
+
+  private playImpacts(news: LiveFrameNews): void {
+    const crashes = [...news.crashes, ...news.breaks.map((b) => ({ a: b.vehicle, b: b.prop, impact: b.impact }))];
+    if (crashes.length === 0 && news.events.length === 0) return;
+    const host = this.host.combatHost(news.events);
+    playLiveCrashes(host, crashes, news.events);
+    playUtilitySounds(host, "start");
+    playUtilitySounds(host, "end");
+  }
+
+  private playEvents(events: readonly GameEvent[], destroyed: readonly string[]): void {
+    if (events.length === 0) return;
+    const w = this.host.world();
+    const me = w.player.vehicleId;
+    const radio = events.filter((e) => radioSpeakers([e], me).length > 0);
+    this.host.heldRadio(radio);
+    this.host.hud().logHeld(w, events.filter((e) => !radio.includes(e)));
+    for (const e of events) this.playEventCue(e, me, destroyed);
+  }
+
+  private playEventCue(e: GameEvent, me: string, destroyed: readonly string[]): void {
+    if (e.t === "roadHorn") return this.playRoadHorn(e);
+    if (e.t === "destroyed") this.blastUntimed(e.vehicle, destroyed);
+    if (e.t === "shot") return;
+    const pick = scoreEventOf(e, me);
+    if (pick) this.host.sound().scoreEvent(pick.kind, 0);
+  }
+
+  private blastUntimed(id: string, destroyed: readonly string[]): void {
+    if (this.blasted.has(id) || destroyed.includes(id)) return;
+    this.blasted.add(id);
+    const p = this.host.eventPoint(id);
+    if (!p) return;
+    this.host.fx().explode(p);
+    this.host.sound().event("explosion", p, 0, 1, ACCENT);
+  }
+
+  private playRoadHorn(e: Extract<GameEvent, { t: "roadHorn" }>): void {
+    const w = this.host.world();
+    const honker = w.vehicles.find((v) => v.id === e.vehicle);
+    if (!honker || !hearsHorn(playerVehicle(w), honker)) return;
+    this.host.playHorn(honker.id, 0, `${e.cause} ${e.vehicle}`);
   }
 }

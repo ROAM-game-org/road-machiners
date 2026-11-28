@@ -1,11 +1,17 @@
 import { CHASSIS } from '../data/chassis';
+import { NPCS } from '../data/npcs';
+import { waveGear } from '../sim/chaos-highway';
+import { truckMoney } from '../sim/chaos-highway-director';
+import { gearKey, generateNpcLoadout, openGear, useGearSource, type GearAsk, type NpcLoadout } from '../sim/npc-loadout';
+import { modeRules } from '../sim/settings';
 import { npcPlanners, planNpcOrder } from '../sim/ai';
 import { advanceFar, settleWoken } from '../sim/far';
 import { spreadOverSecond } from '../sim/live-schedule';
 import { campWarmSteps } from '../sim/camp-warm';
 import { buildCellsAround, prepareRouteTerrain } from '../sim/nav/layer';
 import { warmRoutes } from '../sim/path';
-import { timed } from '../perf';
+import { record, timed } from '../perf';
+import { isStranded } from '../sim/stats';
 import { hasTimedFire, type TimedRecord } from '../sim/timed-combat';
 import { isOnRope } from '../sim/tow';
 import type { GameEvent, Vehicle, World } from '../sim/types';
@@ -45,11 +51,28 @@ export class LiveGame {
   private sightFrom: Vec | null = null;
   private readonly warmups: ((deadline: number) => boolean)[];
 
+  private readonly gear = new GearPool(GEAR_DEPTH);
+  private gearRolls = 0;
+
   constructor(private w: World) {
     prepareRouteTerrain(w.terrain);
     this.drive = buildDrive(w);
     this.run = new LiveRun(this.drive, w);
     this.warmups = warmupsOf(w);
+    useGearSource((ask) => this.gear.take(ask));
+  }
+
+  gearWanted(): GearRoll[] {
+    return this.gear.missing(gearAsks(this.w)).map((ask) => ({ ask, rng: this.seed(this.w.rngState), market: this.seed(this.w.marketRng.rngState) }));
+  }
+
+  addGear(key: string, loadout: NpcLoadout): void {
+    this.gear.add(key, loadout);
+  }
+
+  private seed(base: number): number {
+    this.gearRolls++;
+    return (base + GEAR_SEED_STRIDE * this.gearRolls) >>> 0;
   }
 
   get world(): World {
@@ -103,6 +126,7 @@ export class LiveGame {
   }
 
   free(): void {
+    useGearSource(null);
     this.run.free();
     freeDrive(this.drive);
   }
@@ -138,7 +162,7 @@ export class LiveGame {
   private stepOnce(second: OpenSecond, stick: Stick | null, news: LiveStepNews): void {
     this.runSlot(second);
     const playerId = this.w.player.vehicleId;
-    const steers = playerCanAct(this.w);
+    const steers = playerCanAct(this.w) && !isStranded(this.w, this.player());
     timed('live-physics', () => this.run.step((id) => (id === playerId && steers ? stick : null)));
     this.collect(second, news);
     timed('live-sight', () => this.sample(news));
@@ -222,6 +246,55 @@ function warmupsOf(w: World): ((deadline: number) => boolean)[] {
   const camps = campWarmSteps(w).map((step) => () => (step(), false));
   const allCells = (deadline: number) => buildCellsAround(w.terrain, me.pos, deadline, w.terrain.size, every);
   return [...layers, nearCells, ...camps, allCells];
+}
+
+const GEAR_DEPTH = 2;
+const GEAR_SEED_STRIDE = 2654435761;
+
+export type GearRoll = { ask: GearAsk; rng: number; market: number };
+
+export class GearPool {
+  private readonly stock = new Map<string, NpcLoadout[]>();
+  private readonly pending = new Map<string, number>();
+
+  constructor(private readonly depth: number) {}
+
+  take(ask: GearAsk): NpcLoadout | null {
+    const loadout = this.stock.get(gearKey(ask))?.shift() ?? null;
+    record(loadout ? 'gear-hit' : 'gear-miss', 0);
+    return loadout;
+  }
+
+  missing(asks: readonly GearAsk[]): GearAsk[] {
+    const wanted: GearAsk[] = [];
+    for (const ask of new Map(asks.map((a) => [gearKey(a), a])).values()) wanted.push(...this.claim(ask));
+    return wanted;
+  }
+
+  add(key: string, loadout: NpcLoadout): void {
+    this.pending.set(key, Math.max(0, (this.pending.get(key) ?? 0) - 1));
+    this.stock.set(key, [...(this.stock.get(key) ?? []), loadout]);
+  }
+
+  private claim(ask: GearAsk): GearAsk[] {
+    const key = gearKey(ask);
+    const have = (this.stock.get(key)?.length ?? 0) + (this.pending.get(key) ?? 0);
+    const short = Math.max(0, this.depth - have);
+    this.pending.set(key, (this.pending.get(key) ?? 0) + short);
+    return Array.from({ length: short }, () => ask);
+  }
+}
+
+function gearAsks(w: World): GearAsk[] {
+  if (w.chaosHighway) return w.chaosHighway.groups.filter((g) => !g.spawned).flatMap((g) => g.templates.map((id, i) => ({ templateId: id, chassisId: null, level: g.level, rules: waveGear(id, g.stretch, truckMoney(g, i)) })));
+  if (!modeRules(w).traffic) return [];
+  return Object.values(NPCS).map((tpl) => ({ templateId: tpl.id, chassisId: null, level: null, rules: openGear(tpl.loadout) }));
+}
+
+export function rollGear(world: LiveBody, roll: GearRoll): NpcLoadout {
+  const probe = { ...world, rngState: roll.rng, marketRng: { rngState: roll.market } } as World;
+  const { templateId, chassisId, level, rules } = roll.ask;
+  return generateNpcLoadout(probe, NPCS[templateId], chassisId, level, rules);
 }
 
 function canOpen(w: World): boolean {
@@ -342,10 +415,12 @@ export type LiveRequest =
   | { kind: 'live-tick'; ms: number; stick: Stick | null; questLanguage: QuestLanguage }
   | { kind: 'live-pause' }
   | { kind: 'live-resume'; world: TurnState | null }
-  | { kind: 'live-patch'; patch: WorldPatch };
+  | { kind: 'live-patch'; patch: WorldPatch }
+  | { kind: 'live-gear-roll'; rolls: GearRoll[]; world: LiveBody };
 export type LiveReply =
   | { live: true; kind: 'live-news'; entries: LiveStepEntry[] }
   | { live: true; kind: 'live-synced'; world: LiveBody; obstacles: ObstacleSync; step: number; patches: number }
+  | { live: true; kind: 'live-gear'; key: string; loadout: NpcLoadout }
   | { live: true; error: string };
 
 export function isLiveRequest(request: { kind: string }): request is LiveRequest {
@@ -374,7 +449,13 @@ export class LiveWorker {
   private sent: readonly Obstacle[] = [];
   private warming = 0;
 
-  constructor(private readonly post: (reply: LiveReply) => void) {}
+  constructor(private readonly post: (reply: LiveReply) => void, private readonly askGear: ((request: Extract<LiveRequest, { kind: 'live-gear-roll' }>) => void) | null) {}
+
+  gearArrived(reply: LiveReply): void {
+    if ('error' in reply) throw new Error(`Gear worker failed: ${reply.error}`);
+    if (reply.kind !== 'live-gear') throw new Error(`Gear worker sent ${reply.kind}`);
+    this.live?.addGear(reply.key, reply.loadout);
+  }
 
   handle(request: LiveRequest, terrain: World['terrain'] | null): void {
     const token = ++this.warming;
@@ -388,18 +469,16 @@ export class LiveWorker {
   }
 
   private dispatch(request: LiveRequest, terrain: World['terrain'] | null): void {
-    switch (request.kind) {
-      case 'live-start':
-        return this.start(request, terrain);
-      case 'live-tick':
-        return this.tick(request.ms, request.stick, request.questLanguage);
-      case 'live-pause':
-        return this.pause();
-      case 'live-resume':
-        return this.resume(request.world);
-      case 'live-patch':
-        return this.patch(request.patch);
-    }
+    if (request.kind === 'live-start') return this.start(request, terrain);
+    if (request.kind === 'live-tick') return this.tick(request.ms, request.stick, request.questLanguage);
+    this.control(request);
+  }
+
+  private control(request: Exclude<LiveRequest, { kind: 'live-start' | 'live-tick' }>): void {
+    if (request.kind === 'live-pause') return this.pause();
+    if (request.kind === 'live-resume') return this.resume(request.world);
+    if (request.kind === 'live-patch') return this.patch(request.patch);
+    this.rollAll(request.rolls, request.world);
   }
 
   private game(): LiveGame {
@@ -428,6 +507,7 @@ export class LiveWorker {
     this.owed -= due;
     const entries = inQuestLanguage(language, () => this.run(live, due, stick));
     if (entries.length > 0) this.post({ live: true, kind: 'live-news', entries });
+    this.orderGear(live);
   }
 
   private run(live: LiveGame, due: number, stick: Stick | null): LiveStepEntry[] {
@@ -456,6 +536,16 @@ export class LiveWorker {
     const sync = diffObstacles(this.sent, w.obstacles);
     this.sent = w.obstacles;
     return sync;
+  }
+
+  private orderGear(live: LiveGame): void {
+    if (!this.askGear) return;
+    const rolls = live.gearWanted();
+    if (rolls.length > 0) this.askGear({ kind: 'live-gear-roll', rolls, world: bodyOf(live.world) });
+  }
+
+  private rollAll(rolls: readonly GearRoll[], world: LiveBody): void {
+    for (const roll of rolls) this.post({ live: true, kind: 'live-gear', key: gearKey(roll.ask), loadout: timed('gear-roll', () => rollGear(world, roll)) });
   }
 
   private pause(): void {

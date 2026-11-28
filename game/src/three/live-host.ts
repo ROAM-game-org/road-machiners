@@ -16,7 +16,7 @@ type Sample = { step: number; frame: VehicleFrame };
 type Bracket = { a: Sample; b: Sample; t: number };
 type SyncedReply = Extract<LiveReply, { kind: 'live-synced' }>;
 
-const CATCH_UP_RATE = 1.5;
+const RATE_LIMITS = { slowest: 0.25, fastest: 1.5 };
 
 function blended({ a, b, t }: Bracket): VehicleFrame {
   return a === b ? a.frame : blendFrames(a.frame, b.frame, t);
@@ -40,8 +40,6 @@ export class LiveHost {
   private newest = 0;
   private clock = 0;
   private begun = false;
-  private buffering = true;
-  private catching = false;
   private readonly log: WorldPatch[] = [];
   private logBase = 0;
   private pausing = false;
@@ -120,6 +118,7 @@ export class LiveHost {
   private receive(reply: LiveReply): void {
     if ('error' in reply) this.fail(new Error(`Live worker failed: ${reply.error}`));
     if (reply.kind === 'live-news') return void reply.entries.forEach((entry) => this.take(entry));
+    if (reply.kind === 'live-gear') this.fail(new Error('Live worker sent spawn gear to the main thread'));
     if (this.staleSyncs > 0) this.staleSyncs--;
     else this.syncReply = reply;
   }
@@ -150,7 +149,6 @@ export class LiveHost {
     this.syncReply = null;
     this.inSync = false;
     this.dirty = false;
-    this.buffering = true;
   }
 
   private resumeWorld(): TurnState {
@@ -165,26 +163,14 @@ export class LiveHost {
   private rate(): number {
     if (!this.begun || this.inSync) return 0;
     const lag = this.newest - this.clock;
-    if (lag <= 0) return this.starve();
+    if (lag <= 0) return 0;
     if (this.pausing) return 1;
-    return this.playing(lag);
+    return this.followRate(lag);
   }
 
-  private starve(): number {
-    this.buffering = !this.pausing;
-    return 0;
-  }
-
-  private playing(lag: number): number {
-    if (this.buffering && lag < this.bufferSteps) return 0;
-    this.buffering = false;
-    return this.catchUp(lag) ? CATCH_UP_RATE : 1;
-  }
-
-  private catchUp(lag: number): boolean {
-    if (lag > 2 * this.bufferSteps) this.catching = true;
-    else if (lag <= this.bufferSteps) this.catching = false;
-    return this.catching;
+  private followRate(lag: number): number {
+    const wanted = 1 + (lag - this.bufferSteps) / (2 * this.bufferSteps);
+    return Math.min(RATE_LIMITS.fastest, Math.max(RATE_LIMITS.slowest, wanted));
   }
 
   private release(): LiveFrameNews {

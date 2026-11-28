@@ -250,7 +250,11 @@ export function startTurnWorker(): void {
   let terrain: World['terrain'] | null = null;
   let obstacles: Obstacle[] | null = null;
   const ready = initPhysics();
-  const live = new LiveWorker((reply: LiveReply) => self.postMessage(reply));
+  let gear: Worker | null = null;
+  const live: LiveWorker = new LiveWorker((reply: LiveReply) => self.postMessage(reply), (roll) => {
+    gear ??= gearWorker((reply) => live.gearArrived(reply));
+    gear.postMessage(roll);
+  });
   const onTurnMessage = async (event: MessageEvent<TurnWorkerRequest>) => {
     const request = event.data;
     if (request.kind === 'terrain') {
@@ -284,6 +288,18 @@ export function startTurnWorker(): void {
     await ready;
     live.handle(event.data, terrain);
   };
+}
+
+function gearWorker(arrived: (reply: LiveReply) => void): Worker {
+  const worker = new Worker(new URL('./turn-worker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = (event: MessageEvent<LiveReply>) => {
+    try {
+      arrived(event.data);
+    } catch (error) {
+      self.postMessage({ live: true, error: errorText(error) } satisfies LiveReply);
+    }
+  };
+  return worker;
 }
 
 let idleRun = 0;

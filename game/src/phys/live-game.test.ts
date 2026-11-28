@@ -1,10 +1,13 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addVehicle, emptyWorld } from '../sim/testkit';
 import type { World } from '../sim/types';
+import { getResources } from '../sim/resources';
 import { update } from '../sim/world';
 import { initPhysics } from './drive';
 import { TURN_STEPS } from './frames';
-import { applyWorldPatch, LiveGame, LiveWorker, worldPatch, type LiveReply, type LiveRequest, type LiveStepEntry } from './live-game';
+import { NPCS } from '../data/npcs';
+import { gearKey, generateNpcLoadout, openGear } from '../sim/npc-loadout';
+import { applyWorldPatch, bodyOf, GearPool, LiveGame, LiveWorker, rollGear, worldPatch, type LiveReply, type LiveRequest, type LiveStepEntry } from './live-game';
 
 beforeAll(async () => {
   await initPhysics();
@@ -71,6 +74,15 @@ describe('LiveGame', () => {
     const turn = live.world.turn;
     expect(live.advance(TURN_STEPS, GAS).closed).toHaveLength(1);
     expect(live.world.turn).toBe(turn + 1);
+  });
+
+  it('does not drive a stranded truck with the stick', () => {
+    const w = scene();
+    getResources(w, w.vehicles[0]).fuel = 0;
+    const live = started(w);
+    const start = { ...live.world.vehicles[0].pos };
+    live.advance(TURN_STEPS, GAS);
+    expect(Math.hypot(live.world.vehicles[0].pos.x - start.x, live.world.vehicles[0].pos.y - start.y)).toBeLessThan(0.05);
   });
 
   it('stops stepping while a radio call is open and resumes once it ends', () => {
@@ -142,7 +154,7 @@ describe('LiveWorker', () => {
     replies.length = 0;
     const w = scene();
     const { terrain, obstacles, ...body } = w;
-    const host = new LiveWorker((reply) => void replies.push(reply));
+    const host = new LiveWorker((reply) => void replies.push(reply), null);
     const send = (request: LiveRequest) => host.handle(request, terrain);
     send({ kind: 'live-start', world: body, obstacles, questLanguage: language });
     return { send, w };
@@ -197,10 +209,43 @@ describe('LiveWorker', () => {
   });
 
   it('answers a failure as an error reply', () => {
-    const w = new LiveWorker((reply) => void replies.push(reply));
+    const w = new LiveWorker((reply) => void replies.push(reply), null);
     replies.length = 0;
     w.handle({ kind: 'live-tick', ms: 10, stick: null, questLanguage: language }, null);
     expect(replies).toEqual([{ live: true, error: expect.stringContaining('live-start') }]);
     vi.restoreAllMocks();
+  });
+});
+
+describe('spawn gear pool', () => {
+  const ask = { templateId: 'trader', chassisId: null, level: null, rules: openGear(NPCS.trader.loadout) };
+
+  it('asks for gear up to its depth, counts gear on the way, and hands each loadout out once', () => {
+    const pool = new GearPool(2);
+    expect(pool.missing([ask, ask])).toHaveLength(2);
+    expect(pool.missing([ask])).toHaveLength(0);
+    const loadout = rollGear(bodyOf(scene()), { ask, rng: 11, market: 13 });
+    pool.add(gearKey(ask), loadout);
+    expect(pool.take(ask)).toBe(loadout);
+    expect(pool.take(ask)).toBeNull();
+    expect(pool.missing([ask])).toHaveLength(1);
+  });
+
+  it('spawns from pooled gear while a live game runs and rolls its own gear again once it stops', () => {
+    const w = scene();
+    const live = started(w);
+    const loadout = rollGear(bodyOf(w), { ask, rng: 5, market: 7 });
+    live.addGear(gearKey(ask), loadout);
+    expect(generateNpcLoadout(w, NPCS.trader)).toBe(loadout);
+    live.free();
+    game = null;
+    expect(generateNpcLoadout(w, NPCS.trader)).not.toBe(loadout);
+  });
+
+  it('answers a gear roll with one loadout per roll, keyed by its ask', () => {
+    const replies: LiveReply[] = [];
+    const worker = new LiveWorker((reply) => void replies.push(reply), null);
+    worker.handle({ kind: 'live-gear-roll', rolls: [{ ask, rng: 3, market: 4 }], world: bodyOf(scene()) }, null);
+    expect(replies).toEqual([{ live: true, kind: 'live-gear', key: gearKey(ask), loadout: expect.objectContaining({ chassisId: expect.any(String) }) }]);
   });
 });

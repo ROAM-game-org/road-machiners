@@ -553,7 +553,24 @@ function addSpareParts(world: World, rng: Rng, table: NpcLoadoutTable, level: Le
   return added;
 }
 
+export type GearAsk = { templateId: string; chassisId: string | null; level: GearLevel | null; rules: GearRules };
+export type GearSource = (ask: GearAsk) => NpcLoadout | null;
+
+let gearSource: GearSource | null = null;
+
+export function useGearSource(source: GearSource | null): void {
+  gearSource = source;
+}
+
+export function gearKey(ask: GearAsk): string {
+  return JSON.stringify([ask.templateId, ask.chassisId, ask.level, ask.rules]);
+}
+
 export function generateNpcLoadout(world: World, template: NpcTemplate, chassisId: string | null = null, level: GearLevel | null = null, rules: GearRules = openGear(template.loadout)): NpcLoadout {
+  return gearSource?.({ templateId: template.id, chassisId, level, rules }) ?? rollNpcLoadout(world, template, chassisId, level, rules);
+}
+
+function rollNpcLoadout(world: World, template: NpcTemplate, chassisId: string | null, level: GearLevel | null, rules: GearRules): NpcLoadout {
   const table = template.loadout;
   const utilityPool = utilityPoolOf(template);
   validateTable(table, utilityPool);
