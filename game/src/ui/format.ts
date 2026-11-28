@@ -230,6 +230,7 @@ const STATE_LABELS: Record<StateKindId, (s: NpcState) => Msg> = {
   plea: (s) => (pleaData(s).plea === 'truce' ? t('state.pleaTruce') : t('state.pleaMercy')),
   trade: () => t('state.trade'),
   handover: () => t('state.handover'),
+  claimBid: () => t('state.claimBid'),
   revenge: () => t('state.revenge'),
   escort: () => t('state.escort'),
   crew: () => t('state.crew'),
@@ -616,7 +617,7 @@ function escortContractText(outcome: keyof typeof CONTRACT_CLS, what: Msg, rewar
   throw new Error(`An escort is never ${outcome}`);
 }
 
-const NOTABLE_EVENTS = new Set<GameEvent['t']>(['skillUp', 'discover', 'claimRival', 'guardEnded', 'wake']);
+const NOTABLE_EVENTS = new Set<GameEvent['t']>(['skillUp', 'discover', 'claimRival', 'claimRivalQuit', 'guardEnded', 'wake']);
 
 export function isNotable(e: GameEvent): boolean {
   if (e.t === 'contract') return e.outcome === 'found' || e.outcome === 'fulfilled' || e.cause === 'rival';
@@ -756,6 +757,19 @@ function claimSummary(c: Extract<Contract, { kind: 'claim' }>): Msg {
   return clue.where ? t('contract.salvageAt', { ...words, place, where: claimWhereText(clue.where) }) : t('contract.salvageIn', { ...words, place });
 }
 
+export function claimClueLines(c: Extract<Contract, { kind: 'claim' }>): Msg[] {
+  const clue = claimClue(c);
+  const bearing = t('journal.placeBearing', { distance: distanceText(clue.distance), dir: compassText(clue.angle), site: siteName(c.shop) });
+  if (!clue.territory) return [bearing];
+  const place = siteName(clue.territory);
+  return [bearing, clue.where ? t('journal.claimAt', { place, where: claimWhereText(clue.where) }) : t('journal.claimIn', { place })];
+}
+
+export function claimClueTip(c: Extract<Contract, { kind: 'claim' }>): Msg {
+  const lines = claimClueLines(c);
+  return concat(lines.flatMap((line, i) => (i === 0 ? [line] : [SPACE, line])));
+}
+
 export function claimLookText(look: ClaimLook): Msg {
   return t(`claim.look.${look}`);
 }
@@ -769,6 +783,12 @@ function claimRivalText(world: World, e: Extract<GameEvent, { t: 'claimRival' }>
   const c = world.player.contracts.find((x) => x.id === e.contract);
   if (c?.kind !== 'claim') return null;
   return line(t('log.contract.rival', { shop: siteName(c.shop), driver: driverName(requireTruck(world, e.vehicle)), part: partNameOf(c.defId) }), 'bad');
+}
+
+function claimRivalQuitText(world: World, e: Extract<GameEvent, { t: 'claimRivalQuit' }>): LogLine | null {
+  const c = world.player.contracts.find((x) => x.id === e.contract);
+  if (c?.kind !== 'claim') return null;
+  return line(t('log.contract.rivalQuit', { driver: driverName(requireTruck(world, e.vehicle)), part: partNameOf(c.defId) }), 'good');
 }
 
 function claimLeadText(world: World, e: Extract<GameEvent, { t: 'claimLead' }>): LogLine {
@@ -1022,6 +1042,7 @@ function bountyClosedText(world: World, e: Extract<GameEvent, { t: 'bountyClosed
 const EVENT_TEXTS: { [K in GameEvent['t']]: (world: World, e: Extract<GameEvent, { t: K }>) => LogLine | null } = {
   roadHorn: () => null,
   activity: activityText,
+  followEnded: (world, e) => line(t(e.why === 'lost' ? 'log.followLost' : 'log.followStopped', { who: knownTruckName(world, e.vehicle) }), 'dim'),
   stall: stallText,
   preyPassed: preyPassedText,
   info: infoText,
@@ -1107,6 +1128,7 @@ const EVENT_TEXTS: { [K in GameEvent['t']]: (world: World, e: Extract<GameEvent,
   searched: (_, e) => searchedText(e.stock),
   contract: (world, e) => (e.cause === 'rival' ? rivalFirstText(world, e.contract) : contractEventText(world, e)),
   claimRival: claimRivalText,
+  claimRivalQuit: claimRivalQuitText,
   claimLead: claimLeadText,
   escortEnded: escortEndedText,
   breakdown: breakdownText,

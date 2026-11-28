@@ -10,7 +10,7 @@ import {
 } from "../phys/drive";
 import type { TurnClock } from "./render/hazards";
 import { fitsBody, frameAt, type VehicleFrame } from "../phys/frames";
-import { joinTurn, postLabel, SentObstacles,withTail, type LiveSight, type PreparedTurn, type Tail, type TerrainRequest, type IdleFailure, type TurnRequest, type TurnResponse } from "../phys/turn";
+import { joinTurn, postLabel, SentObstacles,withTail, type LiveSight, type PreparedTurn, type Tail, type TerrainRequest, type IdleFailure, type TerrainReady, type TurnRequest, type TurnResponse } from "../phys/turn";
 import { CONFIG, steppedSpeedIndex } from "../config";
 import { PHYSICS } from "../data/physics";
 import type { QuestLanguage } from "../data/quests";
@@ -235,6 +235,7 @@ export class Travel {
   private speedIndex = 0;
   private pressedAt: number | null = null;
   private requested = false;
+  private stepped = false;
   private autoHalted = false;
   private autoPress = false;
   private tapHalts = false;
@@ -266,16 +267,17 @@ export class Travel {
     return step;
   }
 
-  pressTurn(playing: boolean, world: World): boolean {
+  pressTurn(playing: boolean, world: World): { step: boolean; queues: boolean } {
     if (autoRuns(world)) {
-      if (this.pressedAt !== null) return false;
+      if (this.pressedAt !== null) return { step: false, queues: false };
       this.tapHalts = !this.autoHalted;
       this.autoHalted = false;
       this.autoPress = true;
       this.pressedAt = performance.now();
-      return false;
+      return { step: false, queues: false };
     }
-    return this.press(performance.now(), playing, followsOrder(world));
+    const queues = playing && this.stepped;
+    return { step: this.press(performance.now(), playing, followsOrder(world)), queues };
   }
 
   autoAllowed(world: World): boolean {
@@ -342,8 +344,8 @@ export class Travel {
     return this.isPlaying(playback) || this.shouldAdvance(now);
   }
 
-  sendTerrain(terrain: World["terrain"]): void {
-    this.turns.sendTerrain(terrain);
+  sendTerrain(terrain: World["terrain"], onReady: () => void): void {
+    this.turns.sendTerrain(terrain, onReady);
   }
 
   warm(world: World, drive: DriveSnapshot): Promise<void> {
@@ -355,6 +357,7 @@ export class Travel {
   }
 
   request(world: World, drive: DriveSnapshot): void {
+    this.stepped = !this.automatic && !autoRuns(world);
     this.requested = true;
     this.turns.prepare(world, drive);
   }
@@ -385,6 +388,7 @@ export class Travel {
   private takePrepared(world: World, now: number): PreparedTurn | null {
     const prepared = this.turns.take(world);
     if (!prepared) return null;
+    if (!this.requested) this.stepped = false;
     if (!this.requested && overshoots(world, prepared.world)) {
       this.pause();
       return null;
@@ -551,6 +555,10 @@ export function workerError(workerStack: string): Error {
   return error;
 }
 
+export function isTerrainReady(response: object): response is TerrainReady {
+  return "terrainReady" in response;
+}
+
 export function isIdleFailure(response: object): response is IdleFailure {
   return "idleError" in response;
 }
@@ -596,6 +604,7 @@ export class TurnPreparation {
   private serial = 0;
   private warmId = 0;
   private warmed: (() => void) | null = null;
+  private terrainReady: (() => void) | null = null;
   private pending: WantedTurn | null = null;
   private running: number | null = null;
   private lastRouteMs: number | null = null;
@@ -609,6 +618,7 @@ export class TurnPreparation {
       type: "module",
     });
     worker.onmessage = (event: MessageEvent<TurnResponse>) => {
+      if (isTerrainReady(event.data)) return this.settleTerrain();
       if (isIdleFailure(event.data)) return noteIdleFailure(event.data);
       this.receive(event.data);
       this.finish(event.data.id);
@@ -624,7 +634,12 @@ export class TurnPreparation {
     return worker;
   }
 
-  private receive(response: Exclude<TurnResponse, IdleFailure>): void {
+  private settleTerrain(): void {
+    this.terrainReady?.();
+    this.terrainReady = null;
+  }
+
+  private receive(response: Exclude<TurnResponse, IdleFailure | TerrainReady>): void {
     this.load.loaded();
     if (response.id === this.warmId) this.settleWarm();
     if ("error" in response) return this.fail(response.id, response.error);
@@ -680,9 +695,10 @@ export class TurnPreparation {
     else reportError(workerError(message));
   }
 
-  sendTerrain(terrain: World["terrain"]): void {
+  sendTerrain(terrain: World["terrain"], onReady: () => void): void {
     if (this.load.gaveUp || this.load.waiting) return;
     this.worker ??= this.createWorker();
+    this.terrainReady = onReady;
     const packed = packTerrain(terrain);
     this.worker.postMessage({ kind: "terrain", terrain: packed } satisfies TerrainRequest, packedBuffers(packed));
     this.terrain = terrain;
