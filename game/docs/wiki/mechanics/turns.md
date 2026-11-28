@@ -48,14 +48,14 @@ When several things are in reach, such as a shop and a loot pile or two knocked-
 
 ## Utilities
 
-Utilities act on an order. An order is for the current turn and clears once the turn plays. The weapon panel has a utility row of up to four slots: the truck's active utilities and claymore rams. The number keys run the panel in order: the guns take 1 and up, and the utility slots take the next numbers after the last gun, up to 9. So no two slots share a key, and a slot past 9 is used by click. Each slot has one state, with its own look beyond its text:
+Utilities act on an order. An order is for the current turn and clears once the turn plays. The weapon panel has a utility row of up to four slots: the truck's active utilities and claymore rams. The number keys run the panel in order: the guns take 1 and up, and the utility slots take the next numbers after the last gun, up to 9. So no two slots share a key, and a slot past 9 is used by click. Each slot has one state, shown by its tape label, lamp and rocker:
 
-- Ready: a lit mustard frame.
-- Aiming: the selected point utility, filled bright mustard with a crosshair badge and a pulsing outline. At most one slot aims.
-- Set: an order that fires this turn, with a green frame and a check badge. On an armed claymore ram it reads "disarms this turn".
-- Armed: a claymore ram ready to blow, with a red frame and a fuse badge.
-- Recharging: a grayed icon, its turns left and a bar that fills as the reload counts down.
-- Blocked: broken, shut down, out of fuel or off the deck, with a dark red hatched frame and the reason.
+- Ready: a green lamp, the rocker down.
+- Aiming: the selected point utility, an amber lamp, the rocker up and its reach drawn on the ground. At most one slot aims.
+- Set: an order that fires this turn, an amber lamp and the rocker up. On an armed claymore ram it reads "disarms this turn".
+- Armed: a claymore ram ready to blow, an amber lamp and the rocker up.
+- Recharging: a red lamp and the rocker down. The turns left show in the slot's tooltip.
+- Blocked: broken, shut down, out of fuel or off the deck, with a dark lamp and the rocker down. The reason shows in the slot's tooltip.
 
 A press, by key or click, works by the kind of utility:
 
