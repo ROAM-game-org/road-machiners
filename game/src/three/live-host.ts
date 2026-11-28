@@ -7,7 +7,7 @@ import type { Break, Stick } from '../phys/drive';
 import type { Crash } from '../phys/contacts';
 import { blendFrames, frameBend, headingOf, toMap, TURN_STEPS, type VehicleFrame } from '../phys/frames';
 import { applyWorldPatch, bodyOf, worldPatch, type LiveBoundary, type LiveReply, type LiveRequest, type LiveStepEntry, type WorldPatch } from '../phys/live-game';
-import { applyObstacles, type LiveSight, type ObstacleSync, type TurnState } from '../phys/turn';
+import { applyObstacles, type LiveSight, type ObstacleSync, type TerrainReady, type TurnState } from '../phys/turn';
 import type { TimedRecord } from '../sim/timed-combat';
 
 export type LiveFrameNews = { records: TimedRecord[]; destroyed: string[]; crashes: Crash[]; breaks: Break[]; sight: LiveSight | null; events: GameEvent[]; boundaries: number; worldChanged: boolean };
@@ -72,7 +72,9 @@ export class LiveHost {
   start(): void {
     if (this.worker) throw new Error('Live host was started twice');
     const worker = new Worker(new URL('../phys/turn-worker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = (event: MessageEvent<LiveReply>) => this.receive(event.data);
+    worker.onmessage = (event: MessageEvent<LiveReply | TerrainReady>) => {
+      if (!('terrainReady' in event.data)) this.receive(event.data);
+    };
     worker.onerror = (event) => this.fail(new Error(`Live worker crashed: ${event.message}`));
     this.worker = worker;
     const packed = packTerrain(this.world_.terrain);
