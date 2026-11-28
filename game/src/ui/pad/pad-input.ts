@@ -204,7 +204,7 @@ export class PadInput {
   private reland(): void {
     const same = this.sameAsLost();
     if (same) return this.moveTo(same);
-    const land = this.lost === null ? (openingTarget(this.targets) ?? this.fallback()) : (landingTarget(this.targets) ?? this.nearestOffStory());
+    const land = this.lost === null ? (openingTarget(this.targets) ?? this.fallback()) : (landingTarget(this.targets) ?? this.closeBy());
     if (!land) return;
     this.lost = null;
     this.moveTo(land);
@@ -214,8 +214,8 @@ export class PadInput {
     return this.lost ? sameControl(this.lost, this.targets, PAD.snapPx) : null;
   }
 
-  private nearestOffStory(): PadTarget | null {
-    return storyOnTop() ? null : this.fallback();
+  private closeBy(): PadTarget | null {
+    return storyOnTop() ? null : nearestTarget(this.reticle.where(), this.targets, PAD.snapPx);
   }
 
   private fallback(): PadTarget | null {

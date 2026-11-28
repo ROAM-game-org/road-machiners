@@ -359,6 +359,16 @@ async function downReachesTakeAll(pad) {
   if (!(await pad.reticleOn('.inv-take-all'))) pad.fail('D-pad down from the salvage list did not reach Take all');
 }
 
+async function takeAllLeavesTheReticleNear(pad) {
+  const reticle = pad.page.locator('.pad-reticle');
+  const before = await reticle.boundingBox();
+  await pad.press('a');
+  await pad.frames(30);
+  const after = await reticle.boundingBox();
+  const moved = Math.round(Math.hypot(after.x - before.x, after.y - before.y));
+  if (moved > 90) pad.fail(`pressing Take all moved the reticle ${moved} px`);
+}
+
 async function lootScreenFitsAndReachesTakeAll(width, height) {
   const page = await openGame(width, height);
   const pad = new PadDriver(page, `${width}x${height}-loot`, failures, { width, height });
@@ -371,9 +381,7 @@ async function lootScreenFitsAndReachesTakeAll(width, height) {
   await pad.shot('loot');
   await tipStaysOnScreen(pad, width, height);
   await downReachesTakeAll(pad);
-  await pad.press('a');
-  await pad.frames(20);
-  if (!(await pad.reticleOn(`${LIVE_CONTROL}, .inv-grid`))) pad.fail('after Take all went away the reticle rested on no control');
+  await takeAllLeavesTheReticleNear(pad);
   await page.close();
 }
 
