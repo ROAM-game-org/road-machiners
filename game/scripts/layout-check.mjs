@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { launchChromium } from './gpu.mjs';
 import { playUrl } from './game-url.mjs';
+import { storeScreenFaults } from './layout-store.mjs';
 
 const url = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'http://localhost:5173';
 const SEED = 4242;
@@ -1176,7 +1177,7 @@ async function hostedColumnFaults(page) {
     }
     return faults;
   });
-  const nested = [...await nestedScrollFaults(page), ...await (await import('./layout-store.mjs')).storeScreenFaults(page)];
+  const nested = [...await nestedScrollFaults(page), ...await storeScreenFaults(page)];
   return [...found.map((text) => ({ kind: 'hosted-column', path: '', text, sizes: '' })), ...nested];
 }
 
@@ -1293,7 +1294,7 @@ const closeOutpost = async (page) => {
 
 const OUTPOST_STATES = Object.fromEntries(
   ['market', 'buyParts', 'sellParts', 'trucks', 'paint'].flatMap((tab) =>
-    ['truck', 'hauler'].map((truck) => [`outpost-${tab}-${truck}`, { setup: (page) => openOutpost(page, tab, truck), teardown: closeOutpost, viewports: ONE_WINDOW, check: async (page) => [...await nestedScrollFaults(page), ...await (await import('./layout-store.mjs')).storeScreenFaults(page)] }]),
+    ['truck', 'hauler'].map((truck) => [`outpost-${tab}-${truck}`, { setup: (page) => openOutpost(page, tab, truck), teardown: closeOutpost, viewports: ONE_WINDOW, check: async (page) => [...await nestedScrollFaults(page), ...await storeScreenFaults(page)] }]),
   ),
 );
 

@@ -22,7 +22,6 @@ const CARGO_BESIDE_GAP_PX = 20;
 const CELL_PX = 42;
 const MIN_CLICK_CELL_PX = 24;
 const STACKED_MIN_CELL_PX = 28;
-const BESIDE_MIN_TRUCK_PX = 64;
 
 export type PixelRect = { left: number; top: number; width: number; height: number };
 
@@ -143,14 +142,6 @@ export function chooseLayout(rooms: readonly FitRoom[], truck: TruckMeters): Gri
   const tries = rooms.map((room) => ({ ...layoutIn(room, truck), ...(room.store ? { store: room.store } : {}) }));
   const first = tries.find((t) => t.pxPerMeter * truck.col >= MIN_CLICK_CELL_PX);
   return first ?? tries.reduce((best, t) => (t.pxPerMeter > best.pxPerMeter ? t : best));
-}
-
-export function chooseHosted(rooms: readonly FitRoom[], truck: TruckMeters): GridLayout {
-  const stacked = rooms.find((room) => room.store === "stacked");
-  const beside = rooms.find((room) => room.store === "beside");
-  if (!stacked || !beside) return chooseLayout(rooms, truck);
-  const room = beside.width >= BESIDE_MIN_TRUCK_PX ? beside : stacked;
-  return { ...layoutIn(room, truck), store: room.store };
 }
 
 export function stackedLayout(height: number, truck: TruckMeters): GridLayout {

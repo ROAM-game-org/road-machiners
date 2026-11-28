@@ -56,7 +56,6 @@ import {
   itemName,
   idleActions, splitActions,
   chooseLayout,
-  chooseHosted,
   hostedRooms,
   type FitRoom,
   type StorePlace,
@@ -215,7 +214,7 @@ export class InventoryView {
     const truck = truckMeters(me.chassisId, gridOf(me));
     const height = bandedHeight(box, this.root) ?? gridSize(this.scale.mine).height - overflowIn(scrollAncestor(box) ?? box, this.root);
     const narrow = uiRoot().classList.contains("narrow");
-    const layout = narrow ? stackedLayout(height, truck) : chooseHosted(this.hostedRooms(box, height), truck);
+    const layout = narrow ? stackedLayout(height, truck) : chooseLayout(this.hostedRooms(box, height), truck);
     this.scale.apply(key, layout, null);
     this.markStore(box, layout.store);
     this.render();
