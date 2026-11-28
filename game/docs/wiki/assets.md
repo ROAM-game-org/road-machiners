@@ -105,8 +105,8 @@ A weapon is assembled from a mount, a receiver, a barrel and an optional extra. 
 <!-- wiki:weapon-pools -->
 | weapon | mount | receiver | barrel | extra |
 | --- | --- | --- | --- | --- |
-| mg | wmount_ring_small, wmount_pintle | wrec_mg_a, wrec_mg_b | wbar_mg |  |
-| shotgun | wmount_ring_small, wmount_pintle | wrec_shotgun | wbar_shotgun | wext_shield |
+| mg | wmount_ring_small | wrec_mg_a, wrec_mg_b | wbar_mg |  |
+| shotgun | wmount_ring_small | wrec_shotgun | wbar_shotgun | wext_shield |
 | autocannon | wmount_ring_wide | wrec_autocannon | wbar_autocannon | wext_box_mag |
 | cannon | wmount_cradle | wrec_cannon | wbar_cannon | wext_shield |
 | tankGun | wmount_cradle | wrec_tank | wbar_tank | wext_shield |
@@ -114,7 +114,7 @@ A weapon is assembled from a mount, a receiver, a barrel and an optional extra. 
 | sniperCannon | wmount_cradle | wrec_sniper | wbar_sniper_cannon |  |
 | longRifle | wmount_pintle | wrec_mg_b | wbar_mg_long |  |
 | flamer | wmount_ring_small | wrec_shotgun | wbar_flamer | wext_fuel_tanks |
-| pneumobolter | wmount_ring_small, wmount_pintle | wrec_autocannon | wbar_autocannon | wext_air_tank |
+| pneumobolter | wmount_ring_small | wrec_autocannon | wbar_autocannon | wext_air_tank |
 | slugCannon | wmount_ring_wide | wrec_autocannon | wbar_cannon | wext_shield |
 | heavyMg | wmount_ring_small | wrec_mg_a, wrec_mg_b | wbar_hmg | wext_shield |
 | amRifle | wmount_cradle | wrec_sniper | wbar_sniper |  |
@@ -123,7 +123,7 @@ A weapon is assembled from a mount, a receiver, a barrel and an optional extra. 
 | gatling | wmount_ring_wide | wrec_autocannon | wbar_gatling |  |
 | grenadeLauncher | wmount_ring_wide | wrec_shotgun | wbar_grenade | wext_drum |
 | flechette | wmount_ring_small | wrec_autocannon | wbar_twin |  |
-| harpoon | wmount_pintle, wmount_ring_small | wrec_harpoon | wbar_harpoon |  |
+| harpoon | wmount_pintle | wrec_harpoon | wbar_harpoon |  |
 <!-- /wiki:weapon-pools -->
 
 ## Sound cues
