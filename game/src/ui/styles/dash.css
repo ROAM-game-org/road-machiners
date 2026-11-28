@@ -1798,24 +1798,8 @@
 }
 
 #ui .info .info-zoom {
-  position: absolute;
   right: var(--hud-screen-pad-x);
   bottom: var(--hud-screen-pad-y);
-  z-index: var(--z-hud);
-  display: flex;
-  gap: var(--space-2);
-}
-
-#ui .info .info-zoom > .screen-btn {
-  width: var(--btn-h-s);
-  padding: 0;
-  display: grid;
-  place-items: center;
-}
-
-#ui .info .info-zoom .icon {
-  width: var(--icon-s);
-  height: var(--icon-s);
 }
 
 #ui .info :is(.info-content > .hud-screen, .info-draw, .hitcard) {

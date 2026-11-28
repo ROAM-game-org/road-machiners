@@ -183,6 +183,11 @@ export class GridScale {
     this.targetLayout = targetLayout;
   }
 
+  get fitPxPerMeter(): number {
+    if (!this.layout) throw new Error("The inventory grid has no fit yet");
+    return this.layout.pxPerMeter;
+  }
+
   get columns(): number {
     return this.layout?.columns ?? 3;
   }

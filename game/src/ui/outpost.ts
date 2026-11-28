@@ -66,6 +66,7 @@ export class OutpostScreen {
 
   open(): void {
     this.root.style.display = "";
+    this.inventory.resetZoom();
     this.error = null;
     this.fresh();
     this.render();
