@@ -43,11 +43,13 @@ async function probe(browser) {
   return renderer;
 }
 
+const MUTED = '--mute-audio';
+
 async function launchGpu(chromium, { backend, ...options }) {
   const args = gpuArgs(backend);
   if (args === null) return { browser: null, why: `there are no GPU flags for ${process.platform}` };
   try {
-    return { browser: await chromium.launch({ ...options, args: [...args, ...(options.args ?? [])] }) };
+    return { browser: await chromium.launch({ ...options, args: [...args, MUTED, ...(options.args ?? [])] }) };
   } catch (error) {
     return { browser: null, why: `Chromium with the GPU flags did not start: ${error.message.split('\n')[0]}` };
   }
@@ -55,7 +57,7 @@ async function launchGpu(chromium, { backend, ...options }) {
 
 async function launchSoftware(chromium, { backend, ...options }, why) {
   for (let attempt = 1; ; attempt++) {
-    const browser = await chromium.launch({ ...options, args: [...SOFTWARE_ONLY, ...(options.args ?? [])] });
+    const browser = await chromium.launch({ ...options, args: [...SOFTWARE_ONLY, MUTED, ...(options.args ?? [])] });
     try {
       return { browser, software: true, renderer: `${await probe(browser)}, since ${why}` };
     } catch (error) {
