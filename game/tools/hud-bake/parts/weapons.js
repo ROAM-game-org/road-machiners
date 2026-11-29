@@ -239,7 +239,7 @@ for (const poly of BRACKETS) tanPlate(poly, LOOK.tan, false);
 
 const SLOT_FRONT = 0.016;
 const lowerLocal = (cx, cy, z) => { const [px, py] = adjPt(P(cx, cy), LOWER_FRONT_Z + z); const [pcx, pcy] = S.centerOf(LOWER_BOX); return [S.ux(px) - pcx, S.uy(py) - pcy]; };
-const SLOT_LOOK = { plate: '#94825f', edge: '#2b2116', screw: '#a8936c', slot: '#2b2116', wire: '#2e2a24' };
+const SLOT_LOOK = { plate: '#94825f', edge: '#4a3c2a', screw: '#a8936c', slot: '#2b2116', wire: '#2e2a24' };
 const slotScrew = toon(SLOT_LOOK.screw), slotDark = toon(SLOT_LOOK.slot), wireMat = toon(SLOT_LOOK.wire);
 const CORNER = 2.2;
 const slotGroups = SLOTS.map(() => []);
@@ -247,7 +247,7 @@ for (const [i, b] of SLOTS.entries()) {
   const before = new Set([...lower.g.children, ...root.children]);
   const [x0, y0, x1, y1] = [b[0] / K + FACE_CSS[0], b[1] / K + FACE_CSS[1], b[2] / K + FACE_CSS[0], b[3] / K + FACE_CSS[1]];
   const poly = [[x0 + CORNER, y0], [x1 - CORNER, y0], [x1, y0 + CORNER], [x1, y1 - CORNER], [x1 - CORNER, y1], [x0 + CORNER, y1], [x0, y1 - CORNER], [x0, y0 + CORNER]];
-  plateMesh(poly, SLOT_LOOK.edge, 0.008, 0.002, 1.03);
+  plateMesh(poly, SLOT_LOOK.edge, 0.008, 0.002, 1.02);
   plateMesh(poly, SLOT_LOOK.plate, SLOT_FRONT - 0.004, 0.004);
   for (const [sx, sy] of [[x0 + 2.6, y0 + 2.6], [x1 - 2.6, y0 + 2.6], [x0 + 2.6, y1 - 2.6], [x1 - 2.6, y1 - 2.6]]) {
     const [lx, ly] = lowerLocal(sx, sy, SLOT_FRONT);
@@ -308,11 +308,11 @@ const slotZone = (b) => {
   const [ax, ay] = lowerLocal(x0, y0, SLOT_FRONT), [bx, by] = lowerLocal(x1, y1, SLOT_FRONT);
   return { quad: view.quad(lower, (ax + bx) / 2, (ay + by) / 2, bx - ax, ay - by, SLOT_FRONT), size: [b[2] - b[0], b[3] - b[1]].map((v) => Math.round(v * 100) / 100) };
 };
-const SLOT_SPAN = SLOTS.map((b) => { const [x0, y0, x1] = [b[0] / K + FACE_CSS[0], b[1] / K + FACE_CSS[1], b[2] / K + FACE_CSS[0]]; return R(x0 - 1, y0 - 1, x1 + 8.5, 706); });
+const SLOT_SPAN = SLOTS.map((b) => { const [x0, y0, x1] = [b[0] / K + FACE_CSS[0], b[1] / K + FACE_CSS[1], b[2] / K + FACE_CSS[0]]; return R(x0 - 1, y0 - 1, x1 + 8.5, 704.5); });
 const slotCrop = (b) => {
   const [x0, y0, x1, y1] = [b[0] / K + FACE_CSS[0], b[1] / K + FACE_CSS[1], b[2] / K + FACE_CSS[0], b[3] / K + FACE_CSS[1]];
   const [ax, ay] = lowerLocal(x0, y0, SLOT_FRONT), [bx, by] = lowerLocal(x1, y1, SLOT_FRONT);
-  return view.cropAround(view.quad(lower, (ax + bx) / 2, (ay + by) / 2, bx - ax, ay - by, SLOT_FRONT), 12);
+  return view.cropAround(view.quad(lower, (ax + bx) / 2, (ay + by) / 2, bx - ax, ay - by, SLOT_FRONT), 2);
 };
 const meta = {
   width: view.IW, height: view.IH,

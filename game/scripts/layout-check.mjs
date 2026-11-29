@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { launchChromium } from './gpu.mjs';
 import { playUrl } from './game-url.mjs';
+import { storeScreenFaults } from './layout-store.mjs';
 
 const url = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'http://localhost:5173';
 const SEED = 4242;
@@ -156,6 +157,7 @@ async function openCall(page, node) {
       g.apply(callVehicle(raiderWorld, raider.id));
       return;
     }
+    const story = node === 'story' ? await longestStory() : null;
     const way = node === 'directions' ? await longestDirections(w) : null;
     const deal = { deal: { kind: 'deal', deal: 'ownParts', patcher: 'player', price: 13, parts: 3, turns: 4 } };
     const hub = { with: npc.id, topic: null, node: 'hub', vars: {}, group: null, asked: [], line: { line: 'whatDoYouWant', vars: {} } };
@@ -163,10 +165,24 @@ async function openCall(page, node) {
       ? hub
       : node === 'group'
       ? { ...hub, group: 'helpTrade', asked: ['tradeTalk'] }
+      : node === 'story'
+      ? { with: npc.id, topic: 'tale', node: 'story', vars: story, group: null, asked: [], line: { line: 'taleStory', vars: story } }
       : node === 'directions'
       ? { with: npc.id, topic: 'directions', node: 'answer', vars: way.vars, group: null, asked: [], line: { line: way.line, vars: way.vars } }
       : { with: npc.id, topic: 'patchRequest', node: 'terms', vars: deal, group: null, asked: [], line: { line: 'dealTerms', vars: deal } };
     g.apply(next);
+    async function longestStory() {
+      const { STORY_LINE_IDS } = await import('/src/data/road-stories.ts');
+      const { LESSON_LINE_IDS } = await import('/src/data/lessons.ts');
+      const { lineText } = await import('/src/ui/dialogue.ts');
+      const { schemaOf } = await import('/src/text/resolve.ts');
+      const { lineKey } = await import('/src/text/names.ts');
+      const { say } = await import('/src/text/language.ts');
+      const free = [...STORY_LINE_IDS, ...LESSON_LINE_IDS].filter((id) => Object.keys(schemaOf(lineKey(id))).length === 0);
+      const length = (id) => say(lineText(id, {})).length;
+      const best = free.reduce((a, b) => (length(b) > length(a) ? b : a));
+      return { story: { kind: 'line', line: best } };
+    }
     async function longestDirections(world) {
       const { directionsTo } = await import('/src/sim/directions.ts');
       const { REGION } = await import('/src/data/region.ts');
@@ -185,6 +201,9 @@ async function openCall(page, node) {
       return { line: town === 'town' ? 'townWay' : 'siteWay', vars: { [town]: { kind: town, id: best.site.id }, way: { kind: 'directions', steps: best.steps } } };
     }
   }, node);
+  await frames(page);
+  await page.evaluate(() => document.querySelector('#ui .dialogue')?.click());
+  await frames(page);
 }
 
 const hangUp = (page) => page.evaluate(async () => {
@@ -357,8 +376,8 @@ const openStartMenu = (page) => page.evaluate(async () => {
   const { chooseStart } = await import('/src/ui/save-screen.ts');
   const { SoundSettings } = await import('/src/ui/sound.ts');
   const sound = new SoundSettings({ setBusVolume: () => {}, setMuted: () => {} }, window.localStorage);
-  const saves = [{ slot: 'slot2', savedAt: 900, turn: 120, mode: 'roaming' }, { slot: 'auto', savedAt: 500, turn: 40, mode: 'chaosHighway' }];
-  void chooseStart(saves, { hasAutosave: () => true, requestBoot: () => {}, reload: () => {} }, sound);
+  const saves = [{ slot: 'slot2', run: null, savedAt: 900, turn: 120, mode: 'roaming' }, { slot: 'auto-run2', run: 'run2', savedAt: 500, turn: 40, mode: 'chaosHighway' }];
+  void chooseStart(saves, { requestBoot: () => {}, reload: () => {} }, sound);
 });
 
 const openStartOptions = async (page) => {
@@ -428,6 +447,36 @@ const closeSurveyJournal = async (page) => {
   }, SURVEY_CONTRACT_ID);
 };
 
+const CLAIM_CONTRACT_ID = 'layout-claim';
+
+const openClaimJournal = async (page) => {
+  await page.evaluate(async (id) => {
+    const g = window.__ROAM__;
+    const { claimSpots, claimClue } = await import('/src/sim/claims.ts');
+    const world = g.state;
+    const held = claimSpots(world).map((stock) => ({ id, shop: 'bowl', kind: 'claim', stockId: stock.id, at: { ...stock.pos }, partId: 'layout-part', defId: 'mg', reward: 114, deadline: 9000, window: 9000, tier: 1, rivalAt: 9000, rival: null, leads: [] }));
+    const rank = (c) => {
+      const clue = claimClue(c);
+      return (clue.territory ? 1 : 0) + (clue.where ? 1 : 0) + (clue.where?.tier === 'offset' ? 1 : 0);
+    };
+    const claim = held.sort((a, b) => rank(b) - rank(a))[0];
+    claim.leads = [{ turn: world.turn, from: { x: claim.at.x + 40, y: claim.at.y + 30 }, driver: 'Jed Cobb' }, { turn: world.turn, from: { x: claim.at.x - 60, y: claim.at.y }, driver: 'Ada Cobb' }];
+    world.player.contracts.push(claim);
+    g.apply(world);
+  }, CLAIM_CONTRACT_ID);
+  await key(page, 'KeyJ');
+};
+
+const closeClaimJournal = async (page) => {
+  await escape(page);
+  await page.evaluate((id) => {
+    const g = window.__ROAM__;
+    const world = g.state;
+    world.player.contracts = world.player.contracts.filter((c) => c.id !== id);
+    g.apply(world);
+  }, CLAIM_CONTRACT_ID);
+};
+
 const JOURNAL_VIEWPORTS = [...VIEWPORTS, COMPACT];
 
 const keepWorld = (page) => page.evaluate(async () => {
@@ -451,7 +500,7 @@ const HELD_CONTRACTS = () => {
   return [
     { id: 'lj-haul', shop: 'bowl', kind: 'haul', good: 'scrap', units: 3, to: 'nose', reward: 200, deadline: turn + 600, window: 600, rush: false, tier: 2 },
     { id: 'lj-order', shop: 'nose', kind: 'procure', good: 'water', units: 6, cratePay: 9, reward: 111, deadline: turn + 900, window: 900, tier: 1 },
-    { id: 'lj-escort', shop: 'bowl', kind: 'escort', client: 'v-gone', to: 'nose', reward: 80, deadline: turn + 2000, window: 2000, tier: 1, threat: 2, span: 100, together: 40, seen: null, apart: 0, stuck: 0, holdUntil: null },
+    { id: 'lj-escort', shop: 'bowl', kind: 'escort', client: 'v-gone', to: 'nose', reward: 80, deadline: turn + 2000, window: 2000, tier: 1, threat: 2, span: 100, together: 40, seen: null, apart: 0, stuck: 0, holdUntil: null, ended: null },
   ];
 };
 
@@ -537,6 +586,33 @@ const cutFaults = (page, selectors) =>
 
 const JOURNAL = '#ui .journal-screen:not([style*="display: none"])';
 
+const CALL_VIEWPORTS = [...VIEWPORTS, COMPACT];
+
+const callFaults = async (page) => (await callFaultTexts(page)).map((text) => ({ kind: 'call-window', path: '', text, sizes: '' }));
+
+const callFaultTexts = (page) =>
+  page.evaluate(() => {
+    const faults = [];
+    const call = document.querySelector('#ui .dialogue');
+    if (!call || call.style.display === 'none') return ['no call window'];
+    const box = call.getBoundingClientRect();
+    const desktop = innerWidth >= 1024 && innerHeight >= 600;
+    const line = call.querySelector('.dialogue-line');
+    const options = call.querySelector('.dialogue-options');
+    if (desktop && !call.textContent.includes("⟦") && window.__ROAM__.state.player.call?.topic === 'tale' && line.scrollHeight > line.clientHeight + 1) faults.push(`call-line-scrolls: ${line.scrollHeight} of ${line.clientHeight}`);
+    if (!call.textContent.includes("⟦") && options.scrollHeight > options.clientHeight + 1) faults.push(`call-replies-scroll: ${options.scrollHeight} of ${options.clientHeight}`);
+    const roomy = innerHeight >= 700;
+    if (roomy && box.bottom > innerHeight + 1) faults.push(`call-off-layer: ends at ${Math.round(box.bottom)} of ${innerHeight}`);
+    const zones = '#ui .right-dock, #ui .contracts, #ui .hover, #ui .hud-tray, #ui .hud-plate, #ui .minimap';
+    for (const other of roomy ? document.querySelectorAll(zones) : []) {
+      const r = other.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || other.closest('.dialogue')) continue;
+      const apart = r.right <= box.left + 1 || r.left >= box.right - 1 || r.bottom <= box.top + 1 || r.top >= box.bottom - 1;
+      if (!apart) faults.push(`call-overlap: ${other.className} top ${Math.round(r.top)} window bottom ${Math.round(box.bottom)}`);
+    }
+    return faults;
+  });
+
 const journalWindowFaults = (page) =>
   page.evaluate((sel) => {
     const box = document.querySelector(sel).getBoundingClientRect();
@@ -602,11 +678,11 @@ const BOARD_KINDS = async ({ offerKinds, heldCount }) => {
     { ...at('lb-order'), kind: 'procure', good: 'water', units: 6, cratePay: 9 },
     { ...at('lb-claim'), kind: 'claim', stockId: 'armyTruck-1', at: { x: 100, y: 50 }, partId: 'p1', defId: 'mg', rivalAt: 9000, rival: null, leads: [] },
     { ...at('lb-search'), kind: 'search', target: 'v-x', driver: 'Jed Cobb', template: 'trader', lead: { at: { x: 1, y: 1 }, turn: 0 }, delivered: false },
-    { ...at('lb-escort'), kind: 'escort', client: 'v-gone', to: 'nose', threat: 2, span: 100, together: 40, seen: null, apart: 0, stuck: 0, holdUntil: null },
+    { ...at('lb-escort'), kind: 'escort', client: 'v-gone', to: 'nose', threat: 2, span: 100, together: 40, seen: null, apart: 0, stuck: 0, holdUntil: null, ended: null },
     { ...at('lb-survey'), kind: 'survey', points: sites.map((s) => ({ site: s.id, found: false, done: false })) },
   ];
   shopState(world, 'bowl').contracts = offerKinds.map((kind) => offers.find((o) => o.kind === kind));
-  const held = (i, c) => ({ ...c, id: `lb-held-${i}`, deadline: world.turn + 300 });
+  const held = (i, c) => ({ ...c, id: `lb-held-${i}`, deadline: world.turn + 300, ...(c.kind === 'escort' ? { ended: 'released' } : {}) });
   const heldKinds = ['haul', 'escort', 'claim'].slice(0, Math.min(heldCount, CONTRACTS.maxActive));
   world.player.contracts = heldKinds.map((kind, i) => held(i, offers.find((o) => o.kind === kind)));
   g.apply(world);
@@ -692,6 +768,57 @@ const armTruck = async (page) => {
     g.apply(world);
   });
 };
+
+const utilityTruck = async (page) => {
+  await page.evaluate(async () => {
+    const g = window.__ROAM__;
+    const { runCommand } = await import('/src/ui/console.ts');
+    const { makePart } = await import('/src/sim/factory.ts');
+    const { mountPart } = await import('/src/sim/inventory.ts');
+    const { mountedParts } = await import('/src/sim/grid.ts');
+    const { playerVehicle } = await import('/src/sim/damage.ts');
+    const { partDef } = await import('/src/data/parts.ts');
+    window.__layoutWorld = structuredClone(g.state);
+    const before = new Set(g.state.vehicles.map((v) => v.id));
+    const world = structuredClone(runCommand(g.state, 'spawn gunwagon').world);
+    const donor = world.vehicles.find((v) => !before.has(v.id));
+    const me = playerVehicle(world);
+    me.chassisId = donor.chassisId;
+    me.items = structuredClone(donor.items.filter((it) => it.kind === 'part' && ['core', 'engine'].includes(partDef(it.part.defId).kind)));
+    world.vehicles = world.vehicles.filter((v) => v !== donor);
+    const mount = (defId) => {
+      const part = makePart(world, defId, 0);
+      if (!mountPart(world, me, part)) throw new Error(`no room for ${defId} on ${me.chassisId}`);
+      return part;
+    };
+    mount('sprout');
+    const set = mount('caltrops');
+    const cooling = mount('smokeMortar');
+    const broken = mount('oilSpiller');
+    const part = (p) => mountedParts(me).find((m) => m.id === p.id);
+    me.utilityOrders[set.id] = { kind: 'self' };
+    part(cooling).charge = { reload: 3 };
+    part(broken).hp = 0;
+    g.apply(world);
+  });
+};
+
+const utilityLampFaults = (page) =>
+  page.evaluate(() => {
+    const seen = [...document.querySelectorAll('#ui .utility-slot-key')].map((slot) => {
+      const piece = slot.querySelector('.kit-lamp-piece');
+      return { state: slot.dataset.state, lamp: piece.dataset.lamp, paint: getComputedStyle(piece.querySelector('.lamp-glow')).backgroundImage };
+    });
+    const expected = { ready: 'green', set: 'amber', recharging: 'red', blocked: 'off' };
+    const faults = [];
+    for (const [state, lamp] of Object.entries(expected)) {
+      const slot = seen.find((s) => s.state === state);
+      if (!slot) faults.push(`no utility slot is ${state}`);
+      else if (slot.lamp !== lamp) faults.push(`a ${state} slot has a ${slot.lamp} lamp, not ${lamp}`);
+      else if ((lamp === 'off') !== (slot.paint === 'none')) faults.push(`a ${state} slot paints ${slot.paint} for its ${lamp} lamp`);
+    }
+    return faults;
+  });
 
 const bottomLeftFaults = (page) =>
   page.evaluate(() => {
@@ -1094,14 +1221,14 @@ async function hostedColumnFaults(page) {
       const k = keys.getBoundingClientRect();
       if (c.top - k.bottom > 40 || c.top < k.bottom - 1 || c.left < k.left - 1 || c.left > k.right) faults.push('action costs are not right under the keys');
     }
-    for (const box of document.querySelectorAll('.truck-body .inv-side > *')) {
+    for (const box of document.querySelectorAll('.truck-body :is(.inv-side, .inv-store) > *')) {
       if (box.scrollHeight > box.clientHeight + 1) faults.push(`${name(box)} is shorter than its content`);
       const bottom = box.getBoundingClientRect().bottom;
       for (const row of box.querySelectorAll('.inv-chip, .inv-details, .inv-costs, .action-rows')) if (row.getBoundingClientRect().bottom > bottom + 1) faults.push(`${name(row)} draws below ${name(box)}`);
     }
     return faults;
   });
-  const nested = await nestedScrollFaults(page);
+  const nested = [...await nestedScrollFaults(page), ...await storeScreenFaults(page)];
   return [...found.map((text) => ({ kind: 'hosted-column', path: '', text, sizes: '' })), ...nested];
 }
 
@@ -1218,7 +1345,7 @@ const closeOutpost = async (page) => {
 
 const OUTPOST_STATES = Object.fromEntries(
   ['market', 'buyParts', 'sellParts', 'trucks', 'paint'].flatMap((tab) =>
-    ['truck', 'hauler'].map((truck) => [`outpost-${tab}-${truck}`, { setup: (page) => openOutpost(page, tab, truck), teardown: closeOutpost, viewports: ONE_WINDOW, check: nestedScrollFaults }]),
+    ['truck', 'hauler'].map((truck) => [`outpost-${tab}-${truck}`, { setup: (page) => openOutpost(page, tab, truck), teardown: closeOutpost, viewports: ONE_WINDOW, check: async (page) => [...await nestedScrollFaults(page), ...await storeScreenFaults(page)] }]),
   ),
 );
 
@@ -1334,6 +1461,7 @@ const closeDeath = (page) => page.evaluate(() => {
 });
 
 const STATES = {
+  utilities: { setup: utilityTruck, teardown: (page) => page.evaluate(() => window.__ROAM__.apply(window.__layoutWorld)), viewports: [...VIEWPORTS, COMPACT], check: async (page) => faultsOf('utility-lamp')(await utilityLampFaults(page)) },
   menu: { setup: () => undefined, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: heatLampFaults(false) },
   overheat: { setup: overheatEngine, teardown: cooldownEngine, viewports: [...VIEWPORTS, PHONE], check: heatLampFaults(true) },
   'run-hot': { setup: runHotEngine, teardown: cooldownEngine, viewports: [...VIEWPORTS, PHONE], check: heatLampFaults(true) },
@@ -1347,6 +1475,7 @@ const STATES = {
   'trade-untraded': { setup: openUntradedMarket, teardown: closeTown, check: marketFaults },
   'trade-shortage': { setup: openShortMarket, teardown: closeTown, check: marketFaults },
   charts: { setup: (page) => openTown(page, 'charts'), teardown: closeTown, check: nestedScrollFaults },
+  'journal-claim': { setup: openClaimJournal, teardown: closeClaimJournal, viewports: [...JOURNAL_VIEWPORTS, PHONE], check: journalFaults },
   'journal-survey': { setup: openSurveyJournal, teardown: closeSurveyJournal, viewports: [...JOURNAL_VIEWPORTS, PHONE], check: journalFaults },
   'journal-empty': { setup: openJournalWith('empty'), teardown: closeJournalState, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
   'journal-longest': { setup: openJournalWith('longest'), teardown: closeJournalState, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
@@ -1368,11 +1497,12 @@ const STATES = {
   'town-nav': { setup: openTownClear, teardown: closeTown, check: townNavFaults, viewports: [...VIEWPORTS, TALL, PHONE, PHONE_SMALL] },
   'town-people': { setup: (page) => openTown(page, 'people'), teardown: closeTown },
   paint: { setup: (page) => openTown(page, 'paint'), teardown: closeTown, check: nestedScrollFaults },
-  'call-hub': { setup: (page) => openCall(page, 'hub'), teardown: hangUp },
-  'call-group': { setup: (page) => openCall(page, 'group'), teardown: hangUp },
-  'call-attacker': { setup: (page) => openCall(page, 'attacker'), teardown: hangUp },
-  'call-directions': { setup: (page) => openCall(page, 'directions'), teardown: hangUp },
-  'call-deal': { setup: (page) => openCall(page, 'deal'), teardown: hangUp },
+  'call-hub': { setup: (page) => openCall(page, 'hub'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
+  'call-group': { setup: (page) => openCall(page, 'group'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
+  'call-attacker': { setup: (page) => openCall(page, 'attacker'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
+  'call-directions': { setup: (page) => openCall(page, 'directions'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
+  'call-deal': { setup: (page) => openCall(page, 'deal'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
+  'call-story': { setup: (page) => openCall(page, 'story'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
   help: { setup: openHelp, teardown: closeHelp },
   character: { setup: (page) => key(page, 'KeyC'), teardown: escape, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL] },
   saves: { setup: openSaves, teardown: escape },

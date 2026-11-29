@@ -11,6 +11,7 @@ Every image shows a new game on seed 4242, in English, at 1280 by 720, the small
 - `menu.jpg`: the field with the HUD and an opening tip.
 - `overheat.jpg`: the field with the engine overheating, its red lamp lit above the heat gauge.
 - `run-hot.jpg`: the field with the engine running hot but not yet overheating, its red lamp lit above the heat gauge.
+- `utilities.jpg`: the field with four utilities, one lamp each in green (ready), amber (set), red (recharging) and dark (blocked).
 - `log.jpg`: the field with a full log.
 - `minimap.jpg`: the field with the minimap on.
 - `inspect.jpg`: the card of an armed enemy under the cursor.
@@ -19,6 +20,7 @@ Every image shows a new game on seed 4242, in English, at 1280 by 720, the small
 - `call-group.jpg`: a radio call, one group of choices.
 - `call-directions.jpg`: a radio call, directions.
 - `call-deal.jpg`: a radio call, a deal.
+- `call-story.jpg`: a radio call, a long story line.
 
 ## Truck and driver
 
@@ -30,7 +32,9 @@ Every image shows a new game on seed 4242, in English, at 1280 by 720, the small
 - `downed.jpg`: the inventory on a truck that gave up or was knocked out, with the state as the first line of its screen.
 - `character.jpg`: the character screen, skills.
 - `world-map.jpg`: the character screen, map.
+- `journal-claim.jpg`: the journal with a held salvage claim, its clue and two leads.
 - `journal-survey.jpg`: the journal with a survey contract.
+- `journal-wrecks.jpg`: the journal Wrecks tab with a told wreck's way open.
 - `full-shop.jpg`: the debug shop that holds every part.
 
 ## Town
@@ -46,6 +50,7 @@ Every image shows a new game on seed 4242, in English, at 1280 by 720, the small
 - `shop.jpg`: the garage, buy parts.
 - `shop-row-open.jpg`: the garage, buy parts with one row open.
 - `shop-sell.jpg`: the garage, sell parts.
+- `garage-storage.jpg`: the garage, trucks, with stored parts on their own screen beside the picked part.
 - `garage.jpg`: the garage, trucks.
 - `paint.jpg`: the garage, paint.
 

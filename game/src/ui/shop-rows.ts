@@ -5,17 +5,18 @@ import { onRelief, recipeRunning } from "../sim/production";
 import { liveRoadNews } from "../sim/road-news";
 import { PAINT_SCHEMES, PAINT_SLOTS, PALETTE, PALETTE_IDS, samePaint, type PaletteId, type TruckPaint } from "../data/chassis";
 import { playerVehicle, vehicleById } from "../sim/damage";
-import { basicsRepairCost, chassisPrice, chassisTradeIn, repairCost, supplyCharge, supplyRoom, type Supply } from "../sim/economy";
+import { basicsRepairCost, chassisPrice, chassisTradeIn, repairCost, supplyCharge, supplyRoom, fillableUnits, type Supply } from "../sim/economy";
 import { fuelCap, suppliesCap } from "../sim/stats";
 import { getResources } from "../sim/resources";
 import type { CrimeCase, RoadNews, Vehicle, World } from "../sim/types";
 import { caseOwed, deskRows, payAtDesk, settleAtDesk, type SettlementQuote } from "../sim/crime";
 import { list, num, PLUS, SPACE, t, type Msg } from "../text/msg";
-import { chassisAbilityLine, chassisAbilityName, chassisName, factionName, goodName, refusalText, siteName, vehicleTitle } from "../text/names";
-import { chassisMap, chassisPortrait, chassisStats, createIcon, createItemIcon, createItemTipIcon, diffStats, itemTip, segmentGauge, statGrid } from "./cards";
+import { factionName, goodName, refusalText, siteName, vehicleTitle } from "../text/names";
+import { chassisPortrait, createIcon, createItemIcon, createItemTipIcon, itemTip, segmentGauge } from "./cards";
 import { el, type Child } from "./dom";
 import { caseVictimName, clock, estimateText, estimateTitle, gameHours, GOODS_COLUMNS, PROFIT_HEAD_TITLE, saleEstimate, type SaleEstimate } from "./format";
 import { seesAll } from "./see-all";
+import type { PartRows } from "./part-rows";
 import { RowSlots, type SlotRow } from "./row-slots";
 import { coinEl, fuelLiters, moneyEl, moneyMsg, pricedEl, priceTag } from "./units";
 
@@ -58,10 +59,12 @@ export function limitedSupplyRow(w: World, k: Supply, buttons: ShopButtons, buy:
 
 export function serviceSupplyRow(w: World, k: Supply, buttons: ShopButtons, buy: SupplyBuy, truck: Vehicle, limit: SupplyLimit): HTMLElement {
   const price = ECONOMY.supplyPrice[k];
-  const afford = Math.min(limit.room, Math.floor(w.player.money / price));
+  const step = Math.min(1, limit.room);
+  const buyUnits = step > 0 ? step : 1;
   const amount = (n: number) => supplyAmount(k, n);
-  const reason = limit.room < 1 ? t("trade.full") : shortBy(w.player.money, price);
-  const fillUnits = afford > 0 ? afford : Math.max(limit.room, 0);
+  const reason = limit.room === 0 ? t("trade.full") : shortBy(w.player.money, supplyCharge(k, step));
+  const fillUnits = fillableUnits(w.player.money, limit.room, price);
+  const shownFill = fillUnits > 0 ? fillUnits : limit.room;
   const have = getResources(w, truck)[k];
   const cap = supplyCap(w, k, truck);
   return el(
@@ -69,8 +72,8 @@ export function serviceSupplyRow(w: World, k: Supply, buttons: ShopButtons, buy:
     { class: "service-row" },
     createIcon(k),
     el("div", { class: "service-meter cost readout" }, el("span", {}, t("trade.ofCap", { have: amount(have), cap: amount(cap) }), limit.tag), bar(have / cap)),
-    quoteStep(buttons.priceButton(w, t("goods.buy"), supplyCharge(k, 1), (x) => buy(x, k, 1), reason, `${k}:buy`, t("trade.plusAmount", { amount: amount(1) })), amount(1)),
-    buttons.priceButton(w, t("trade.fillBare"), supplyCharge(k, fillUnits), (x) => (afford > 0 ? buy(x, k, afford) : x), reason, `${k}:fill`, t("trade.fill", { amount: amount(fillUnits) })),
+    quoteStep(buttons.priceButton(w, t("goods.buy"), supplyCharge(k, buyUnits), (x) => buy(x, k, buyUnits), reason, `${k}:buy`, t("trade.plusAmount", { amount: amount(buyUnits) })), amount(buyUnits)),
+    buttons.priceButton(w, t("trade.fillBare"), supplyCharge(k, shownFill), (x) => (fillUnits > 0 ? buy(x, k, fillUnits) : x), reason, `${k}:fill`, t("trade.fill", { amount: amount(shownFill) })),
   );
 }
 
@@ -241,38 +244,12 @@ const SLOT_NAMES: Record<PaintSlot, () => Msg> = { body: () => t("paint.body"), 
 
 export type SwapOffer = { reason: Msg | null; swap: () => void };
 
-export function truckCards(w: World, ids: readonly string[], offer: (id: string) => SwapOffer, slots: RowSlots, list: string): HTMLElement {
+export function truckRows(w: World, ids: readonly string[], offer: (id: string) => SwapOffer, rows: PartRows, list: string): HTMLElement {
   const mine = playerVehicle(w).chassisId;
-  const cards = ids.map((id) => {
-    const own = mine === id;
-    const swap = own ? null : swapButton(w, id, offer);
-    const card = el(
-      "div",
-      { class: `card tile truck-card${own ? " own" : ""}` },
-      el("div", { class: "truck-pics" }, chassisPortrait(id, w.player.paint), chassisMap(id)),
-      el(
-        "div",
-        { class: "truck-body" },
-        el(
-          "div",
-          { class: "truck-head" },
-          el("div", { class: "card-name" }, el("b", {}, chassisName(id))),
-          swap ?? el("span", { class: "dim" }, t("vehicle.yours")),
-        ),
-        chassisFeatureRow(id),
-        statGrid(diffStats(chassisStats(id), own ? null : chassisStats(mine))),
-      ),
-    );
-    return { id, row: card, action: swap, done: t("trade.done.swapped") };
-  });
-  return el("div", { class: "cards trucks" }, ...slots.place(list, cards));
-}
-
-function chassisFeatureRow(id: string): HTMLElement | null {
-  const name = chassisAbilityName(id);
-  const line = chassisAbilityLine(id);
-  if (!name || !line) return null;
-  return el("div", { class: "dim chassis-feature" }, el("b", {}, name), SPACE, line);
+  return rows.chassisList(
+    list,
+    ids.map((id) => ({ world: w, chassisId: id, action: mine === id ? null : swapButton(w, id, offer), done: t("trade.done.swapped") })),
+  );
 }
 
 function swapButton(w: World, id: string, makeOffer: (id: string) => SwapOffer): HTMLElement {

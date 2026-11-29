@@ -30,10 +30,8 @@ async function settle(): Promise<void> {
   await new Promise((r) => setTimeout(r));
 }
 
-async function startAndAnswer(ui: FakeNode, screen: FakeNode, answer: "Start new game" | "Cancel"): Promise<void> {
+function start(screen: FakeNode): void {
   screen.button("Start").fire("click");
-  ui.withClass("confirm-dialog")!.button(answer).fire("click");
-  await settle();
 }
 
 function spyStorage() {
@@ -42,7 +40,7 @@ function spyStorage() {
 
 let last: FakeNode | null = null;
 
-function open(hasAutosave = true, startHere?: (request: NewRequest) => void) {
+function open(startHere?: (request: NewRequest) => void) {
   const ui = new FakeNode("div");
   const win = new FakeNode("window");
   const opener = new FakeNode("button");
@@ -52,7 +50,7 @@ function open(hasAutosave = true, startHere?: (request: NewRequest) => void) {
   vi.stubGlobal("document", { createElement: (t: string) => new FakeNode(t), createTextNode: (text: string) => Object.assign(new FakeNode("#text"), { children: [text] }), getElementById: () => ui, get activeElement() { return FakeNode.active; } });
   vi.stubGlobal("window", Object.assign(win, { localStorage: local, sessionStorage: session }));
   const requests: BootRequest[] = [];
-  const actions = { hasAutosave: () => hasAutosave, requestBoot: (r: BootRequest) => requests.push(r), reload: vi.fn(), startHere };
+  const actions = { requestBoot: (r: BootRequest) => requests.push(r), reload: vi.fn(), startHere };
   const onClose = vi.fn();
   openNewGame(actions, onClose);
   const screen = ui.all((n) => n.className.split(" ").includes("new-game"))[0];
@@ -147,7 +145,7 @@ describe("the New game screen", () => {
     slide("damage", 2);
     slide("fuelUse", 0.5);
     screen.button("Reset to defaults").fire("click");
-    await startAndAnswer(ui, screen, "Start new game");
+    start(screen);
 
     expect(requests).toEqual([{ new: { mode: "roaming", settings: { damage: 1, fuelUse: 1, supplyUse: 1, enemyGearGrowth: 1 } }, intro: true }]);
   });
@@ -157,87 +155,37 @@ describe("the New game screen", () => {
     expect(screen.button("Skip the intro").attrs["aria-checked"]).toBe("false");
     screen.button("Skip the intro").fire("click");
     expect(screen.button("Skip the intro").attrs["aria-checked"]).toBe("true");
-    await startAndAnswer(ui, screen, "Start new game");
+    start(screen);
 
     expect(requests).toEqual([{ new: { mode: "roaming", settings: { damage: 1, fuelUse: 1, supplyUse: 1, enemyGearGrowth: 1 } }, intro: false }]);
-  });
-
-  it("asks before Start and stays open with nothing written when the player says no", async () => {
-    const { ui, screen, slide, requests, actions, wroteStorage } = open();
-    slide("damage", 1.5);
-    screen.button("Start").fire("click");
-    const dialog = ui.withClass("confirm-dialog")!;
-    expect(dialog.textContent).toContain("Start a new game?");
-    dialog.button("Cancel").fire("click");
-    await settle();
-
-    expect(requests).toEqual([]);
-    expect(actions.reload).not.toHaveBeenCalled();
-    expect(wroteStorage()).toBe(false);
-    expect(isNewGameOpen()).toBe(true);
-    expect(isConfirmOpen()).toBe(false);
-  });
-
-  it("keeps New game open when Escape answers the dialog", async () => {
-    const { ui, win, screen, requests, actions, onClose } = open();
-    screen.button("Start").fire("click");
-    win.fire("keydown", { code: "Escape" });
-    await settle();
-
-    expect(ui.withClass("confirm-dialog")).toBeNull();
-    expect(isNewGameOpen()).toBe(true);
-    expect(onClose).not.toHaveBeenCalled();
-    expect(requests).toEqual([]);
-    expect(actions.reload).not.toHaveBeenCalled();
-  });
-
-  it("asks once even when Start is pressed twice before the answer", async () => {
-    const { ui, screen, requests, actions } = open();
-    screen.button("Start").fire("click");
-    screen.button("Start").fire("click");
-    ui.withClass("confirm-dialog")!.button("Start new game").fire("click");
-    await settle();
-
-    expect(requests).toHaveLength(1);
-    expect(actions.reload).toHaveBeenCalledTimes(1);
   });
 
   it("leaves exactly one request with the picked values and reloads on a confirmed Start", async () => {
     const { ui, screen, slide, requests, actions } = open();
     slide("damage", 1.5);
     slide("fuelUse", 2);
-    await startAndAnswer(ui, screen, "Start new game");
+    start(screen);
 
     expect(requests).toEqual([{ new: { mode: "roaming", settings: { damage: 1.5, fuelUse: 2, supplyUse: 1, enemyGearGrowth: 1 } }, intro: true }]);
     expect(actions.reload).toHaveBeenCalledTimes(1);
   });
 
-  it("starts at once with no confirm when no autosave exists", () => {
-    const { ui, screen, requests, actions } = open(false);
+  it("starts at once with no confirm, whatever saves exist", () => {
+    const { ui, screen, requests, actions, wroteStorage } = open();
     screen.button("Start").fire("click");
 
     expect(isConfirmOpen()).toBe(false);
     expect(ui.withClass("confirm-dialog")).toBeNull();
     expect(requests).toEqual([{ new: { mode: "roaming", settings: { damage: 1, fuelUse: 1, supplyUse: 1, enemyGearGrowth: 1 } }, intro: true }]);
     expect(actions.reload).toHaveBeenCalledTimes(1);
-  });
-
-  it("asks and boots nothing before the answer when an autosave exists", async () => {
-    const { ui, screen, requests, actions } = open();
-    screen.button("Start").fire("click");
-
-    expect(ui.withClass("confirm-dialog")).not.toBeNull();
-    expect(requests).toEqual([]);
-    expect(actions.reload).not.toHaveBeenCalled();
-    ui.withClass("confirm-dialog")!.button("Cancel").fire("click");
-    await settle();
+    expect(wroteStorage()).toBe(false);
   });
 
   it("starts a Chaos Highway run with the picked enemy gear growth", async () => {
     const { ui, screen, slide, requests } = open();
     screen.all((n) => n.attrs["data-mode"] === "chaosHighway")[0].fire("click");
     slide("enemyGearGrowth", 0.5);
-    await startAndAnswer(ui, screen, "Start new game");
+    start(screen);
 
     expect(requests).toEqual([{ new: { mode: "chaosHighway", settings: { damage: 1, fuelUse: 1, supplyUse: 1, enemyGearGrowth: 0.5 } }, intro: true }]);
   });
@@ -253,7 +201,7 @@ describe("the New game screen", () => {
 
   it("hands the request to startHere and neither requests a boot nor reloads", () => {
     const startHere = vi.fn();
-    const { screen, requests, actions, onClose } = open(false, startHere);
+    const { screen, requests, actions, onClose } = open(startHere);
 
     screen.button("Start").fire("click");
 
