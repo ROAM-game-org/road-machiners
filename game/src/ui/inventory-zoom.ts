@@ -2,13 +2,15 @@ import { CardGesture } from "./card-gesture";
 import type { Point, Size } from "./card-zoom";
 import { createIcon } from "./cards";
 import { el, markDisabled, uiRoot } from "./dom";
-import { GridZoom } from "./grid-zoom";
+import { GridZoom, centerOf } from "./grid-zoom";
+import { WORLD_MAP } from "../data/minimap";
 import { wheelZoomFactor } from "./map-geometry";
 import { uiSize } from "./ui-size";
 import { t } from "../text/msg";
 
 export type ZoomHost = {
   redraw: () => void;
+  truckBox: () => Size;
   partHeld: () => boolean;
   cancelPresses: () => void;
   cancelPressOf: (pointerId: number) => void;
@@ -118,8 +120,24 @@ export class ScreenZoom {
 
   private press(direction: 1 | -1): void {
     if (direction === 1 ? !this.zoom.canZoomIn() : !this.zoom.canZoomOut()) return;
-    this.scroll = this.zoom.step(direction, this.viewport(), this.scroll, this.pad);
+    this.scroll = this.zoom.zoomAt(WORLD_MAP.buttonStep ** direction, this.keyAnchor(), this.scroll, this.pad);
     this.schedule();
+  }
+
+  private keyAnchor(): Point {
+    const view = this.viewport();
+    const pan = this.panEl();
+    const grid = this.gridEl();
+    if (!pan || !grid) return centerOf(view);
+    const a = pan.getBoundingClientRect();
+    const b = grid.getBoundingClientRect();
+    const truck = this.host.truckBox();
+    const left = uiSize().toLayer(b.left - a.left);
+    const top = uiSize().toLayer(b.top - a.top);
+    const near = { x: Math.max(0, left), y: Math.max(0, top) };
+    const far = { x: Math.min(view.width, left + truck.width), y: Math.min(view.height, top + truck.height) };
+    if (far.x <= near.x || far.y <= near.y) return centerOf(view);
+    return { x: (near.x + far.x) / 2, y: (near.y + far.y) / 2 };
   }
 
   private zoomAt(factor: number, client: Point): void {

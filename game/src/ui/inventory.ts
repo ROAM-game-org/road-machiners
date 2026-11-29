@@ -83,6 +83,7 @@ import {
   footprint,
   cellUnder,
   GridScale,
+  truckArea,
   keysCoverGrid,
   lowered,
   pxStyle,
@@ -146,6 +147,7 @@ export class InventoryView {
   private readonly zoom = new ScreenZoom(
     {
       redraw: () => this.onChange(),
+      truckBox: () => truckArea(this.scale.mine),
       partHeld: () => this.drag !== null,
       cancelPresses: () => this.cancelGestures(),
       cancelPressOf: (id) => this.cancelPressOf(id),
