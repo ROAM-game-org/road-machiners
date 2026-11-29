@@ -49,6 +49,7 @@ export class FullShopScreen {
 
   open(): void {
     this.root.style.display = "";
+    this.inventory.resetZoom();
     this.error = "";
     this.render();
   }

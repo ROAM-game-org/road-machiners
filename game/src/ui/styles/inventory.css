@@ -137,6 +137,13 @@
 }
 .inv-truck {
   flex: none;
+  position: relative;
+}
+.truck-pan {
+  box-sizing: border-box;
+  min-height: 100%;
+  overflow: hidden;
+  touch-action: none;
 }
 /* Room for the truck outline, which reaches past the grid. */
 .truck-shell {
