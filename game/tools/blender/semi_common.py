@@ -114,7 +114,7 @@ def box_points(x0: float, x1: float, half_y: float, z0: float, z1: float) -> lis
 
 
 def axle(kit: Kit, x: float) -> None:
-    kit.box(f"axle_{x}", (0.14, 2 * (WHEEL_Z - DUAL_STEP), 0.14), (x, 0, HUB_Z), "under")
+    kit.box(f"axle_{x}", (0.14, 2 * WHEEL_Z, 0.14), (x, 0, HUB_Z), "under")
 
 
 def check_tandems() -> None:
@@ -123,6 +123,13 @@ def check_tandems() -> None:
         gap = abs(a - b) - 2 * WHEEL_R
         if gap < TIRE_GAP - 1e-9:
             raise RuntimeError(f"base_semi {name} tandem tires stand {gap:.3f} m apart, under {TIRE_GAP} m")
+
+
+def tandem_fenders(kit: Kit) -> None:
+    """A flat mudguard over each side of the drive tandem, clear of the tires' tops."""
+    bottom = WHEEL_Y - SETTLED_SUSPENSION + WHEEL_R + ARCH_CLEARANCE
+    front, back = DRIVE_AXLES[0] + WHEEL_R + 0.1, DRIVE_AXLES[1] - WHEEL_R - 0.1
+    mirrored(kit, "tandem_fender", (front - back, WHEEL_Z + WHEEL_HALF_W - 0.6, 0.25), (front + back) / 2, (WHEEL_Z + WHEEL_HALF_W + 0.6) / 2, bottom + 0.125, "orange")
 
 
 def tractor_gear(kit: Kit) -> None:
@@ -135,6 +142,7 @@ def tractor_gear(kit: Kit) -> None:
     kit.box("belly_plate", (plate_end - TRACTOR_REAR - 0.15, 0.76, 0.06), ((plate_end + TRACTOR_REAR + 0.15) / 2, 0, FRAME_BOTTOM + 0.03), "under")
     for x in DRIVE_AXLES:
         axle(kit, x)
+    tandem_fenders(kit)
 
 
 def trailer_gear(kit: Kit) -> None:

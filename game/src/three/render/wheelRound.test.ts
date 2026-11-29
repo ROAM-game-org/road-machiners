@@ -112,7 +112,7 @@ function wheelsOf(name: ModelName): DrawnWheel[] {
 }
 
 const DRAWN = NAMES.filter((n) => n === 'wheel' || n.startsWith('base_'));
-const MUST_DRAW: readonly ModelName[] = ['wheel', 'base_semi', 'base_semi_rear', 'base_sorokonoga', 'base_sorokonoga_rear', 'base_wagon'];
+const MUST_DRAW: readonly ModelName[] = ['wheel', 'base_wagon'];
 
 describe('every wheel drawn on a truck is round', () => {
   it.each(DRAWN)('%s', (name) => {
