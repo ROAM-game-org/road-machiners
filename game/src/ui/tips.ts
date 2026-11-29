@@ -1,5 +1,5 @@
 
-import { touchMode } from "./input-mode";
+import { padMode, subscribeInputMode, touchMode } from "./input-mode";
 import { isKnockedOut } from "../sim/defeat";
 import { playerVehicle } from "../sim/damage";
 import { introStep } from "../sim/quests";
@@ -19,6 +19,7 @@ import { t } from "../text/msg";
 import { modeRules } from "../sim/settings";
 import { partDef } from "../data/parts";
 import { panel } from "./dom";
+import { benchDrawn } from "./host";
 import { panelHead, screen, screenLine } from "./dash/skin";
 import { uiSize } from "./ui-size";
 
@@ -255,6 +256,8 @@ export class Tips {
     this.seen = readSeen(storage);
     this.off = tipsOff(storage);
     this.box.style.display = "none";
+    subscribeInputMode(() => this.shown !== null && this.render());
+    benchDrawn.addEventListener("drawn", () => requestAnimationFrame(() => this.place()));
   }
 
   update(world: World, auto: boolean): void {
@@ -317,6 +320,12 @@ export class Tips {
     this.storage.setItem(TIPS_KEY, JSON.stringify([...this.seen]));
   }
 
+  closeShown(): boolean {
+    if (!this.shown) return false;
+    this.close();
+    return true;
+  }
+
   private close(): void {
     if (!this.shown || !this.moment) throw new Error("Closed a tip that was never shown");
     this.markSeen(this.shown);
@@ -332,7 +341,7 @@ export class Tips {
     this.box.classList.toggle("opening-tip", tip.opening === true);
     this.box.replaceChildren(
       panelHead(t("hint.title"), { label: t("hint.closeThis"), onClose: () => this.close() }),
-      screen(screenLine(null, t(touchMode() ? `hint.touch.${tip.id}` : `hint.${tip.id}`)), screenLine("dim", t("hint.offInMenu"))),
+      screen(screenLine(null, t(hintKey(tip.id))), screenLine("dim", t("hint.offInMenu"))),
     );
     this.place();
   }
@@ -350,17 +359,25 @@ export class Tips {
     const tip = size.layerRect(this.box);
     const fitsRight = part.right + TIP_GAP + tip.width <= size.layerRect(document.body).right;
     this.box.style.left = `${fitsRight ? part.right + TIP_GAP : Math.max(TIP_GAP, part.left - TIP_GAP - tip.width)}px`;
-    this.box.style.top = `${Math.max(TIP_GAP, part.top)}px`;
     this.box.style.bottom = "auto";
+    const lowest = size.layerRect(document.body).bottom - TIP_GAP - size.layerRect(this.box).height;
+    this.box.style.top = `${Math.max(TIP_GAP, Math.min(part.top, lowest))}px`;
   }
 
   private anchorNode(): HTMLElement | null {
+    const inventory = '.inventory-screen:not([style*="display: none"])';
+    if (this.shown === "loot") return document.querySelector<HTMLElement>(`${inventory} .inv-take-all`);
     const id = this.moment && this.shown ? anchorItem(this.moment.world, this.shown) : null;
-    return id === null ? null : document.querySelector<HTMLElement>(`.inventory-screen:not([style*="display: none"]) [data-item-id="${id}"]`);
+    return id === null ? null : document.querySelector<HTMLElement>(`${inventory} [data-item-id="${id}"]`);
   }
 }
 
 const TIP_GAP = 8;
+
+function hintKey(id: TipId): `hint.${TipId}` | `hint.touch.${TipId}` | `hint.pad.${TipId}` {
+  if (padMode()) return `hint.pad.${id}`;
+  return touchMode() ? `hint.touch.${id}` : `hint.${id}`;
+}
 
 function instrumentsEdge(): number {
   const instruments = document.querySelector<HTMLElement>("#ui .instruments");
