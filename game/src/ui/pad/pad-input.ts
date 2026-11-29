@@ -212,6 +212,7 @@ export class PadInput {
   }
 
   private reland(): void {
+    if (this.screens.length === 0) return;
     const same = this.sameAsLost();
     if (same) return this.moveTo(same);
     const land = landingTarget(this.targets) ?? this.withoutStory();

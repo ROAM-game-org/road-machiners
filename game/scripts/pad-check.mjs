@@ -486,8 +486,11 @@ async function callLandsOnFirstReply(width, height) {
   const pad = new PadDriver(page, `${width}x${height}-call`, failures, { width, height });
   await pad.press('b');
   await pad.frames(10);
+  const resting = await pad.reticle();
   await page.evaluate(OPEN_A_CALL);
   await pad.frames(15);
+  const waiting = await pad.reticle();
+  if (Math.hypot(waiting.x - resting.x, waiting.y - resting.y) > 1) pad.fail('a call that was not drawn yet moved the reticle');
   await page.evaluate(() => window.__ROAM__.refreshUi());
   await pad.frames(30);
   await pad.shot('call');
