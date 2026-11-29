@@ -20,6 +20,10 @@ const HUNT_ROAD_TARGET = 0.25;
 const HUNT_GOALS = new Set(HUNT.offRoadGoals);
 const GANGS = new Set(['scrapjaw', 'kiln']);
 const RAIDER_COUNTS = ['musters', 'formed', 'failed', 'asked', 'joined', 'crewFights', 'loneFights', 'sizeUps', 'flights', 'costlyFlights', 'passes', 'holdUps', 'knockouts'];
+const LOOT_GOALS = new Set(['scavenge', 'loot']);
+const LOOT_KINDS = ['road', 'territory', 'offRoad', 'old'];
+const mixBatch = new Map();
+const lootBatch = new Map();
 const raiderBatch = { runs: 0, counts: Object.fromEntries(RAIDER_COUNTS.map((k) => [k, 0])), asks: new Map(), passes: new Map(), crewSizes: new Map() };
 
 const BROKE_BELOW = Math.min(ECONOMY.supplyPrice.fuel, ECONOMY.supplyPrice.supplies);
@@ -481,10 +485,6 @@ function snapStep(lines) {
   return turns.length > 1 ? turns[1] - turns[0] : 1;
 }
 
-const LOOT_GOALS = new Set(['scavenge', 'loot']);
-const LOOT_KINDS = ['road', 'territory', 'offRoad', 'old'];
-const mixBatch = new Map();
-const lootBatch = new Map();
 
 function noteLootRun(lines) {
   for (const line of lines.filter((l) => l.trucks)) {
