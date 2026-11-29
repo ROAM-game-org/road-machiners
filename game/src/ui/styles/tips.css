@@ -9,6 +9,10 @@
   max-width: calc(var(--layer-w) / 2 - var(--hud-panel-m) / 2 - var(--hud-gap) - var(--tip-field-left, var(--hud-inset)));
   pointer-events: auto;
 }
+#ui.tight .top-center > .tip {
+  --hud-panel-w: calc(var(--hud-panel-m) * 1.5);
+  max-width: none;
+}
 #ui .end-turn.auto {
   border-color: var(--accent-warm);
   color: var(--accent);
