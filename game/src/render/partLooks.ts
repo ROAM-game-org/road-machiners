@@ -40,6 +40,14 @@ export function drawnWheelPoints(b: Body, unit: number): DrawnWheel[] {
   return [...own, ...own.filter((m) => m.x < 0).map((m) => ({ ...m, x: m.x + tandem }))];
 }
 
+export type DrawnDual = { x: number; y: number; z: number; follows: number; beside: number };
+
+export function dualWheelPoints(b: Body, unit: number): DrawnDual[] {
+  const step = b.dualStep;
+  if (step === null) return [];
+  return drawnWheelPoints(b, unit).flatMap((m, beside) => (m.x < 0 ? [{ ...m, z: m.z - Math.sign(m.z) * (TRUCK_LOOK.wheelPush + step), beside }] : []));
+}
+
 const BASE_MODELS: Record<string, ModelName> = {
   scout: 'base_scout',
   hauler: 'base_hauler',
