@@ -3,6 +3,8 @@ import { ROAD_CLASS_MAX_HALF } from '../data/roads';
 import { hashRandom } from '../sim/rng';
 import type { Vec } from '../sim/vec';
 import type { PaintCanvas } from './groundPaint';
+import { J_FAR, markWeight, seamDistanceAt, seamNear, type SeamField } from './roadSeams';
+import type { RoadSurface, SurfacePoint } from './roadSurface';
 
 const ROAD = HIGHWAY.road;
 const SALT = 0x77656172;
@@ -23,7 +25,7 @@ const TONGUE_CHANCE = 0.55;
 const PATCH_CHANCE = 0.55;
 const PATCH_LIGHT_SHARE = 0.3;
 const FULL = 255;
-const JUNCTION_FADE = 4;
+const BLOCK = 8;
 
 export const BAND_SPREAD = ROAD.paint.bandSpread;
 export const WEAR_MAX_HALF = ROAD_CLASS_MAX_HALF + BAND_SPREAD;
@@ -37,137 +39,55 @@ const PATCH_REACH = WEAR_NEUTRAL - 1;
 type WearField = Pick<PaintCanvas, 'size' | 'res' | 'from'>;
 type Patch = { s0: number; s1: number; t0: number; t1: number; light: boolean };
 type Tongue = { s: number; width: number; depth: number; side: 1 | -1 };
-type Profile = { index: number; seed: number; half: number; reach: [Float32Array, Float32Array]; patches: Patch[][] };
-type Segment = { a: Vec; dx: number; dy: number; length: number; from: number };
-export type WearRoad = { points: readonly Vec[]; half: number };
-type Claim = { nearest: Float32Array; half: Float32Array; road: Int16Array };
-type Edges = { best: Float32Array; bestRoad: Int16Array; second: Float32Array };
-type Spot = { s: number; t: number; dist: number };
+type Profile = { seed: number; half: number; reach: [Float32Array, Float32Array]; patches: Patch[][] };
+export type WearRun = { points: readonly Vec[]; half: number; from?: number; road?: number };
+type Spot = { s: number; t: number };
 
 export function wearHalf(roadHalf: number): number {
   return roadHalf + BAND_SPREAD;
 }
 
-export function ownsPixel(half: number, dist: number, ownerHalf: number, ownerDist: number): boolean {
-  if (ownerHalf === 0) return true;
-  const inside = dist <= half;
-  const ownerInside = ownerDist <= ownerHalf;
-  if (inside && ownerInside) return half > ownerHalf || (half === ownerHalf && dist < ownerDist);
-  return dist - half < ownerDist - ownerHalf;
-}
-
-export function paintRoadWear(field: WearField, roads: readonly WearRoad[], seed: number): Uint8Array {
+export function paintRoadWear(field: WearField, runs: readonly WearRun[], surface: RoadSurface, seams: SeamField | null, seed: number): Uint8Array {
   const out = new Uint8Array(field.size * field.size * 4);
-  for (let i = 0; i < out.length; i += 4) {
-    out[i + 2] = WEAR_NEUTRAL;
-    out[i + 3] = WEAR_NEUTRAL;
-  }
-  const cells = field.size * field.size;
-  const claim: Claim = { nearest: new Float32Array(cells), half: new Float32Array(cells), road: new Int16Array(cells).fill(-1) };
-  const edges: Edges = { best: new Float32Array(cells).fill(Infinity), bestRoad: new Int16Array(cells).fill(-1), second: new Float32Array(cells).fill(Infinity) };
-  roads.forEach((road, index) => {
-    const segments = segmentsOf(road.points);
-    const last = segments[segments.length - 1];
-    const profile = profileOf(seed + index, road.half, last.from + last.length, index);
-    for (const segment of segments) stampSegment(out, claim, edges, field, segment, profile);
-  });
-  fadeJunctions(out, claim, edges);
-  clearSeams(out, claim, field.size);
-  return out;
-}
-
-function clearSeams(out: Uint8Array, claim: Claim, side: number): void {
-  const owners = claim.road;
-  const clearPair = (k: number, next: number): void => {
-    if (owners[next] === owners[k]) return;
-    out[k * 4] = 0;
-    out[next * 4] = 0;
-  };
-  for (let k = 0; k < owners.length; k++) {
-    if (k % side !== side - 1) clearPair(k, k + 1);
-    if (k + side < owners.length) clearPair(k, k + side);
-    if (k + side + 1 < owners.length && k % side !== side - 1) clearPair(k, k + side + 1);
-    if (k + side - 1 < owners.length && k % side !== 0) clearPair(k, k + side - 1);
-  }
-}
-
-function noteEdge(edges: Edges, k: number, road: number, edge: number): void {
-  if (edges.bestRoad[k] === road) edges.best[k] = Math.min(edges.best[k], edge);
-  else if (edge < edges.best[k]) {
-    edges.second[k] = edges.best[k];
-    edges.best[k] = edge;
-    edges.bestRoad[k] = road;
-  } else edges.second[k] = Math.min(edges.second[k], edge);
-}
-
-function fadeJunctions(out: Uint8Array, claim: Claim, edges: Edges): void {
-  for (let k = 0; k < claim.road.length; k++) {
-    if (claim.road[k] < 0) continue;
-    const other = claim.road[k] === edges.bestRoad[k] ? edges.second[k] : edges.best[k];
-    if (other >= JUNCTION_FADE) continue;
-    const t = Math.min(Math.max(other / JUNCTION_FADE, 0), 1);
-    const fade = t * t * (3 - 2 * t);
-    const i = k * 4;
-    out[i] = Math.round(out[i] * fade * fade * fade);
-    out[i + 1] = Math.round(out[i + 1] * fade);
-    out[i + 3] = Math.round(WEAR_NEUTRAL + (out[i + 3] - WEAR_NEUTRAL) * fade);
-  }
-}
-
-function segmentsOf(line: readonly Vec[]): Segment[] {
-  const out: Segment[] = [];
-  let from = 0;
-  for (let i = 1; i < line.length; i++) {
-    const length = Math.hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y);
-    if (length === 0) continue;
-    out.push({ a: line[i - 1], dx: (line[i].x - line[i - 1].x) / length, dy: (line[i].y - line[i - 1].y) / length, length, from });
-    from += length;
-  }
-  if (out.length === 0) throw new Error('A highway line needs two distinct points');
-  return out;
-}
-
-function stampSegment(out: Uint8Array, claim: Claim, edges: Edges, field: WearField, segment: Segment, profile: Profile): void {
-  const { a, dx, dy, length } = segment;
-  const b = { x: a.x + dx * length, y: a.y + dy * length };
-  const reach = profile.half + 1 / field.res;
-  const lo = pixelOf(field, Math.min(a.x, b.x) - reach, Math.min(a.y, b.y) - reach);
-  const hi = pixelOf(field, Math.max(a.x, b.x) + reach, Math.max(a.y, b.y) + reach);
-  for (let py = Math.max(0, lo.y); py <= Math.min(field.size - 1, hi.y); py++)
-    for (let px = Math.max(0, lo.x); px <= Math.min(field.size - 1, hi.x); px++) {
-      const spot = spotOf(segment, field.from + (px + 0.5) / field.res, field.from + (py + 0.5) / field.res, reach, profile.half);
-      const k = py * field.size + px;
-      if (spot) noteEdge(edges, k, profile.index, spot.dist - (profile.half - BAND_SPREAD));
-      if (spot && ownsPixel(profile.half, spot.dist, claim.half[k], claim.nearest[k])) {
-        claim.nearest[k] = spot.dist;
-        claim.half[k] = profile.half;
-        claim.road[k] = profile.index;
-        stampPixel(out, k * 4, spot, profile);
-      }
+  for (let i = 0; i < out.length; i += 4) out[i + 3] = WEAR_NEUTRAL;
+  const profiles = runs.map((run) => profileOf(seed + (run.road ?? 0), run.half, (run.from ?? 0) + lengthOf(run.points)));
+  for (let by = 0; by < field.size; by += BLOCK)
+    for (let bx = 0; bx < field.size; bx += BLOCK) {
+      const xEnd = Math.min(bx + BLOCK, field.size);
+      const yEnd = Math.min(by + BLOCK, field.size);
+      const at = (p: number) => field.from + p / field.res;
+      const segments = surface.near(at(bx), at(by), at(xEnd), at(yEnd), J_FAR + 1);
+      if (segments.length === 0) continue;
+      for (let py = by; py < yEnd; py++) for (let px = bx; px < xEnd; px++) paintTexel(out, field, surface, segments, seams, profiles, px, py);
     }
+  return out;
 }
 
-function pixelOf(field: WearField, x: number, y: number): { x: number; y: number } {
-  return { x: Math.floor((x - field.from) * field.res), y: Math.floor((y - field.from) * field.res) };
+function paintTexel(out: Uint8Array, field: WearField, surface: RoadSurface, segments: Int32Array, seams: SeamField | null, profiles: Profile[], px: number, py: number): void {
+  const x = field.from + (px + 0.5) / field.res;
+  const y = field.from + (py + 0.5) / field.res;
+  const point = surface.atAmong(segments, x, y, J_FAR + 1);
+  if (!point || point.union > 1 / field.res) return;
+  const seam = seams ? seamDistanceAt(seams, x, y) : Infinity;
+  const weight = markWeight(point.second, seam, seamNear(field.res));
+  if (weight > 0) stampPixel(out, (py * field.size + px) * 4, spotOf(point, profiles[point.owner]), profiles[point.owner], weight);
 }
 
-function spotOf(segment: Segment, x: number, y: number, reach: number, half: number): Spot | null {
-  const { a, dx, dy, length, from } = segment;
-  const rx = x - a.x;
-  const ry = y - a.y;
-  const along = Math.min(Math.max(rx * dx + ry * dy, 0), length);
-  const across = ry * dx - rx * dy;
-  const dist = Math.hypot(rx - dx * along, ry - dy * along);
-  if (dist > reach) return null;
-  const t = Math.min(dist, half);
-  return { s: from + along, t: across < 0 ? -t : t, dist };
+function lengthOf(points: readonly Vec[]): number {
+  let length = 0;
+  for (let i = 1; i < points.length; i++) length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  return length;
 }
 
-function stampPixel(out: Uint8Array, i: number, spot: Spot, profile: Profile): void {
-  out[i] = Math.round(paintStrength(profile.seed, spot.s) * FULL);
-  out[i + 1] = sandAt(spot, profile);
-  out[i + 2] = Math.round(Math.min(Math.max(FULL / 2 + (spot.t / WEAR_MAX_HALF) * (FULL / 2), 0), FULL));
-  out[i + 3] = Math.round(WEAR_NEUTRAL + patchField(spot, profile) * PATCH_REACH);
+function spotOf(point: SurfacePoint, profile: Profile): Spot {
+  return { s: point.along, t: Math.min(Math.max(point.across, -profile.half), profile.half) };
+}
+
+function stampPixel(out: Uint8Array, i: number, spot: Spot, profile: Profile, weight: number): void {
+  out[i] = Math.round(paintStrength(profile.seed, spot.s) * FULL * weight);
+  out[i + 1] = Math.round(sandAt(spot, profile) * weight);
+  out[i + 2] = Math.round(FULL * weight);
+  out[i + 3] = Math.round(WEAR_NEUTRAL + patchField(spot, profile) * PATCH_REACH * weight);
 }
 
 function sampleAt(profile: Profile, s: number): number {
@@ -195,11 +115,10 @@ function patchField(spot: Spot, profile: Profile): number {
   return best;
 }
 
-function profileOf(seed: number, half: number, length: number, index: number): Profile {
+function profileOf(seed: number, half: number, length: number): Profile {
   const count = Math.ceil(length / STEP) + 1;
   const tongues = tonguesOf(seed, length);
   return {
-    index,
     seed,
     half,
     reach: [1, -1].map((side) => Float32Array.from({ length: count }, (_, i) => reachAt(seed, side as 1 | -1, i * STEP, tongues))) as [Float32Array, Float32Array],

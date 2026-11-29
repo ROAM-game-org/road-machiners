@@ -1,4 +1,4 @@
-import type { RoadSurface } from "./roadSurface";
+import type { RoadSurface, SurfacePoint } from "./roadSurface";
 
 export const FRAME_TEAR = 1.5;
 export const J_NEAR = 1;
@@ -7,6 +7,7 @@ export const SEAM_FAR_SPAN = 2;
 export const NO_OWNER = -1;
 
 const DIAGONAL = Math.SQRT2;
+const BLOCK = 8;
 
 export type CornerField = {
   side: number;
@@ -29,17 +30,23 @@ export function sampleCorners(surface: RoadSurface, side: number, reach: number)
     across: new Float32Array(cells).fill(reach * 2),
     owner: new Int16Array(cells).fill(NO_OWNER),
   };
-  for (let y = 0; y < side; y++)
-    for (let x = 0; x < side; x++) {
-      const point = surface.at(x, y, reach);
-      if (!point) continue;
-      const k = y * side + x;
-      field.union[k] = point.union;
-      field.along[k] = point.along;
-      field.across[k] = point.across;
-      field.owner[k] = point.owner;
+  for (let by = 0; by < side; by += BLOCK)
+    for (let bx = 0; bx < side; bx += BLOCK) {
+      const xEnd = Math.min(bx + BLOCK, side);
+      const yEnd = Math.min(by + BLOCK, side);
+      const segments = surface.near(bx, by, xEnd - 1, yEnd - 1, reach);
+      if (segments.length === 0) continue;
+      for (let y = by; y < yEnd; y++) for (let x = bx; x < xEnd; x++) writeCorner(field, surface.atAmong(segments, x, y, reach), y * side + x);
     }
   return field;
+}
+
+function writeCorner(field: CornerField, point: SurfacePoint | null, k: number): void {
+  if (!point) return;
+  field.union[k] = point.union;
+  field.along[k] = point.along;
+  field.across[k] = point.across;
+  field.owner[k] = point.owner;
 }
 
 export function seamCells(field: CornerField): Uint8Array {
@@ -55,12 +62,19 @@ export function seamCells(field: CornerField): Uint8Array {
 }
 
 function cellIsSeam(field: CornerField, k: number): boolean {
-  const corners = [k, k + 1, k + field.side, k + field.side + 1].filter((c) => field.owner[c] !== NO_OWNER);
-  if (corners.length === 0) return false;
-  const owner = field.owner[corners[0]];
-  if (corners.some((c) => field.owner[c] !== owner)) return true;
-  const alongs = corners.map((c) => field.along[c]);
-  return Math.max(...alongs) - Math.min(...alongs) > FRAME_TEAR;
+  const { owner, along, side } = field;
+  let seen = NO_OWNER;
+  let low = Infinity;
+  let high = -Infinity;
+  for (let n = 0; n < 4; n++) {
+    const c = k + (n & 1) + (n >> 1) * side;
+    if (owner[c] === NO_OWNER) continue;
+    if (seen !== NO_OWNER && owner[c] !== seen) return true;
+    seen = owner[c];
+    low = Math.min(low, along[c]);
+    high = Math.max(high, along[c]);
+  }
+  return high - low > FRAME_TEAR;
 }
 
 export function seamField(field: CornerField, farthest: number): SeamField {

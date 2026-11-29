@@ -106,10 +106,53 @@ export class RoadSurface {
     return lists.map((list) => Int32Array.from(list));
   }
 
+  mayTouch(x0: number, y0: number, x1: number, y1: number, reach: number): boolean {
+    const span = reach + this.maxHalf;
+    const c0 = Math.max(0, Math.floor((x0 - span - this.minX) / this.cell));
+    const c1 = Math.min(this.cols - 1, Math.floor((x1 + span - this.minX) / this.cell));
+    const r0 = Math.max(0, Math.floor((y0 - span - this.minY) / this.cell));
+    const r1 = Math.min(this.rows - 1, Math.floor((y1 + span - this.minY) / this.cell));
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (this.cells[r * this.cols + c].length > 0) return true;
+    return false;
+  }
+
   at(x: number, y: number, reach: number): SurfacePoint | null {
+    return this.atAmong(this.near(x, y, x, y, reach), x, y, reach);
+  }
+
+  near(x0: number, y0: number, x1: number, y1: number, reach: number): Int32Array {
     const stamp = this.nextStamp();
-    const touched = this.measure(x, y, reach, stamp);
-    if (touched.length === 0) return null;
+    const c0 = Math.max(0, Math.floor((x0 - reach - this.maxHalf - this.minX) / this.cell));
+    const c1 = Math.min(this.cols - 1, Math.floor((x1 + reach + this.maxHalf - this.minX) / this.cell));
+    const r0 = Math.max(0, Math.floor((y0 - reach - this.maxHalf - this.minY) / this.cell));
+    const r1 = Math.min(this.rows - 1, Math.floor((y1 + reach + this.maxHalf - this.minY) / this.cell));
+    const found: number[] = [];
+    for (let r = r0; r <= r1; r++)
+      for (let c = c0; c <= c1; c++) {
+        const list = this.cells[r * this.cols + c];
+        for (let k = 0; k < list.length; k++) {
+          const s = list[k];
+          if (this.seen[s] === stamp) continue;
+          this.seen[s] = stamp;
+          if (this.boxGap(s, x0, y0, x1, y1) < reach + this.halves[this.run[s]]) found.push(s);
+        }
+      }
+    return Int32Array.from(found);
+  }
+
+  private boxGap(s: number, x0: number, y0: number, x1: number, y1: number): number {
+    const bx = this.ax[s] + this.dx[s] * this.length[s];
+    const by = this.ay[s] + this.dy[s] * this.length[s];
+    const gx = Math.max(Math.min(this.ax[s], bx) - x1, x0 - Math.max(this.ax[s], bx), 0);
+    const gy = Math.max(Math.min(this.ay[s], by) - y1, y0 - Math.max(this.ay[s], by), 0);
+    return Math.hypot(gx, gy);
+  }
+
+  atAmong(segments: Int32Array, x: number, y: number, reach: number): SurfacePoint | null {
+    if (segments.length === 0) return null;
+    const stamp = this.nextStamp();
+    const touched: number[] = [];
+    for (let k = 0; k < segments.length; k++) this.note(segments[k], this.segmentEdge(segments[k], x, y), stamp, touched);
     for (const run of touched) this.runBest[run].edge = this.capped(run, x, y);
     let owner = touched[0];
     let second = Infinity;
@@ -135,26 +178,6 @@ export class RoadSurface {
     return ++this.stamp;
   }
 
-  private measure(x: number, y: number, reach: number, stamp: number): number[] {
-    const span = reach + this.maxHalf;
-    const c0 = Math.max(0, Math.floor((x - span - this.minX) / this.cell));
-    const c1 = Math.min(this.cols - 1, Math.floor((x + span - this.minX) / this.cell));
-    const r0 = Math.max(0, Math.floor((y - span - this.minY) / this.cell));
-    const r1 = Math.min(this.rows - 1, Math.floor((y + span - this.minY) / this.cell));
-    const touched: number[] = [];
-    for (let r = r0; r <= r1; r++)
-      for (let c = c0; c <= c1; c++) {
-        const list = this.cells[r * this.cols + c];
-        for (let k = 0; k < list.length; k++) {
-          const s = list[k];
-          if (this.seen[s] === stamp) continue;
-          this.seen[s] = stamp;
-          this.note(s, this.segmentEdge(s, x, y), stamp, touched);
-        }
-      }
-    return touched;
-  }
-
   private note(s: number, edge: number, stamp: number, touched: number[]): void {
     const run = this.run[s];
     if (this.runStamp[run] !== stamp) {
@@ -162,7 +185,7 @@ export class RoadSurface {
       this.runBest[run].edge = edge;
       this.runBest[run].segment = s;
       touched.push(run);
-    } else if (edge < this.runBest[run].edge) {
+    } else if (edge < this.runBest[run].edge - TIE || (edge <= this.runBest[run].edge + TIE && s < this.runBest[run].segment)) {
       this.runBest[run].edge = edge;
       this.runBest[run].segment = s;
     }
@@ -180,9 +203,12 @@ export class RoadSurface {
   private capped(run: number, x: number, y: number): number {
     const first = this.runFirst[run];
     const last = this.runLast[run];
-    const before = -((x - this.ax[first]) * this.dx[first] + (y - this.ay[first]) * this.dy[first]);
-    const after = (x - this.ax[last]) * this.dx[last] + (y - this.ay[last]) * this.dy[last] - this.length[last];
-    return Math.max(this.runBest[run].edge, before, after);
+    const best = this.runBest[run].segment;
+    const reach = this.halves[run] + CAP_MARGIN;
+    let edge = this.runBest[run].edge;
+    if (this.start[best] - this.start[first] < reach) edge = Math.max(edge, -((x - this.ax[first]) * this.dx[first] + (y - this.ay[first]) * this.dy[first]));
+    if (this.start[last] + this.length[last] - this.start[best] - this.length[best] < reach) edge = Math.max(edge, (x - this.ax[last]) * this.dx[last] + (y - this.ay[last]) * this.dy[last] - this.length[last]);
+    return edge;
   }
 
   private beats(candidate: number, owner: number): boolean {
@@ -203,3 +229,4 @@ export class RoadSurface {
 }
 
 const TIE = 1e-9;
+const CAP_MARGIN = 2;

@@ -7,7 +7,7 @@ import { siteGap } from '../sim/sites';
 import { fullRoadEnds, isTerritory, territoryRoads, territoryTracks } from '../sim/territory';
 import { dist, polylineDist, type Vec } from '../sim/vec';
 import { TERRAIN_MARGIN, type PaintCanvas } from './groundPaint';
-import { ASPHALT_STYLE, DRAWN_ROAD_HALF, PAVED_ROAD_HALF, drawnHalf, drawnTrackLines, paintRoadMask, roadRuns, TRACK_FIELD_REACH, TRACK_MOUTH, trackEdgeAt, trackFieldCodes, type RoadHole } from './roadPaint';
+import { DRAWN_ROAD_HALF, HOLE_STYLE, PAVED_ROAD_HALF, drawnHalf, drawnTrackLines, paintRoadMask, roadRuns, TRACK_FIELD_REACH, TRACK_MOUTH, trackEdgeAt, trackFieldCodes, type RoadHole } from './roadPaint';
 import { highwayAtlas } from '../sim/highway';
 import { ICARUS_DECKS } from '../sim/bridge';
 import { icarusAtlas, type Atlas } from '../sim/atlas';
@@ -116,41 +116,24 @@ function backFromEnd(line: readonly Vec[], d: number): Vec {
 
 describe('road mask', () => {
   const mask = paintedMask();
-  const { roads, spurs } = territoryRoads(sun);
 
-  it('leaves the dirt tracks to the edge field, never to a stroke', () => {
-    expect(mask.strokes.every((s) => s.style === ASPHALT_STYLE)).toBe(true);
+  it('strokes nothing, since the road outline lives in the tile field and the mask holds only holes and tracks', () => {
+    expect(mask.strokes).toEqual([]);
+    expect(mask.fills).toEqual([]);
     expect(mask.ctx.puts).toBe(1);
   });
 
-  it('paints the region roads as asphalt', () => {
-    const road = REGION.roads[0];
-    const p = road
-      .slice(1)
-      .map((b, i) => ({ x: (road[i].x + b.x) / 2, y: (road[i].y + b.y) / 2 }))
-      .find((m) => deckAt(ICARUS_DECKS, m.x, m.y) === null && [...REGION.towns, ...REGION.locations].every((s) => siteGap(s, m) > 2))!;
-    expect(channelAt(mask, ASPHALT_STYLE, p)).toBe(1);
-  });
-
-  it('strokes the trunk 10 tiles and every other road 6 tiles wide, plus the band spread', () => {
-    const spread = 2 * HIGHWAY.road.paint.bandSpread;
-    const widths = new Set(mask.strokes.map((s) => Math.round((s.width / mask.canvas.res) * 100) / 100));
-    expect(widths).toEqual(new Set([10 + spread, 6 + spread]));
-    const trunk = roadRuns(icarusAtlas()).filter((run) => run.half === drawnHalf({ width: 10 }));
-    expect(trunk.length).toBeGreaterThan(0);
+  it('draws the trunk 10 tiles and every other road 6 tiles wide, plus the band spread', () => {
+    const halves = new Set(roadRuns(icarusAtlas()).map((run) => run.half));
+    expect(halves).toEqual(new Set([drawnHalf({ width: 10 }), drawnHalf({ width: 6 })]));
     expect(drawnHalf({ width: 6 })).toBe(DRAWN_ROAD_HALF);
   });
 
-  it('blurs no stroke, since the blur would soften the green channel', () => {
-    expect(mask.strokes.every((s) => s.filter === 'none')).toBe(true);
-  });
-
-  it('strokes the region roads without a clip or filter', () => {
-    expect(mask.strokes.length).toBeGreaterThan(0);
-    for (const s of mask.strokes) {
-      expect(s.clip).toBeNull();
-      expect(s.filter).toBe('none');
-    }
+  it('keeps each run its road and the distance walked before it', () => {
+    const runs = roadRuns(icarusAtlas());
+    expect(new Set(runs.map((run) => run.road)).size).toBeGreaterThan(5);
+    expect(runs.every((run) => run.from >= 0)).toBe(true);
+    expect(Math.max(...runs.map((run) => run.from))).toBeGreaterThan(0);
   });
 
   it('leaves the canvas state as it found it', () => {
@@ -161,22 +144,13 @@ describe('road mask', () => {
   });
 });
 
-describe('highway asphalt paint', () => {
-  const highway = highwayAtlas(4, 1);
-
-  it('paints the highway asphalt as a smooth band past the tile edge, and leaves crater holes in it', () => {
+describe('highway crater holes', () => {
+  it('fills a crater hole in the red channel and paints no asphalt band', () => {
+    const highway = highwayAtlas(4, 1);
     const hole = { pos: highway.roads[0].points[40], radius: 2 };
     const mask = paintedMask(highway, [hole]);
-    const band = mask.strokes.find((s) => s.style === ASPHALT_STYLE)!;
-
-    expect(band.width).toBeCloseTo((10 + 2 * HIGHWAY.road.paint.bandSpread) * mask.canvas.res, 6);
-    expect(mask.fills).toEqual([{ style: '#000', x: mask.canvas.toPx(hole.pos.x), y: mask.canvas.toPx(hole.pos.y), r: 2 * mask.canvas.res }]);
-  });
-
-  it('paints only asphalt on the highway: no lane lines', () => {
-    const strokes = paintedMask(highway).strokes.filter((s) => s.lines.length > 0);
-
-    expect(new Set(strokes.map((s) => s.style))).toEqual(new Set([ASPHALT_STYLE]));
+    expect(mask.strokes).toEqual([]);
+    expect(mask.fills).toEqual([{ style: HOLE_STYLE, x: mask.canvas.toPx(hole.pos.x), y: mask.canvas.toPx(hole.pos.y), r: 2 * mask.canvas.res }]);
   });
 });
 
