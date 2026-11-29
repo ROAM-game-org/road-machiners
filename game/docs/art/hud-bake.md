@@ -41,3 +41,7 @@ Build the part with `new BakedPart(name, BAKED.name, className, layout)` from `s
 2. Run `npm run hud-bake:sheet` with the dev server up, and open the printed sheet.
 3. Compare every element live against baked, zoomed in, and press every key. `node tools/hud-bake/smoke.mjs` lists each key's frames before and after a press.
 4. Run the full `npm run hud-bake` before you commit, since every part's box data carries one hash of all the bake sources.
+
+## Crop rule for slot sprites
+
+A sprite that sits over the housing must not carry the housing's own edges. The weapons slot sprites crop 2 px around the plate and wire, and the slot's edge ring is a soft brown, never near-black, so no dark box shows around a slot. `baked.test.ts` checks the crop margin.

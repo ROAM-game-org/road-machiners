@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolve } from '../text/resolve';
-import { allSlots, listSaves, manualSlots, requestBoot, slotKey, slotLabel, takeBootRequest } from './save-slots';
+import { autosaveOf, autosaveSlot, envelopeRunId, isSlotId, listSaves, manualSlots, requestBoot, savedGroups, slotKey, slotLabel, takeBootRequest } from './save-slots';
 import { memoryBackend, SaveSlots } from './save-db';
 
 function makeStorage(): Storage {
@@ -27,26 +27,50 @@ describe('save slots', () => {
 
   it('lists the autosaves first, then the manual slots, with labels', () => {
     expect(manualSlots(3)).toEqual(['slot1', 'slot2', 'slot3']);
-    expect(allSlots(2)).toEqual(['auto', 'day', 'slot1', 'slot2']);
-    expect(['auto', 'day', 'slot3'].map((s) => resolve(slotLabel(s as 'auto'), 'en'))).toEqual(['Autosave', 'Day start', 'Slot 3']);
+    expect(['auto', 'day', 'auto-abc', 'day-abc', 'slot3'].map((s) => resolve(slotLabel(s as 'auto'), 'en'))).toEqual(['Autosave', 'Day start', 'Autosave', 'Day start', 'Slot 3']);
     expect(resolve(slotLabel('slot3'), 'ru')).toBe('Ячейка 3');
   });
 
   it('lists filled slots newest first, counts a missing savedAt as 0 and flags an unreadable row', () => {
     const slots = makeSlots();
-    slots.put('auto', save(40));
+    slots.put('auto-r1', { ...save(40), runId: 'r1' });
     slots.put('slot1', save(30, 500));
     slots.put('slot2', '{');
-    slots.put('day', save(20, 900, 'furyRoad'));
+    slots.put('day-r2', { ...save(20, 900, 'furyRoad'), runId: 'r2' });
+    slots.put('slot9', save(1, 5));
+    slots.put('auto', save(2, 7));
 
     expect(listSaves(slots, 3)).toEqual([
-      { slot: 'day', savedAt: 900, turn: 20, mode: 'chaosHighway' },
-      { slot: 'slot1', savedAt: 500, turn: 30, mode: 'roaming' },
-      { slot: 'auto', savedAt: 0, turn: 40, mode: 'roaming' },
-      { slot: 'slot2', savedAt: 0, turn: null, mode: null },
+      { slot: 'day-r2', savedAt: 900, turn: 20, mode: 'chaosHighway', run: 'r2' },
+      { slot: 'slot1', savedAt: 500, turn: 30, mode: 'roaming', run: null },
+      { slot: 'auto-r1', savedAt: 0, turn: 40, mode: 'roaming', run: 'r1' },
+      { slot: 'slot2', savedAt: 0, turn: null, mode: null, run: null },
     ]);
-    expect(listSaves(slots, 3)[0].slot).toBe('day');
     expect(listSaves(makeSlots(), 3)).toEqual([]);
+  });
+
+  it('names an autosave slot after its playthrough and refuses a run id that does not fit', () => {
+    expect(autosaveSlot('auto', 'abc_-9')).toBe('auto-abc_-9');
+    expect(autosaveOf('day-legacy--5')).toEqual({ kind: 'day', runId: 'legacy--5' });
+    expect(autosaveOf('auto')).toBeNull();
+    expect(() => autosaveSlot('auto', '../x')).toThrow('cannot name an autosave slot');
+    expect(() => autosaveSlot('day', '')).toThrow();
+    expect(() => autosaveSlot('day', 'a'.repeat(65))).toThrow();
+    expect(['auto', 'day', 'slot3', 'auto-ab', 'day-a.b', 'auto-', 'slot0'].map(isSlotId)).toEqual([true, true, true, true, false, false, false]);
+    expect(envelopeRunId({ runId: 'a b' })).toBeNull();
+    expect(envelopeRunId({ world: { seed: -5 } })).toBe('legacy--5');
+  });
+
+  it('groups saves by playthrough, newest group first, with an unnamed save alone', () => {
+    const info = (slot: string, savedAt: number, run: string | null) => ({ slot: slot as 'auto', savedAt, turn: 1, mode: null, run });
+    const groups = savedGroups([info('auto-b', 90, 'b'), info('slot1', 80, 'a'), info('auto-a', 70, 'a'), info('slot2', 60, null), info('slot3', 50, null), info('day-b', 100, 'b')]);
+    expect(groups.map((group) => group.map((i) => i.slot))).toEqual([['day-b', 'auto-b'], ['slot1', 'auto-a'], ['slot2'], ['slot3']]);
+  });
+
+  it('accepts the menu boot request', () => {
+    const session = makeStorage();
+    requestBoot(session, 'roam.save', 'menu');
+    expect(takeBootRequest(session, 'roam.save')).toBe('menu');
   });
 
   it('removes the boot request when it is read', () => {

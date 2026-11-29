@@ -142,8 +142,8 @@ describe('the window swap in the game', () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
     const logged = await run.slots.readLog('run-1');
     expect(logged.some((r) => r.kind === 'event' && r.t === 'roadOpened' && r.turn === moved.turn)).toBe(true);
-    expect(takeBootRequest(storage, SAVE_KEY)).toEqual({ slot: 'auto', reason: 'road' });
-    expect(loadWorld(run.slots, 'auto', TEST_MAP)?.chaosHighway?.window).toBe(1);
+    expect(takeBootRequest(storage, SAVE_KEY)).toEqual({ slot: 'auto-run-1', reason: 'road' });
+    expect(loadWorld(run.slots, 'auto-run-1', TEST_MAP)?.chaosHighway?.window).toBe(1);
   });
 
   it('refuses a road world that fails the save check and asks for no boot', () => {

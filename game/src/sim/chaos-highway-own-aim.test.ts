@@ -5,9 +5,10 @@ import { alongOf, toRoad } from './highway';
 import { repairContent } from './save-repair';
 import { spawnGroup, waveOf } from './chaos-highway';
 import { vehicleStats } from './stats';
+import { mountedParts } from './grid';
 import { chaosHighwayWorld } from './testkit';
 import type { Vehicle, World } from './types';
-import { setWeaponOrder } from './world';
+import { endTurn, setWeaponOrder } from './world';
 
 function groupTruckBeside(w: World): Vehicle {
   const run = w.chaosHighway!;
@@ -52,6 +53,18 @@ describe('the player and their own trucks', () => {
     expect(Object.values(me.weaponOrders).filter((o) => o.targetId === hauler.id)).toEqual([]);
   });
 
+  it('never picks the hauler while a group truck is also in reach', () => {
+    const w = chaosHighwayWorld();
+    const truck = groupTruckBeside(w);
+    const me = playerVehicle(w);
+    me.pos = { x: haulerOf(w).pos.x + 3, y: haulerOf(w).pos.y };
+    w.player.autoFire = true;
+    assignAutoOrders(w);
+    const targets = Object.values(me.weaponOrders).map((o) => o.targetId);
+    expect(targets).toContain(truck.id);
+    expect(targets).not.toContain(haulerOf(w).id);
+  });
+
   it('loads a save with a gun aimed at the hauler without that order', () => {
     const w = chaosHighwayWorld();
     const truck = groupTruckBeside(w);
@@ -61,6 +74,40 @@ describe('the player and their own trucks', () => {
     me.weaponOrders[guns[1] ?? 'other'] = { targetId: truck.id, aim: 'body' };
     repairContent(w);
     expect(Object.values(me.weaponOrders).map((o) => o.targetId)).toEqual([truck.id]);
+  });
+});
+
+function farGroupTruck(w: World): Vehicle {
+  const truck = groupTruckBeside(w);
+  const hauler = haulerOf(w);
+  const me = playerVehicle(w);
+  me.pos = { x: hauler.pos.x, y: hauler.pos.y + 26 };
+  me.speed = 0;
+  truck.pos = { x: me.pos.x, y: me.pos.y - 8 };
+  for (const part of mountedParts(truck, 'weapon')) part.hp = 0;
+  return truck;
+}
+
+describe('gun truck auto fire on Chaos Highway', () => {
+  it('fires on a group truck that hunts the hauler and has not shot at it', () => {
+    const w = chaosHighwayWorld();
+    const truck = farGroupTruck(w);
+    const me = playerVehicle(w);
+    w.player.autoFire = true;
+    assignAutoOrders(w);
+    const targets = Object.values(me.weaponOrders).map((o) => o.targetId);
+    expect(targets.length).toBeGreaterThan(0);
+    expect(new Set(targets)).toEqual(new Set([truck.id]));
+    const after = endTurn(w, () => {});
+    expect(after.events.some((e) => e.t === 'shot' && e.shooter === me.id)).toBe(true);
+  });
+
+  it('holds fire with auto fire off', () => {
+    const w = chaosHighwayWorld();
+    farGroupTruck(w);
+    w.player.autoFire = false;
+    assignAutoOrders(w);
+    expect(playerVehicle(w).weaponOrders).toEqual({});
   });
 });
 

@@ -4,7 +4,7 @@ import type { BakedMap } from '../sim/terrain';
 import { carriedWorld, type Carried, type CarriedItem, type CarriedPaint, type CarriedPart, type CarriedRun } from '../sim/world';
 import { mapAt } from '../sim/highway';
 import type { Rot, World } from '../sim/types';
-import type { SlotId } from './save-slots';
+import { autosaveOf, autosaveSlot, type SlotId } from './save-slots';
 import { savedMisfit, savedRevisionsOf, savedRunId, saveOf, storedSave, writeSave } from './save';
 import { LAYOUTS_2_34 } from './save-layouts-2-34';
 import { relaidTrucks_1_2, withWideMg_42_43 } from './save-migrations';
@@ -416,6 +416,10 @@ export function carriedSave(slots: SaveSlots, slot: SlotId, icarus: BakedMap, ki
 
 export function rescueSave(slots: SaveSlots, slot: SlotId, icarus: BakedMap, kit: StartKit, freshSeed: () => number, freshRunId: () => string, savedAt: number): Carry | null {
   const carried = carriedSave(slots, slot, icarus, kit, freshSeed, freshRunId);
-  if (carried) writeSave(slots, slot, carried.world, carried.runId, savedAt);
+  if (!carried) return null;
+  const kind = autosaveOf(slot)?.kind ?? (slot === 'auto' || slot === 'day' ? slot : null);
+  const target = kind === null ? slot : autosaveSlot(kind, carried.runId);
+  writeSave(slots, target, carried.world, carried.runId, savedAt);
+  if (target !== slot) slots.remove(slot);
   return carried;
 }
