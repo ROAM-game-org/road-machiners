@@ -163,6 +163,7 @@ describe('timed scavenging search', () => {
     w.vehicles[0].pos = { x: 60, y: 60 };
     const npc = addVehicle(w, 'independent', 'scout', ['stockEngine'], { x: 10, y: 10 });
     npc.brain = npcBrain('scavenger', npc.pos, ['scavenger']);
+    npc.brain.goals = [{ kind: 'scavenge', targetId: spot.id, destination: { ...spot.pos }, phase: 'travel', reason: 'collectSalvage' }];
     for (const key of Object.keys(NPCS)) w.spawnTimer[key] = Number.MAX_SAFE_INTEGER;
     npc.pos = { x: spot.pos.x + propReach(spot) + 1, y: spot.pos.y };
     npc.heading = Math.PI;
