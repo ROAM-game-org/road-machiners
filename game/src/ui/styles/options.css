@@ -49,3 +49,22 @@
   font-size: var(--text-dense);
   text-shadow: var(--hud-print-coal-edge);
 }
+.options .option-caption {
+  margin: var(--space-1) 0 0;
+  color: var(--ink-muted);
+  font-size: var(--text-caption);
+}
+.options .option-caption[hidden] {
+  display: none;
+}
+#ui:not(.narrow) .options {
+  width: calc(var(--panel-m) * 2 + var(--space-6));
+  column-count: 2;
+  column-gap: var(--space-6);
+}
+#ui:not(.narrow) .options h3 {
+  column-span: all;
+}
+#ui:not(.narrow) .options section {
+  break-inside: avoid;
+}

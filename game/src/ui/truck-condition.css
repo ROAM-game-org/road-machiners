@@ -174,3 +174,8 @@
 .truck-condition.magnified .condition-stage {
   will-change: transform;
 }
+#ui.no-blur .truck-condition {
+  background: var(--cond-panel-flat);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}

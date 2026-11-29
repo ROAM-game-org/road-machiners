@@ -1876,3 +1876,7 @@
   color: var(--hud-print-coal);
   text-shadow: var(--hud-print-coal-edge);
 }
+
+#ui.no-blur .gun-screen {
+  filter: none;
+}

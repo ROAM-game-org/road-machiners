@@ -17,6 +17,7 @@ import { liveNear, Particles, type ParticleLook } from './particles/particles';
 import { newWake, stepWake, WakeTracker, type WakeMover, type WakeState } from './particles/wake';
 import type { VehicleView } from './vehicle';
 import { TUNING } from './inkTuning';
+import { graphics, scaledBudget } from '../../ui/graphics-settings';
 
 const S = PHYSICS.metersPerTile;
 
@@ -298,7 +299,7 @@ class SmokeCloudsView {
     ageOut(this.views, shown, nowMs, SMOKE_LOOK.dissolve.ms);
     for (const c of shown.values()) (this.views.get(c.id) ?? this.makeView(world, views, c, madeThisTurn(clock, 'smoke', c.id), nowMs)).cloud = c;
     const { movers, dt } = this.views.size > 0 ? this.wake.update(positionsOf(views), nowMs) : { movers: [], dt: 0 };
-    const share = Math.floor(SMOKE_LOOK.cardBudget / Math.max(1, this.views.size));
+    const share = Math.max(1, Math.floor(scaledBudget(SMOKE_LOOK.cardBudget, graphics().dust.value()) / Math.max(1, this.views.size)));
     for (const view of this.views.values()) {
       view.limit = Math.min(TUNING.fxInk.value >= INK_DUST_LAYER ? view.puffs.length : softPuffCount(view.cloud), share);
       place(terrain, view, { nowMs, cutaway, movers, dt });
@@ -332,7 +333,8 @@ function positionsOf(views: ReadonlyMap<string, VehicleView>): Map<string, { x: 
 }
 
 function softPuffCount(c: SmokeCloud): number {
-  return Math.min(SMOKE_LOOK.maxPuffs, Math.round(SMOKE_LOOK.basePuffs + SMOKE_LOOK.puffsPerArea * c.r * c.r));
+  const puffs = Math.min(SMOKE_LOOK.maxPuffs, Math.round(SMOKE_LOOK.basePuffs + SMOKE_LOOK.puffsPerArea * c.r * c.r));
+  return scaledBudget(puffs, graphics().dust.value());
 }
 
 export function puffsOf(c: SmokeCloud): Puff[] {

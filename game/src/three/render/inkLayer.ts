@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { densityScale, graphics } from '../../ui/graphics-settings';
 import { frameTarget } from './frameTarget';
 import { FIRE_PAINT, FIRE_RIM, fireUniforms } from './fireInk';
 import { TUNING } from './inkTuning';
@@ -245,7 +246,8 @@ export class InkLayer {
     if (into) this.size.set(into.width, into.height);
     else renderer.getDrawingBufferSize(this.size);
     if (this.sceneTarget.width !== this.size.x || this.sceneTarget.height !== this.size.y) this.sceneTarget.setSize(this.size.x, this.size.y);
-    this.densitySize.set(Math.max(1, Math.round(this.size.x * DENSITY_SCALE)), Math.max(1, Math.round(this.size.y * DENSITY_SCALE)));
+    const scale = densityScale(DENSITY_SCALE, graphics().dust.value());
+    this.densitySize.set(Math.max(1, Math.round(this.size.x * scale)), Math.max(1, Math.round(this.size.y * scale)));
     for (const p of this.passes) p.fit(this.densitySize);
   }
 }

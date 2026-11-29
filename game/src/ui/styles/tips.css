@@ -5,7 +5,7 @@
   border-color: var(--accent-warm);
   color: var(--accent);
 }
-#ui:has(:is(.dialog:not(.modal), .confirm-dialog)) > .top-center > .tip {
+#ui:has(:is(.dialog:not(.modal), .confirm-dialog, .options)) > .top-center > .tip {
   visibility: hidden;
 }
 #ui .touch-tip {
