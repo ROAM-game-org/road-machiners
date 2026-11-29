@@ -39,7 +39,7 @@ async function setup(page) {
     w.shops.nose.stock = stock;
     w = c.setMoney(w, 4);
     g.apply(w);
-    g.town.open();
+    g.screens.town.open();
   });
   await page.waitForSelector('.town-page [data-town-go]', { timeout: 90000 });
   await garage(page, 'buyParts');
