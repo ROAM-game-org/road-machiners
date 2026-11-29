@@ -407,7 +407,7 @@ export function endTurn(
 
 export const LIVE_SPREAD: readonly ((w: World) => void)[] = [advanceEngineHeat, advanceDust, clearPiles, renewSalvage, renewRelics, fadeCraters, consumeSupplies, healPlayer, leakFuel, driftStanding, discoverSites, spawnNpcs, advanceSunward, advanceShops, advanceProduction];
 
-export type OpenedTurn = { troubleBefore: ReturnType<typeof troubleOf>; gaps: ReturnType<typeof huntGaps>; combatStart: number; spread: boolean; settled: Set<GameEvent>; worn: Set<string> };
+export type OpenedTurn = { troubleBefore: ReturnType<typeof troubleOf>; gaps: ReturnType<typeof huntGaps>; combatStart: number; spread: boolean; settled: Set<GameEvent>; driven: Set<string>; followed: Set<string> };
 
 export function endTurnInPlace(
   world: World,
@@ -450,7 +450,7 @@ function openSecond(w: World, planNpcs: (w: World) => void, spread: boolean): Op
   settleAims(w);
   const combatStart = w.combat.now;
   beginTimedCombat(w, w.combat, PHYSICS.turnSeconds * 1000);
-  return { troubleBefore, gaps, combatStart, spread, settled: new Set(), worn: new Set() };
+  return { troubleBefore, gaps, combatStart, spread, settled: new Set(), driven: new Set(), followed: new Set() };
 }
 
 export function settleWrecksNow(w: World, opened: OpenedTurn, fresh: readonly GameEvent[]): void {
@@ -473,9 +473,9 @@ export function closeTurn(w: World, opened: OpenedTurn): void {
   completeCombatMovement(w, combatStart);
   closeTimedCombat(w, w.combat);
   if (!shopNear(w)) w.player.townPatched = false;
-  followTower(w);
+  followTower(w, opened.followed);
   caltropHits(w);
-  applyWear(w, opened.worn);
+  applyWear(w, opened.driven);
   spillDeadCells(w);
   run(advanceEngineHeat);
   run(advanceDust);

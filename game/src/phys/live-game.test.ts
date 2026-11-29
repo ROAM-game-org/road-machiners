@@ -329,6 +329,45 @@ describe('LiveGame', () => {
     expect(Math.hypot(live.world.vehicles[0].pos.x - start.x, live.world.vehicles[0].pos.y - start.y)).toBeLessThan(0.3);
   });
 
+  it('moves a towed player behind the tower every step, with a frame for the screen, and does not jump it at the close', () => {
+    const w = scene();
+    const [me, tower] = w.vehicles;
+    tower.pos = { x: me.pos.x + 4, y: me.pos.y };
+    tower.heading = 0;
+    me.heading = 0;
+    tower.order = { kind: 'through', dest: { x: 120, y: me.pos.y }, pace: 3 };
+    addState(w, 'drag', tower.id, me.id, { kind: 'drag', drop: { x: 120, y: me.pos.y } });
+    const live = started(w);
+    live.advance(TURN_STEPS, null);
+    let moves = 0;
+    let last = { ...live.world.vehicles[0].pos };
+    for (let step = 1; step < TURN_STEPS; step++) {
+      live.advance(1, null);
+      const now = live.world.vehicles[0].pos;
+      if (now.x !== last.x || now.y !== last.y) moves++;
+      expect(Object.keys(live.latestFrames())).toContain(me.id);
+      last = { ...now };
+    }
+    expect(moves).toBeGreaterThan(TURN_STEPS / 2);
+    const beforeClose = { ...live.world.vehicles[0].pos };
+    expect(live.advance(1, null).closed).toHaveLength(1);
+    const afterClose = live.world.vehicles[0].pos;
+    expect(Math.hypot(afterClose.x - beforeClose.x, afterClose.y - beforeClose.y)).toBeLessThan(0.5);
+  });
+
+  it('burns fuel every step while driving, before the second closes', () => {
+    const live = started(scene());
+    const fuel = () => getResources(live.world, live.world.vehicles[0]).fuel;
+    live.advance(10, GAS);
+    const drops: number[] = [];
+    for (let step = 0; step < 20; step++) {
+      const before = fuel();
+      live.advance(1, GAS);
+      drops.push(before - fuel());
+    }
+    expect(drops.every((d) => d > 0)).toBe(true);
+  });
+
   it('stops stepping while a radio call is open and resumes once it ends', () => {
     const w = scene();
     const live = started(w);

@@ -1,6 +1,9 @@
 import { CHASSIS } from '../data/chassis';
 import { NPCS } from '../data/npcs';
 import { wearAlong } from '../sim/wear';
+import { burnFuel } from '../sim/resources';
+import { bendField } from '../sim/rig';
+import { vehicleById } from '../sim/damage';
 import { waveGear } from '../sim/chaos-highway';
 import { truckMoney } from '../sim/chaos-highway-director';
 import { dropGearSource, gearKey, generateNpcLoadout, openGear, useGearSource, type GearAsk, type GearSource, type NpcLoadout } from '../sim/npc-loadout';
@@ -13,13 +16,13 @@ import { buildCellsAround, prepareRouteTerrain, WARM_RING } from '../sim/nav/lay
 import { warmRoutes } from '../sim/path';
 import { record, timed } from '../perf';
 import { hasTimedFire, scheduleChangedOrder, settledSavedSecond, type TimedRecord } from '../sim/timed-combat';
-import { isOnRope } from '../sim/tow';
-import type { GameEvent, Vehicle, World } from '../sim/types';
+import { followTowerStep, isOnRope } from '../sim/tow';
+import type { GameEvent, Pose, Vehicle, World } from '../sim/types';
 import { dist, type Vec } from '../sim/vec';
 import { closeTurn, LIVE_SPREAD, openLiveSecond, playerCanAct, settleWrecksNow, type OpenedTurn } from '../sim/world';
 import type { Crash } from './contacts';
 import { buildDrive, freeDrive, placeMoved, type Break, type Drive, type Stick, type TurnResult } from './drive';
-import { blendFrames, toMap, TURN_STEPS, type VehicleFrame } from './frames';
+import { blendFrames, frameBend, headingOf, restFrame, toMap, TURN_STEPS, type VehicleFrame } from './frames';
 import { LiveRun } from './live-run';
 import { applyCrashes, applyTurn, diffObstacles, exploreAlongTrail, exploreSight, LIVE_SIGHT_STEP, sameData, sightAlong, warmRadii, type LiveSight, type ObstacleSync, type TurnState } from './turn';
 import { inQuestLanguage } from '../sim/quests';
@@ -50,6 +53,7 @@ export class LiveGame {
   private readonly drive: Drive;
   private readonly run: LiveRun;
   private open: OpenSecond | null = null;
+  private ropeFrames: Record<string, VehicleFrame> = {};
   private sightFrom: Vec | null = null;
   private readonly warmups: ((deadline: number) => boolean)[];
   private untilRoads: number;
@@ -132,7 +136,7 @@ export class LiveGame {
   }
 
   latestFrames(): Record<string, VehicleFrame> {
-    return Object.fromEntries(this.run.cars.map((c) => [c.v.id, this.run.stepFrames(c.v.id).latest]));
+    return { ...this.ropeFrames, ...Object.fromEntries(this.run.cars.map((c) => [c.v.id, this.run.stepFrames(c.v.id).latest])) };
   }
 
   frameOf(id: string, alpha: number): VehicleFrame | null {
@@ -184,7 +188,8 @@ export class LiveGame {
     const playerId = this.w.player.vehicleId;
     const hand = this.handOf(stick);
     timed('live-physics', () => this.run.step((id) => (id === playerId ? hand : null)));
-    timed('live-wear', () => this.wearStep(second));
+    timed('live-drive', () => this.driveStep(second));
+    timed('live-tow', () => this.towStep(second));
     if (this.applyNewCrashes(second) || this.w.combat.pendingWrecks.length > 0) this.settleWrecks(second);
     this.collect(second, news);
     timed('live-sight', () => this.sample(news));
@@ -264,12 +269,26 @@ export class LiveGame {
     return true;
   }
 
-  private wearStep(second: OpenSecond): void {
+  private driveStep(second: OpenSecond): void {
     for (const c of this.run.cars) {
       const { previous, latest } = this.run.stepFrames(c.v.id);
-      wearAlong(this.w, c.v, [toMap(previous.pos), toMap(latest.pos)]);
-      second.opened.worn.add(c.v.id);
+      const from = toMap(previous.pos);
+      const to = toMap(latest.pos);
+      wearAlong(this.w, c.v, [from, to]);
+      burnFuel(this.w, c.v, dist(from, to));
+      second.opened.driven.add(c.v.id);
     }
+  }
+
+  private towStep(second: OpenSecond): void {
+    const moved = followTowerStep(this.w, (id) => this.stepPath(id), second.opened.followed);
+    this.ropeFrames = Object.fromEntries(moved.map((id) => [id, restFrame(this.w, vehicleById(this.w, id))]));
+  }
+
+  private stepPath(id: string): Pose[] | null {
+    if (!this.run.cars.some((c) => c.v.id === id)) return null;
+    const { previous, latest } = this.run.stepFrames(id);
+    return [previous, latest].map((f) => ({ ...toMap(f.pos), heading: headingOf(f.rot), ...bendField(frameBend(f)) }));
   }
 
   private settleWrecks(second: OpenSecond): void {
@@ -320,7 +339,7 @@ export class LiveGame {
   private closeSecond(second: OpenSecond, news: LiveStepNews): LiveSecondClosed {
     const w = this.w;
     const result = this.run.takeSecond();
-    applyTurn(w, { ...result, crashes: result.crashes.slice(second.crashesApplied).filter((c) => this.bothHere(c)), landings: result.landings.filter((l) => this.here(l.vehicle)), breaks: result.breaks.filter((b) => this.here(b.vehicle)) });
+    applyTurn(w, { ...result, crashes: result.crashes.slice(second.crashesApplied).filter((c) => this.bothHere(c)), landings: result.landings.filter((l) => this.here(l.vehicle)), breaks: result.breaks.filter((b) => this.here(b.vehicle)) }, second.opened.driven);
     if (this.drive.bodies[w.player.vehicleId] === undefined) exploreAlongTrail(w);
     closeTurn(w, second.opened);
     this.collect(second, news);

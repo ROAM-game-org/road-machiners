@@ -484,12 +484,30 @@ export function dropStrandedTowers(world: World): void {
   }
 }
 
-export function followTower(world: World): void {
-  for (const tow of ropes(world)) follow(vehicleById(world, tow.holder), vehicleById(world, tow.other));
+export function followTower(world: World, followed: ReadonlySet<string> = new Set()): void {
+  for (const tow of ropes(world)) {
+    const tower = vehicleById(world, tow.holder);
+    if (!followed.has(tow.other)) follow(tower, vehicleById(world, tow.other), tower.trail);
+  }
 }
 
-function follow(tower: Vehicle, towed: Vehicle): void {
-  if (tower.trail.length === 0) throw new Error(`Tower ${tower.id} has no trail to follow`);
+export function followTowerStep(world: World, pathOf: (towerId: string) => readonly Pose[] | null, followed: Set<string>): string[] {
+  const moved: string[] = [];
+  for (const tow of ropes(world)) {
+    const path = pathOf(tow.holder);
+    if (!path) continue;
+    const towed = vehicleById(world, tow.other);
+    const before = followed.has(towed.id) ? towed.trail : [poseOf(towed)];
+    follow(vehicleById(world, tow.holder), towed, path);
+    towed.trail = [...before, ...towed.trail.slice(1)];
+    followed.add(towed.id);
+    moved.push(towed.id);
+  }
+  return moved;
+}
+
+function follow(tower: Vehicle, towed: Vehicle, path: readonly Pose[]): void {
+  if (path.length === 0) throw new Error(`Tower ${tower.id} has no trail to follow`);
   const axles = axlesOf(frontBody(towed.chassisId));
   const towedFront = axles.front / PHYSICS.metersPerTile;
   const towedRear = axles.rear / PHYSICS.metersPerTile;
@@ -499,11 +517,11 @@ function follow(tower: Vehicle, towed: Vehicle): void {
   const start = poseOf(towed);
   let front = axlePoint(start, towedFront);
   let rear = axlePoint(start, towedRear);
-  let prevHitch = hitchPoint(tower.chassisId, tower.trail[0]);
+  let prevHitch = hitchPoint(tower.chassisId, path[0]);
   let last = start;
   const trail: Pose[] = [start];
-  for (let i = 1; i < tower.trail.length; i++) {
-    const hitch = hitchPoint(tower.chassisId, tower.trail[i]);
+  for (let i = 1; i < path.length; i++) {
+    const hitch = hitchPoint(tower.chassisId, path[i]);
     ({ front, rear } = trailerStep(front, rear, hitch, bar, TOW.takeUp * dist(hitch, prevHitch), towedFront - towedRear));
     prevHitch = hitch;
     const heading = bearing(rear, front);

@@ -425,13 +425,9 @@ export function exploreAlongTrail(w: World): void {
   exploreSight(w, sightAlong(w, playerVehicle(w).trail));
 }
 
-export function applyTurn(w: World, r: TurnResult): void {
+export function applyTurn(w: World, r: TurnResult, fuelBurned: ReadonlySet<string> = new Set()): void {
   applyBreaks(w, r);
-  for (const v of w.vehicles) {
-    if (w.combat.active && w.combat.destroyedAt[v.id] !== undefined) continue;
-    const frames = r.frames[v.id];
-    if (frames) applyDriven(w, r, v, frames);
-  }
+  for (const v of w.vehicles) applyDrivenOf(w, r, v, fuelBurned);
   applyCrashes(w, r.crashes);
   applyLandings(w, r);
   for (const t of r.tears) tearLine(w, t.line);
@@ -458,7 +454,13 @@ function applyBreaks(w: World, r: TurnResult): void {
   for (const b of r.breaks) breakProp(w, b.prop, b.vehicle, toTilesPerTurn(b.impact));
 }
 
-function applyDriven(w: World, r: TurnResult, v: Vehicle, frames: TurnResult['frames'][string]): void {
+function applyDrivenOf(w: World, r: TurnResult, v: Vehicle, fuelBurned: ReadonlySet<string>): void {
+  if (w.combat.active && w.combat.destroyedAt[v.id] !== undefined) return;
+  const frames = r.frames[v.id];
+  if (frames) applyDriven(w, r, v, frames, fuelBurned.has(v.id));
+}
+
+function applyDriven(w: World, r: TurnResult, v: Vehicle, frames: TurnResult['frames'][string], fuelBurned: boolean): void {
   if (v.brain) delete v.brain.farRoute;
   const s = bodyState(r.next, v.id);
   const start = poseOf(v);
@@ -471,7 +473,7 @@ function applyDriven(w: World, r: TurnResult, v: Vehicle, frames: TurnResult['fr
   else releaseHold(v);
   setDownIfStuck(w, v);
   v.trail = trailOf(start, frames);
-  burnFuel(w, v, pathLength(v.trail));
+  if (!fuelBurned) burnFuel(w, v, pathLength(v.trail));
   settleSetSpeed(v, startSpeed);
   settleOrder(w, v, r.results[v.id]);
 }
