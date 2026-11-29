@@ -385,7 +385,7 @@
 }
 
 /* Shop tabs carry an icon beside the label. */
-.town-shop > .tabs .icon {
+.town-band > .tabs .icon {
   width: var(--icon-m);
   height: var(--icon-m);
 }
@@ -1338,9 +1338,6 @@
 }
 #ui .screen-line:disabled:hover {
   background: none;
-}
-.town-truck > .truck-switch {
-  padding-top: 0;
 }
 @container (max-width: 440px) {
   .paint-tab {
