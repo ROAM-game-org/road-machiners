@@ -11,7 +11,7 @@ export class Magnifier {
   private fitted = false;
 
   refit(fitPxPerMeter: number, closestPxPerMeter: number): void {
-    this.maximum = Math.max(1, positive(closestPxPerMeter, "closest density") / positive(fitPxPerMeter, "fit density"));
+    this.maximum = Math.max(1, positive(closestPxPerMeter, "closestDensity") / positive(fitPxPerMeter, "fitDensity"));
     this.fitted = true;
     this.ratio = Math.min(this.ratio, this.maximum);
   }

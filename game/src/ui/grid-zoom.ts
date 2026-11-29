@@ -9,9 +9,9 @@ function finitePoint(point: Point, what: string): Point {
 
 export function anchored(ratio: number, point: Point, scroll: Point, pad: Point): Point {
   if (!Number.isFinite(ratio) || ratio <= 0) throw new Error(`Grid zoom: the ratio is ${ratio}, not a positive number`);
-  finitePoint(point, "the anchor");
-  finitePoint(scroll, "the scroll");
-  finitePoint(pad, "the padding");
+  finitePoint(point, "anchor");
+  finitePoint(scroll, "scroll");
+  finitePoint(pad, "padding");
   return {
     x: (scroll.x + point.x - pad.x) * ratio + pad.x - point.x,
     y: (scroll.y + point.y - pad.y) * ratio + pad.y - point.y,
@@ -43,7 +43,7 @@ export class GridZoom {
   }
 
   zoomAt(factor: number, point: Point, scroll: Point, pad: Point): Point {
-    finitePoint(point, "the zoom point");
+    finitePoint(point, "zoomPoint");
     return anchored(this.magnifier.zoomBy(factor), point, scroll, pad);
   }
 
