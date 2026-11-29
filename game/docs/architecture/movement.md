@@ -242,6 +242,17 @@ A chassis with a `coupling` is a rig: a driven front unit and a towed rear unit 
 - `game.ts` commits a prepared turn only after playback finishes and while advancement is still requested. Replanning invalidates stale results.
 - The next turn is prepared during playback and begins in the frame the last one ends, with the leftover time carried over.
 
+## Live play
+
+- In live play the turn worker owns the world. `LiveWorker` in `src/phys/live-game.ts` steps Rapier at 60 Hz and runs the rule tick, `closeTurn()` then `openLiveSecond()`, every `TURN_STEPS` steps. The screen never runs rules.
+- Each tick reply carries one entry per step: the frames of every live truck, combat records, crashes, prop breaks, sight and events. An entry carries a world stream when the second closes, and the last entry of a tick carries one when a command, an event or a new second came since the last stream. The stream is the list of changed fields between the worker world and its shadow copy, from `streamOps()`, so a quiet tick sends nothing and the whole world crosses only on pause.
+- `LiveHost` in `src/three/live-host.ts` applies a stream with `streamedWorld()`, which copies each object along a changed path, so an older world or vehicle the UI holds never changes under it. It plays `CONFIG.liveBufferSteps` steps behind the newest step.
+- A UI command goes to the worker as a patch, and the host shows the confirmed world with every unconfirmed patch replayed on top. A stream carries the count of patches the worker applied, which drops them from that list.
+- The host's `removed` list holds the trucks removed in the last closed second and in the open one, so a shot still in flight can name its target after the close.
+- Rules that must feel instant run on the step they happen. Crash damage applies on the crash step. A weapon order given mid-second fires its unspent rounds for that second at once, from `scheduleChangedOrder()`, never more than the gun's rounds in a second. A truck a command removes mid-second loses its body at once.
+- NPC thinking and far trucks are spread over the second by `spreadOverSecond()`. Spawns run at the middle step, apart from the rule tick at the end.
+- Route cells build in steps between their blocks, from `stepCell()` in `src/sim/nav/cells.ts`, so the background warm-up stops at its `PERF.routes` time slice. A route that needs a cell still builds it whole at once.
+
 ## Travel speed
 
 - `Travel` holds the picked travel speed as an index into `CONFIG.travelSpeeds`. The speed control beside the turn button sets it through the `UiHost` hooks `travelSpeedIndex()`, `travelPlaySpeed()` and `stepTravelSpeed()`.
