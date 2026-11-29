@@ -133,6 +133,11 @@ export function* worldViewPieces(world: World, host: WorldViewHost): Generator<s
   return { sightLimit, scopes, craters, siteLights, obstacles, fog, shade, streamer, groundMaterial };
 }
 
+export function compileDayAndNight(shaders: ShaderWarmup, vehicleLights: VehicleLights, siteLights: SiteLights): void {
+  shaders.compileScene();
+  vehicleLights.withNightPools(() => siteLights.withNightPool(() => shaders.compileScene()));
+}
+
 export type NamedTexture = [name: string, texture: THREE.Texture];
 
 export type FirstFrameHost = {

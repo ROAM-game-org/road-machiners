@@ -142,6 +142,16 @@ export class SiteLights {
     this.hollow?.sync(world && hollowLampsLit(world) ? this.level : 0);
   }
 
+  withNightPool(compile: () => void): void {
+    const filled = this.slots.length > 0;
+    if (!filled) this.fill();
+    try {
+      compile();
+    } finally {
+      if (!filled) this.clear();
+    }
+  }
+
   private castFrom(spot: THREE.SpotLight, index: number): void {
     const casts = this.shadowsOn && index < this.shadowSlots;
     spot.castShadow = casts;
