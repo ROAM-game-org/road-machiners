@@ -83,6 +83,9 @@ import {
   footprint,
   cellUnder,
   GridScale,
+  truckArea,
+  keysCoverGrid,
+  lowered,
   pxStyle,
   rectOf,
   drawnReach,
@@ -91,6 +94,7 @@ import {
   type Reach,
   type PixelRect,
 } from "./inventory-draw";
+import { ScreenZoom } from "./inventory-zoom";
 import { fillGhost, garageLooks, pivotPx, type GarageLooks } from "./garage-draw";
 import { fuelLiters } from "./units";
 import { getSearchAction } from "./hud-readout";
@@ -140,6 +144,16 @@ export class InventoryView {
   private error: Msg | null = null;
   private gridEl: HTMLElement | null = null;
   private root: HTMLElement = el("div", { class: "inv-view" });
+  private readonly zoom = new ScreenZoom(
+    {
+      redraw: () => this.onChange(),
+      truckBox: () => truckArea(this.scale.mine),
+      partHeld: () => this.drag !== null,
+      cancelPresses: () => this.cancelGestures(),
+      cancelPressOf: (id) => this.cancelPressOf(id),
+    },
+    this.root,
+  );
   private inspection = el("div", { class: "inv-inspection" });
   private keys = el("div", { class: "inv-keys" });
   private costs = el("div", { class: "inv-costs" });
@@ -190,15 +204,49 @@ export class InventoryView {
     if (this.scale.holds(key)) {
       this.markStore(box, this.scale.storePlace);
       this.render();
+      this.zoom.settle();
       return;
     }
     if (this.head) box.style.removeProperty("height");
     this.scale.reset();
     this.reach = NO_REACH;
+    this.zoom.fitting = true;
+    this.zoom.reserve = 0;
     this.render();
     if (this.root.querySelector(".inv-truck") === null) throw new Error("Inventory view is not rendered");
+    this.fitPlain(box, key);
+    if (this.keysCoverTruck()) {
+      this.zoom.reserve = this.keysRow();
+      this.fitPlain(box, key);
+    }
+    this.zoom.measureBox();
+    this.zoom.refit(this.scale.fitPxPerMeter);
+    this.zoom.fitting = false;
+    this.render();
+    this.zoom.settle();
+  }
+
+  private fitPlain(box: HTMLElement, key: string): void {
     if (this.head) this.fitBench(box, key);
     else this.fitHosted(box, key);
+  }
+
+  private keysCoverTruck(): boolean {
+    const grid = this.gridEl?.getBoundingClientRect();
+    const keys = this.zoom.keys.getBoundingClientRect();
+    if (!grid || keys.width === 0) return false;
+    return keysCoverGrid({ left: grid.left, top: grid.top, width: grid.width, height: grid.height }, { left: keys.left, top: keys.top, width: keys.width, height: keys.height });
+  }
+
+  private keysRow(): number {
+    const keys = this.zoom.keys.getBoundingClientRect();
+    const screen = this.root.querySelector(".inv-truck")?.getBoundingClientRect();
+    if (!screen) throw new Error("Inventory view has no truck screen");
+    return uiSize().toLayer(keys.height + (screen.bottom - keys.bottom));
+  }
+
+  resetZoom(): void {
+    this.zoom.reset();
   }
 
   private fitKeyOf(box: HTMLElement): string {
@@ -214,7 +262,8 @@ export class InventoryView {
     const truck = truckMeters(me.chassisId, gridOf(me));
     const height = bandedHeight(box, this.root) ?? gridSize(this.scale.mine).height - overflowIn(scrollAncestor(box) ?? box, this.root);
     const narrow = uiRoot().classList.contains("narrow");
-    const layout = narrow ? stackedLayout(height, truck) : chooseLayout(this.hostedRooms(box, height), truck);
+    const free = height - this.zoom.reserve;
+    const layout = narrow ? stackedLayout(free, truck) : chooseLayout(lowered(this.hostedRooms(box, height), this.zoom.reserve), truck);
     this.scale.apply(key, layout, null);
     this.markStore(box, layout.store);
     this.render();
@@ -236,11 +285,11 @@ export class InventoryView {
     const me = this.shown(w);
     this.root.classList.toggle("short-layer", uiSize().layerSize().height < SHORT_LAYER);
     const rooms = benchRooms(frame, this.root, this.gridEl);
-    const layout = chooseLayout(rooms, truckMeters(me.chassisId, gridOf(me)));
+    const layout = chooseLayout(lowered(rooms, this.zoom.reserve), truckMeters(me.chassisId, gridOf(me)));
     this.scale.apply(key, layout, this.targetLayout(w, layout));
     this.render();
     this.refitTarget(w, layout, key);
-    trimFrame(frame, rooms[0].height - gridSize(this.scale.mine).height);
+    trimFrame(frame, lowered(rooms, this.zoom.reserve)[0].height - gridSize(this.scale.mine).height);
     uiRoot().style.setProperty("--inv-frame-w", `${frame.offsetWidth}px`);
   }
 
@@ -263,12 +312,14 @@ export class InventoryView {
   }
 
   setLoot(stockId: string | null): void {
+    this.zoom.reset();
     this.loot = stockId;
     this.truck = null;
     this.looking = false;
   }
 
   setTruck(vehicleId: string | null, mode: "downed" | "look"): void {
+    this.zoom.reset();
     this.truck = vehicleId;
     this.looking = mode === "look";
     this.loot = null;
@@ -284,14 +335,16 @@ export class InventoryView {
     const g = gridOf(me);
     this.showSelection(w);
     this.looks = garageLooks(this.host.garageRenders?.() ?? null, w, me, this.otherItems(w), this.truck);
-    const grid = gridEl(g, me.chassisId, this.scale.measure(me, true), this.looks.own, this.selection(w));
+    const grid = gridEl(g, me.chassisId, this.scale.measure(me, true, this.zoom.magnify), this.looks.own, this.selection(w));
     grid.append(...this.gridItems(w, me));
     this.gridEl = grid;
     this.showFan(me, this.selectedGun(me));
     this.drawPreview(grid, me);
     const error = this.error ? el("div", { class: "bad" }, this.error) : el("div");
     if (!this.loot) this.lootKeys.replaceChildren();
+    this.zoom.markKeys();
     this.root.replaceChildren(this.head ? this.benchEl(w, this.head, grid, error) : this.hostedEl(w, grid, error));
+    this.zoom.settle();
     return this.root;
   }
 
@@ -300,7 +353,7 @@ export class InventoryView {
     return el(
       "div",
       { class: "inv-wrap" },
-      el("div", { class: "inv-truck" }, el("div", { class: "truck-shell" }, grid)),
+      el("div", { class: "inv-truck" }, this.zoom.pan(el("div", { class: "truck-shell" }, grid)), this.zoom.keys),
       el("div", { class: "inv-side screen-block" }, this.costs, ...this.jobBlock(w), this.inspection, error),
       stores.length > 0 ? el("div", { class: "inv-store screen-block", "data-drop": "storage" }, ...stores) : null,
     );
@@ -315,7 +368,7 @@ export class InventoryView {
     const budget = budgetGroup(w, me, this.selection(w)?.item ?? null);
     const two = this.scale.columns === 2;
     const name = el("h3", { class: "inv-truck-name tape screen-tape" }, chassisName(chassisDef(me.chassisId).id));
-    const middle = el("div", { class: "inv-middle" }, el("div", { class: "inv-band" }, two ? head.title : null), name, el("div", { class: "inv-truck" }, grid));
+    const middle = el("div", { class: "inv-middle" }, el("div", { class: "inv-band" }, two ? head.title : null), name, el("div", { class: "inv-truck" }, this.zoom.pan(grid), this.zoom.keys));
     const close = el("div", { class: "inv-band close-band" }, head.close);
     return two ? this.twoColumns(w, me, middle, close, budget, error) : this.threeColumns(w, me, head, middle, close, budget, error);
   }
@@ -528,6 +581,7 @@ export class InventoryView {
   showTruck(id: string | null): void {
     if (this.gridTruck === id) return;
     this.gridTruck = id;
+    this.zoom.reset();
     this.plan = {};
     this.error = this.selectedItem = null;
     this.preview = null;
@@ -1061,6 +1115,29 @@ export class InventoryView {
       return null;
     const at = cellUnder(this.scale.mine, this.gridEl, cx, cy);
     return { x: at.x - this.drag.grab.x, y: at.y - this.drag.grab.y, rot: this.drag.item.rot };
+  }
+
+  private cancelGestures(): void {
+    this.endPress();
+    this.tap = null;
+    this.pressedCell = null;
+    this.root.querySelectorAll(".holding").forEach((node) => node.classList.remove("holding"));
+    const d = this.drag;
+    this.endHold();
+    if (!d) return;
+    this.drag = null;
+    d.ghost.remove();
+    this.onChange();
+  }
+
+  private cancelPressOf(pointerId: number): void {
+    if (this.tap?.pointerId === pointerId) this.tap = null;
+    if (this.holdId === pointerId && this.drag === null) {
+      this.endPress();
+      this.endHold();
+      this.pressedCell = null;
+      this.root.querySelectorAll(".holding").forEach((node) => node.classList.remove("holding"));
+    }
   }
 
   private onCancel(e: PointerEvent): void {

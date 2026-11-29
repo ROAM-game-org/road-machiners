@@ -5,7 +5,7 @@ import { PERK_NUMBERS, SKILL_EFFECTS } from '../data/skills';
 import { corePart, coreParts, mountedParts } from './grid';
 import type { Vehicle, World } from './types';
 import { addState } from './states';
-import { canOverdrive, fuelCap, groundSpeed, gunDraw, gunDrag, inOverdrive, isStranded, maxSpeedSteps, plainFuelPerTile, plainMaxSpeed, workingEngineCapacity, suppliesCap, vehicleStats, gunReach } from './stats';
+import { canOverdrive, fuelCap, groundSpeed, gunDraw, gunDrag, inOverdrive, isStranded, maxSpeedSteps, plainFuelPerTile, plainMaxSpeed, workingEngineCapacity, suppliesCap, vehicleStats, gunReach, driveStats, withSteadyStats } from './stats';
 import { endTurn } from './world';
 import { CHASSIS } from '../data/chassis';
 import { PARTS, type EngineDef, type StoreDef, type UtilityDef } from '../data/parts';
@@ -584,5 +584,30 @@ describe('the battery', () => {
     battery!.hp = 0;
     expect(workingEngineCapacity(v)).toBeCloseTo(workingEngineCapacity(plain.v)!);
     expect(plainFuelPerTile(w, v)).toBeCloseTo(plainFuelPerTile(plain.w, plain.v));
+  });
+});
+
+describe('steady stats for one decision', () => {
+  it('gives the same stats as a fresh read, to copies that only moved, and fresh stats to a truck with other items', () => {
+    const w = emptyWorld();
+    const v = addVehicle(w, 'scrapjaw', 'scout', ['mg', 'stockEngine'], { x: 40, y: 40 });
+    const fresh = vehicleStats(w, v);
+    const moved = { ...v, pos: { x: 50, y: 44 }, heading: 1, speed: 3 };
+    const stripped = { ...v, items: v.items.filter((it) => it.kind !== 'part' || it.part.defId !== 'mg') };
+    const read = withSteadyStats(w, () => ({ first: vehicleStats(w, v), moved: vehicleStats(w, moved), drive: driveStats(w, moved), stripped: vehicleStats(w, stripped) }));
+    expect(read.first).toEqual(fresh);
+    expect(read.moved).toBe(read.first);
+    expect(read.drive).toEqual(driveStats(w, v));
+    expect(read.stripped.weapons).toHaveLength(0);
+    expect(vehicleStats(w, v)).not.toBe(read.first);
+  });
+
+  it('refuses to answer for a later turn than the one it began on', () => {
+    const w = emptyWorld();
+    const v = addVehicle(w, 'scrapjaw', 'scout', ['stockEngine'], { x: 40, y: 40 });
+    expect(() => withSteadyStats(w, () => {
+      w.turn += 1;
+      return driveStats(w, v);
+    })).toThrow(/turn/);
   });
 });

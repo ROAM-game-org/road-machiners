@@ -280,6 +280,10 @@ export function hookLine(world: World, playing: { before: World; hookedLines: Se
   if (line) playing.hookedLines.add(line.id);
 }
 
+export function targetsShotBy(events: readonly GameEvent[], shooter: string): ReadonlySet<string> {
+  return new Set(events.flatMap((e) => (e.t === "shot" && e.shooter === shooter ? [e.target] : [])));
+}
+
 export function shotAimsOf(events: readonly GameEvent[]): Map<string, string> {
   return new Map(events.flatMap((e) => (e.t === "shot" ? [[gunKey(e.shooter, e.weapon), e.target] as const] : [])));
 }
