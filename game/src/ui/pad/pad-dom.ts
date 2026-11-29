@@ -337,6 +337,10 @@ export function stepTab(at: Point, step: 1 | -1): boolean {
 const RADIAL_RADIUS_SHARE = 0.32;
 const RADIAL_GAP_PX = 8;
 
+export function itemInHand(): boolean {
+  return document.querySelector(".inv-ghost") !== null;
+}
+
 export class PadReticle {
   private readonly node = el("div", { class: "pad-reticle", "aria-hidden": "true" });
   private cap = el("span", { class: "pad-reticle-cap" });
@@ -350,10 +354,12 @@ export class PadReticle {
     this.show(false);
   }
 
-  clickLabel(button: string): void {
-    if (this.capText === button) return;
-    this.capText = button;
-    const next = el("span", { class: "pad-reticle-cap" }, verbatim(button));
+  clickLabel(button: string, turnsWith: string | null): void {
+    const text = turnsWith ?? button;
+    if (this.capText === text) return;
+    this.capText = text;
+    this.node.classList.toggle("turning", turnsWith !== null);
+    const next = el("span", { class: "pad-reticle-cap" }, ...(turnsWith ? [el("span", { class: "key" }, verbatim(turnsWith)), t("inv.rotate")] : [verbatim(button)]));
     this.cap.replaceWith(next);
     this.cap = next;
   }

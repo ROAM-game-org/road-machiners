@@ -314,17 +314,31 @@ async function leavingReleasesTurn(pad) {
   if (held) pad.fail('leaving pad mode with A held kept the turn key held');
 }
 
+async function turnsTheDraggedItem(pad) {
+  const ghost = pad.page.locator('.inv-ghost');
+  const before = await ghost.boundingBox();
+  if ((await pad.page.locator('.pad-reticle-cap').textContent()) !== 'XRotate') pad.fail('the reticle did not say that X turns the dragged item');
+  await pad.shot('drag');
+  await pad.press('x');
+  await pad.frames(4);
+  const after = await ghost.boundingBox();
+  if ((before.width > before.height) === (after.width > after.height)) pad.fail(`X did not turn the dragged item: ${Math.round(before.width)}x${Math.round(before.height)} then ${Math.round(after.width)}x${Math.round(after.height)}`);
+}
+
 async function heldADragsAnItem(pad) {
   await pad.press('y');
   await pad.frames(3);
-  const box = await pad.page.locator('.inventory-screen .inv-item[data-item-id]:not(.fixed):not(.mounted)').first().boundingBox();
-  if (!box) return pad.fail('the inventory shows no item to drag');
+  const items = await pad.page.locator('.inventory-screen .inv-item[data-item-id]:not(.fixed)').all();
+  const boxes = await Promise.all(items.map((item) => item.boundingBox()));
+  const box = boxes.find((b) => b && Math.abs(b.width - b.height) > 8);
+  if (!box) return pad.fail('the inventory shows no oblong item to drag and turn');
   await pad.steerTo(box.x + box.width / 2, box.y + box.height / 2);
   await pad.setButton('a', true);
   await pad.page.waitForTimeout(900);
   await pad.frames(2);
   if (!(await pad.page.locator('.inv-ghost').isVisible())) pad.fail('holding A on an item did not pick it up');
   await pad.tilt([0.6, 0, 0, 0], 6);
+  await turnsTheDraggedItem(pad);
   await pad.setButton('a', false);
   await pad.frames(3);
   if (await pad.page.locator('.inv-ghost').count()) pad.fail('letting go of A did not drop the item');

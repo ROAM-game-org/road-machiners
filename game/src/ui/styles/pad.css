@@ -48,8 +48,12 @@ html.pad * {
   font: var(--text-body) var(--font-hud);
   white-space: nowrap;
 }
-.pad-reticle.on-target > .pad-reticle-cap {
+.pad-reticle.on-target > .pad-reticle-cap,
+.pad-reticle.turning > .pad-reticle-cap {
   display: block;
+}
+.pad-reticle-cap > .key {
+  margin-right: var(--space-2);
 }
 .pad-reticle.pressed {
   background: var(--accent-wash);

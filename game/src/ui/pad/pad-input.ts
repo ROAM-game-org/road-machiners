@@ -1,6 +1,6 @@
 import { PAD } from "../../config";
 import { setPadMode } from "../input-mode";
-import { controlTargets, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, storyOnTop, screensNow, besideSidePanel, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, canScroll, pressKey, scrollAt, sendKey, stepTab, uncovered, zoomAt } from "./pad-dom";
+import { controlTargets, itemInHand, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, storyOnTop, screensNow, besideSidePanel, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, canScroll, pressKey, scrollAt, sendKey, stepTab, uncovered, zoomAt } from "./pad-dom";
 import {
   cycledTarget,
   framesActive,
@@ -40,6 +40,7 @@ const DIRECTIONS: Partial<Record<PadButton, Point>> = { up: { x: 0, y: -1 }, dow
 const CYCLE: Partial<Record<PadButton, 1 | -1>> = { lb: -1, rb: 1 };
 const ZOOM: Partial<Record<PadButton, number>> = { up: -1, down: 1 };
 const WORLD_ACTIONS: Partial<Record<PadButton, "menu" | "cycleSpeed">> = { menu: "menu", right: "cycleSpeed" };
+const TURN_ITEM_LABEL = "X";
 const SCROLL_NUDGE_PX = 120;
 const CLICK_LABEL: Record<PadPlace, string> = { world: "RT", screen: "A" };
 const NAVIGATES: ReadonlySet<PadButton> = new Set(["up", "down", "left", "right", "lb", "rb"]);
@@ -140,8 +141,12 @@ export class PadInput {
     this.targets = this.targetsIn(place);
     if (moved || this.entering) this.arrive(place, moved);
     this.place = place;
-    this.reticle.clickLabel(CLICK_LABEL[place]);
+    this.reticle.clickLabel(CLICK_LABEL[place], this.turnLabel());
     this.follow();
+  }
+
+  private turnLabel(): string | null {
+    return this.press.pressing() && itemInHand() ? TURN_ITEM_LABEL : null;
   }
 
   private placeNow(): PadPlace {
