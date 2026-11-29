@@ -101,6 +101,10 @@ export class LiveHost {
     return new Promise((resolve) => this.syncWaiters.push(resolve));
   }
 
+  aheadMs(): number {
+    return (Math.max(0, this.newest - this.clock) * 1000) / PHYSICS.stepsPerSecond / this.scale;
+  }
+
   synced(): boolean {
     return this.inSync;
   }

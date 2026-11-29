@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { easedStopMs, easedStopSteps, heldPlayMs, PlayClock, playbackFrameCapMs } from './play-clock';
+import { easedStopMs, easedStopSteps, heldPlayMs, PlayClock, playbackFrameCapMs, SpacePause } from './play-clock';
 
 const EASE = 100;
 const CLOCK = { stopMs: EASE, startMs: EASE, stopFolds: 3 };
@@ -166,5 +166,56 @@ describe('playback frame cap', () => {
     const frames = [16, 120, 60, 170, 33];
     const played = frames.reduce((sum, ms) => sum + frame(clock, (c) => c.coast(heldPlayMs(ms, false, playbackFrameCapMs(2, HITCH, TURN)), true, 2)), 0);
     expect(played).toBeCloseTo(2 * frames.reduce((a, b) => a + b, 0), 5);
+  });
+});
+
+const PAUSE_EASE = { stopMs: 1000, startMs: 350, stopFolds: 3 };
+const PAUSE_FRAME_MS = 1000 / 60;
+const PAUSE_AHEAD_MS = 100;
+
+function paced(pace: SpacePause, frames: number, spacePaused: boolean, held = false) {
+  return Array.from({ length: frames }, () => pace.frame(PAUSE_FRAME_MS, spacePaused, held, PAUSE_AHEAD_MS));
+}
+
+describe("space pause", () => {
+  it("slows time down over the stop ease instead of stopping at once", () => {
+    const pace = new SpacePause(new PlayClock(PAUSE_EASE));
+    paced(pace, 60, false);
+    const stopping = paced(pace, 70, true);
+    expect(stopping[0]).toEqual({ ms: expect.any(Number), paused: false });
+    expect(stopping[0].ms).toBeGreaterThan(0.9 * PAUSE_FRAME_MS);
+    expect(stopping[20].ms).toBeLessThan(stopping[0].ms);
+    expect(stopping.at(-1)).toEqual({ ms: PAUSE_FRAME_MS, paused: true });
+  });
+
+  it("pauses the sim once the slow time left fits in the steps already ahead, and plays those out slowly", () => {
+    const pace = new SpacePause(new PlayClock(PAUSE_EASE));
+    paced(pace, 60, false);
+    const stopping = paced(pace, 70, true);
+    const first = stopping.findIndex((f) => f.paused);
+    expect(first).toBeGreaterThan(0);
+    expect(stopping.slice(first).every((f) => f.paused)).toBe(true);
+    const slowAfter = stopping.slice(first).filter((f) => f.ms < PAUSE_FRAME_MS);
+    expect(slowAfter.length).toBeGreaterThan(5);
+    const playedAfter = slowAfter.reduce((sum, f) => sum + f.ms, 0);
+    expect(playedAfter).toBeLessThanOrEqual(PAUSE_AHEAD_MS + PAUSE_FRAME_MS);
+    expect(playedAfter).toBeGreaterThan(0.8 * PAUSE_AHEAD_MS);
+  });
+
+  it("eases back up to full speed after a resume", () => {
+    const pace = new SpacePause(new PlayClock(PAUSE_EASE));
+    paced(pace, 60, false);
+    paced(pace, 70, true);
+    const starting = paced(pace, 30, false);
+    expect(starting[0].paused).toBe(false);
+    expect(starting[0].ms).toBeLessThan(0.2 * PAUSE_FRAME_MS);
+    expect(starting.at(-1)!.ms).toBeCloseTo(PAUSE_FRAME_MS, 5);
+  });
+
+  it("pauses at once while time is held by something other than Space, and runs at full speed after", () => {
+    const pace = new SpacePause(new PlayClock(PAUSE_EASE));
+    paced(pace, 60, false);
+    expect(pace.frame(PAUSE_FRAME_MS, false, true, PAUSE_AHEAD_MS)).toEqual({ ms: PAUSE_FRAME_MS, paused: true });
+    expect(pace.frame(PAUSE_FRAME_MS, false, false, PAUSE_AHEAD_MS).ms).toBeCloseTo(PAUSE_FRAME_MS, 5);
   });
 });

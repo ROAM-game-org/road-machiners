@@ -23,7 +23,7 @@ import type { DrawnGround } from './render/groundShader';
 import { PLAY_EASE } from '../config';
 import { reportError } from './crash';
 import type { GpuContext } from './gpu-context';
-import { PlayClock } from './play-clock';
+import { PlayClock, SpacePause } from './play-clock';
 import { CameraRig } from './render/camera';
 import { refreshShadows, VehicleLights } from './render/daylight';
 import { ShaderWarmup } from './shader-errors';
@@ -37,6 +37,7 @@ export type SceneCore = {
   ground: THREE.Group;
   props: THREE.Group;
   play: PlayClock;
+  pace: SpacePause;
   vehicleLights: VehicleLights;
 };
 
@@ -49,7 +50,8 @@ export function sceneCore(surface: WebGLSurface, gpu: GpuContext, view: HTMLElem
   renderer.domElement.classList.add('view');
   const rig = new CameraRig(renderer.domElement);
   const shaders = new ShaderWarmup(renderer, scene, () => rig.camera, reportError, gpu);
-  return { renderer, scene, rig, shaders, ground: new THREE.Group(), props: new THREE.Group(), play: new PlayClock(PLAY_EASE), vehicleLights };
+  const play = new PlayClock(PLAY_EASE);
+  return { renderer, scene, rig, shaders, ground: new THREE.Group(), props: new THREE.Group(), play, pace: new SpacePause(play), vehicleLights };
 }
 
 export type WorldViewHost = {

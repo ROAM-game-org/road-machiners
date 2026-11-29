@@ -65,6 +65,10 @@ export class PlayClock {
     return this.thisFrameMs;
   }
 
+  stopLeftMs(): number {
+    return this.stop.leftShare(this.rate) * this.stopEaseMs;
+  }
+
   isMoving(): boolean {
     return this.rate > 0;
   }
@@ -113,4 +117,19 @@ export function easedStopMs(ease: Pick<Ease, "stopMs" | "stopFolds">): number {
 
 export function easedStopSteps(ease: Pick<Ease, "stopMs" | "stopFolds">, stepsPerSecond: number): number {
   return Math.ceil((easedStopMs(ease) / 1000) * stepsPerSecond);
+}
+
+export type PacedFrame = { ms: number; paused: boolean };
+
+export class SpacePause {
+  constructor(private readonly clock: PlayClock) {}
+
+  frame(realMs: number, spacePaused: boolean, heldElsewhere: boolean, aheadMs: number): PacedFrame {
+    this.clock.beginFrame(heldElsewhere);
+    if (heldElsewhere) return { ms: realMs, paused: true };
+    this.clock.coast(realMs, !spacePaused, 1);
+    const moving = this.clock.isMoving();
+    const paused = spacePaused && (!moving || this.clock.stopLeftMs() <= aheadMs);
+    return { ms: moving ? this.clock.frameMs() : realMs, paused };
+  }
 }

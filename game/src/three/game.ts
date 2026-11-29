@@ -174,6 +174,7 @@ export class Game {
   private readonly reveal = new CallReveal();
   private frames: Record<string, VehicleFrame> = {};
   private readonly liveKeys: LiveKeys;
+  private readonly spacePause: SceneCore["pace"];
   private readonly path: WorldViews["path"];
   private spacePaused = false;
   private reloading = false;
@@ -235,7 +236,7 @@ export class Game {
   private readonly saves: GameSaves;
 
   constructor(run: Run, private readonly view: HTMLElement, overlay: HTMLElement, player: SoundPlayer, readonly music: CombatMusic, private readonly soundSettings: SoundSettings, radio: RadioPanel, core: SceneCore, readonly gpu: GpuContext, private readonly live: LiveHost, tracks: MusicTracks, views: WorldViews) {
-    ({ renderer: this.renderer, scene: this.scene, rig: this.rig, shaders: this.shaders, ground: this.ground, props: this.props, vehicleLights: this.vehicleLights } = core);
+    ({ renderer: this.renderer, scene: this.scene, rig: this.rig, shaders: this.shaders, pace: this.spacePause, ground: this.ground, props: this.props, vehicleLights: this.vehicleLights } = core);
     this.trucks = new TruckViews(this.scene, this.rebuilds);
     this.picker = new PointerPicker({ world: () => this.world, hit: (x, y, object) => this.rig.hitDistance(x, y, object), views: this.trucks.views, visible: (v) => this.isVehicleVisible(v), radiusPick: (x, y) => this.pickVehicle(x, y)?.id ?? null });
     this.gpu.onRestored(() => this.screens.inventory.render());
@@ -355,10 +356,6 @@ export class Game {
 
   debugScreenOf(x: number, y: number): { x: number; y: number } {
     return this.rig.screenOf(groundPoint(this.world.terrain, { x, y }));
-  }
-
-  debugOwnTruckHit(x: number, y: number): boolean {
-    return this.rig.hitDistance(x, y, this.trucks.views.get(playerVehicle(this.world).id)?.root ?? null) !== null;
   }
 
   debugView(x: number, y: number, zoom: number): void {
@@ -893,8 +890,10 @@ export class Game {
     this.uiStale = true;
   }
 
-  private timePaused(): boolean {
-    return this.spacePaused || this.reloading || this.holdsTime() || this.turnRefused() || this.death.isShown();
+  private timePaused(): boolean { return this.spacePaused || this.pausedElsewhere(); }
+
+  private pausedElsewhere(): boolean {
+    return this.reloading || this.holdsTime() || this.turnRefused() || this.death.isShown();
   }
 
   private holdsTime(): boolean {
@@ -925,7 +924,8 @@ export class Game {
 
   private advanceLive(dt: number): number {
     if (!this.liveRunning) return 0;
-    const news = timed("live-frame", () => this.live.frame(dt, this.liveKeys.stick(), this.timePaused(), CONFIG.travelSpeeds[this.speedIndex]));
+    const pace = this.spacePause.frame(dt, this.spacePaused, this.pausedElsewhere(), this.live.aheadMs());
+    const news = timed("live-frame", () => this.live.frame(pace.ms, this.liveKeys.stick(), pace.paused, CONFIG.travelSpeeds[this.speedIndex]));
     this.world = this.live.world;
     if (news.worldChanged && news.boundaries === 0) this.panelsStale = true;
     if (news.propsChanged) this.refreshProps();
