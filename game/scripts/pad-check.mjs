@@ -141,6 +141,19 @@ async function radialSwitchesLights(pad) {
 
 const HORN_ON_RADIAL = [-1, 0, 0, 0];
 
+async function radialKeepsThePickAsTheStickReturns(pad) {
+  const lit = (await pad.world()).headlights;
+  await pad.setButton('y', true);
+  await pad.page.waitForTimeout(700);
+  await pad.setAxes(LIGHTS_ON_RADIAL);
+  await pad.frames(3);
+  await pad.setAxes([0, 0, 0, 0]);
+  await pad.frames(3);
+  await pad.setButton('y', false);
+  await pad.frames(3);
+  if ((await pad.world()).headlights === lit) pad.fail('a radial pick was lost because the stick returned before Y was let go');
+}
+
 async function radialHonks(pad) {
   await pad.setButton('y', true);
   await pad.page.waitForTimeout(700);
@@ -408,7 +421,7 @@ async function termTipOpensUnderTheReticle(pad) {
   await pad.page.evaluate(() => document.querySelector('#term-fixture').remove());
 }
 
-const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialHonks, dpadStepsSpeed, tipClosesWhenTheReticleLeavesForTheWorld, termTipOpensUnderTheReticle, partTipClosesWhenTheReticleLeaves, radialShowsJournal, dpadZoomsTheMap, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
+const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialKeepsThePickAsTheStickReturns, radialHonks, dpadStepsSpeed, tipClosesWhenTheReticleLeavesForTheWorld, termTipOpensUnderTheReticle, partTipClosesWhenTheReticleLeaves, radialShowsJournal, dpadZoomsTheMap, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
 
 async function bClosesTipFirst(pad) {
   const tip = pad.page.locator('.panel.tip');

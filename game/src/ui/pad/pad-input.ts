@@ -37,6 +37,7 @@ export type PadWorld = {
 };
 
 type Gamepads = () => readonly (Gamepad | null)[];
+type PadSample = { frame: PadFrame; edges: PadEdges };
 
 const DIRECTIONS: Partial<Record<PadButton, Point>> = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 const CYCLE: Partial<Record<PadButton, 1 | -1>> = { lb: -1, rb: 1 };
@@ -44,6 +45,7 @@ const ZOOM: Partial<Record<PadButton, number>> = { up: -1, down: 1 };
 const TURN_ITEM_LABEL = "X";
 const SCROLL_NUDGE_PX = 120;
 const CLICK_LABEL: Record<PadPlace, string> = { world: "RT", screen: "A" };
+const WAKE_ONLY: ReadonlySet<PadButton> = new Set(["a", "rt"]);
 const NAVIGATES: ReadonlySet<PadButton> = new Set(["up", "down", "left", "right", "lb", "rb"]);
 
 export class PadInput {
@@ -71,6 +73,8 @@ export class PadInput {
   private steered = false;
   private sideShown = false;
   private waking = new Set<PadButton>();
+  private samples: PadSample[] = [];
+  private picked: number | null = null;
   private clicking: PadButton | null = null;
   private turning: PadButton | null = null;
   private last = 0;
@@ -80,8 +84,9 @@ export class PadInput {
   start(): void {
     emulatePadCapture();
     for (const type of ["pointermove", "pointerdown", "keydown", "wheel"]) window.addEventListener(type, (e) => e.isTrusted && this.leave(), true);
-    const loop = (now: number): void => {
-      this.tick(now);
+    window.setInterval(() => this.sample(performance.now()), PAD.sampleMs);
+    const loop = (): void => {
+      this.tick(performance.now());
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
@@ -96,18 +101,32 @@ export class PadInput {
     if (this.active) this.reticle.draw();
   }
 
+  private sample(now: number): void {
+    const frame = readPads(this.pads(), PAD);
+    const edges = this.tracker.step(frame, now);
+    if (edges.pressed.length + edges.released.length + edges.heldNow.length > 0) this.samples.push({ frame, edges });
+  }
+
   private step(now: number): void {
     const dt = Math.min(100, now - this.last);
     this.last = now;
-    const frame = readPads(this.pads(), PAD);
-    if (!this.active && !framesActive(frame) && !framesActive(this.tracker.frame())) return;
-    const edges = this.awake(this.tracker.step(frame, now));
+    this.sample(now);
+    for (const sample of this.samples.splice(0)) this.take(sample, now);
+    const frame = this.tracker.frame();
     if (framesActive(frame)) this.enter(frame);
     if (!this.active) return;
     this.refresh(now);
-    if (this.radial.isOpen()) return this.steerRadial(frame, edges);
-    this.runEdges(edges);
+    if (this.radial.isOpen()) return this.aimRadial(frame);
     this.steer(frame, dt);
+  }
+
+  private take({ frame, edges }: PadSample, now: number): void {
+    const woken = this.awake(edges);
+    if (framesActive(frame)) this.enter(frame);
+    if (!this.active) return;
+    this.refresh(now);
+    if (this.radial.isOpen()) return this.steerRadial(frame, woken);
+    this.runEdges(woken);
   }
 
   private awake(edges: PadEdges): PadEdges {
@@ -118,7 +137,7 @@ export class PadInput {
   private enter(frame: PadFrame): void {
     if (this.active) return;
     this.active = true;
-    this.waking = new Set(frame.down);
+    this.waking = new Set([...frame.down].filter((button) => WAKE_ONLY.has(button)));
     this.entering = true;
     this.reticle.show(true);
     setPadMode(true);
@@ -396,16 +415,21 @@ export class PadInput {
   }
 
   private steerRadial(frame: PadFrame, edges: PadEdges): void {
-    const pick = radialPick(frame.left, RADIAL_ENTRIES.length, PAD.radialPick);
-    this.radial.highlight(pick);
+    this.aimRadial(frame);
     if (edges.pressed.includes("b")) return this.closeRadial();
     if (!edges.released.some((r) => r.button === "y")) return;
     this.closeRadial();
-    const entry = pick === null ? null : RADIAL_ENTRIES[pick];
+    const entry = this.picked === null ? null : RADIAL_ENTRIES[this.picked];
     if (entry) pressKey(entry);
   }
 
+  private aimRadial(frame: PadFrame): void {
+    this.picked = radialPick(frame.left, RADIAL_ENTRIES.length, PAD.radialPick) ?? this.picked;
+    this.radial.highlight(this.picked);
+  }
+
   private openRadial(): void {
+    this.picked = null;
     this.radial.open();
     this.reticle.show(false);
   }

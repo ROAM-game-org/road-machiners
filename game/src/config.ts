@@ -23,6 +23,7 @@ export const PAD = {
   scrollPxPerS: 900,
   zoomStep: 240,
   radialPick: 0.5,
+  sampleMs: 8,
   targetRefreshMs: 150,
   worldRefreshMs: 500,
 };
