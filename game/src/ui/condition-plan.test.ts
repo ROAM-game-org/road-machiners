@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { partDef } from '../data/parts';
 import { baseGrid, itemCells } from '../sim/grid';
@@ -22,23 +23,23 @@ describe('planRects', () => {
     expect(plan.height).toBeCloseTo(grid.h * cell.h);
   });
 
-  it('puts the front row at the bottom', () => {
+  it('puts the front row at the top', () => {
     const cell = cellsOf('scout');
     const front: PlanPart = { id: 'front', x: 1, y: 0, w: 1, h: 1 };
     const grid = baseGrid('scout');
     const rear: PlanPart = { id: 'rear', x: 1, y: grid.h - 1, w: 1, h: 1 };
     const { rects } = planRects('scout', [front, rear], PX);
     const [frontRect, rearRect] = rects;
-    expect(frontRect.y).toBeGreaterThan(rearRect.y);
-    expect(frontRect.y + frontRect.h).toBeCloseTo(planRects('scout', [], PX).height);
+    expect(frontRect.y).toBeCloseTo(0);
+    expect(rearRect.y + rearRect.h).toBeCloseTo(planRects('scout', [], PX).height);
     expect(frontRect.h).toBeCloseTo(cell.h);
   });
 
   it('covers exactly the cells of a part wider than one cell', () => {
     const cell = cellsOf('scout');
-    const { rects, width } = planRects('scout', [{ id: 'wide', x: 1, y: 2, w: 2, h: 1 }], PX);
+    const { rects } = planRects('scout', [{ id: 'wide', x: 1, y: 2, w: 2, h: 1 }], PX);
     expect(rects[0].w).toBeCloseTo(2 * cell.w);
-    expect(rects[0].x + rects[0].w).toBeCloseTo(width - cell.w);
+    expect(rects[0].x).toBeCloseTo(cell.w);
   });
 
   it('throws on a part outside the chassis grid', () => {
@@ -75,6 +76,23 @@ describe('ConditionPlan', () => {
     const plan = new ConditionPlan(truck.chassisId, [top, wheel], PX);
     const center = plan.centerOf(wheel.part.id);
     expect(plan.partAt(center.x, center.y)).toBe('top-part');
+  });
+
+  it('finds a part in the second column at the center of its box', () => {
+    const plan = new ConditionPlan(truck.chassisId, items, PX);
+    const second = items.find((it) => itemCells(it).every((c) => c.x === 1) && !items.some((o) => o !== it && itemCells(o).some((c) => itemCells(it).some((d) => d.x === c.x && d.y === c.y))));
+    expect(second).toBeDefined();
+    const center = plan.centerOf(second!.part.id);
+    expect(center.x).toBeGreaterThan(cellsOf(truck.chassisId).w);
+    expect(plan.partAt(center.x, center.y)).toBe(second!.part.id);
+  });
+
+  it('has no turn left in its styles or its code', () => {
+    const css = readFileSync(new URL('./truck-condition.css', import.meta.url), 'utf8');
+    const code = readFileSync(new URL('./condition-plan.ts', import.meta.url), 'utf8');
+    expect(css).not.toContain('cond-plan-turned');
+    expect(css).not.toContain('rotate(180deg)');
+    expect(code).not.toContain('cond-plan-turned');
   });
 
   it('knows every condition part and no other', () => {

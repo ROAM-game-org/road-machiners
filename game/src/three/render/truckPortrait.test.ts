@@ -12,7 +12,7 @@ import type { Vehicle } from '../../sim/types';
 import { maxHp } from '../../sim/wear';
 import { HONEST_READBACK, REFUSED_READBACK, fakeGpu } from '../../test/fake-gpu';
 import { bare, lineWithArmor } from '../../test/gun-clearance-kit';
-import { PORTRAIT_KEEP, PORTRAIT_TILT_DEG, TruckPortraits, captureAll, chassisSize, warmUp, glassMeshes, neutralizeReds, pristineOf, type BuildPortrait, type Portrait, type PortraitWait } from './truckPortrait';
+import { PORTRAIT_KEEP, PORTRAIT_VIEW, GARAGE_SUN_AT, TruckPortraits, drawnMeshes, settledCamera, captureAll, chassisSize, warmUp, glassMeshes, neutralizeReds, pristineOf, type BuildPortrait, type Portrait, type PortraitWait } from './truckPortrait';
 import { VehicleView } from './vehicle';
 
 const isCabDef = (def: ReturnType<typeof partDef>): boolean => def.kind === 'core' && def.role === 'cab';
@@ -318,8 +318,7 @@ describe('truck portrait scene on every chassis', () => {
     });
     const own = new Set(solid.map((m) => m.userData.partId).filter(Boolean));
     const cabIds = new Set(conditionItems(v).filter((it) => isCabDef(partDef(it.part.defId))).map((it) => it.part.id));
-    const tilt = THREE.MathUtils.degToRad(PORTRAIT_TILT_DEG);
-    const toward = new THREE.Vector3(-Math.sin(tilt), -Math.cos(tilt), 0);
+    const toward = PORTRAIT_VIEW.toward;
     const caster = new THREE.Raycaster();
     for (const item of conditionItems(v)) {
       if (own.has(item.part.id)) continue;
@@ -335,6 +334,22 @@ describe('truck portrait scene on every chassis', () => {
       expect(seen, `${item.part.defId} on ${id}`).toBe(true);
     }
     view.dispose();
+  });
+
+  it.each(Object.keys(CHASSIS))('%s: the portrait is drawn nose up with grid column 0 on the left', (id) => {
+    const { v } = bare(id);
+    const view = new VehicleView(pristineOf(v), false, PAINT.standard, 'portrait');
+    view.root.updateMatrixWorld(true);
+    const { camera } = settledCamera(drawnMeshes(view.root));
+    const shown = (x: number, z: number) => new THREE.Vector3(x, 0, z).project(camera);
+    expect(shown(1, 0).y).toBeGreaterThan(shown(-1, 0).y);
+    expect(shown(0, -0.5).x).toBeLessThan(shown(0, 0.5).x);
+    expect(PORTRAIT_VIEW.toward.x).toBeGreaterThan(0);
+    view.dispose();
+  });
+
+  it('turns the sun with the camera and leaves the garage sun alone', () => {
+    expect(PORTRAIT_VIEW.sunAt).toEqual([-GARAGE_SUN_AT[0], GARAGE_SUN_AT[1], -GARAGE_SUN_AT[2]]);
   });
 
   it.each(Object.keys(CHASSIS))('%s: the wheels carry their wheel part id', (id) => {
