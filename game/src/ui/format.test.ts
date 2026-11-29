@@ -1114,9 +1114,9 @@ describe("survey contract text", () => {
     }
   });
 
-  it("raises a found place and a met survey to a toast, and keeps a surveyed site to the log", () => {
+  it("raises a met survey to a toast, and keeps a found place and a surveyed site to the log", () => {
     const c = survey([true, false]);
-    expect(isNotable({ t: "contract", contract: c, outcome: "found", site: first.id })).toBe(true);
+    expect(isNotable({ t: "contract", contract: c, outcome: "found", site: first.id })).toBe(false);
     expect(isNotable({ t: "contract", contract: survey([true, true]), outcome: "fulfilled" })).toBe(true);
     expect(isNotable({ t: "contract", contract: c, outcome: "surveyed", site: first.id })).toBe(false);
     expect(isNotable({ t: "contract", contract: c, outcome: "accepted" })).toBe(false);
