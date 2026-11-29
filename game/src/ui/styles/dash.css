@@ -1775,24 +1775,8 @@
 }
 
 #ui .info .info-zoom {
-  position: absolute;
   right: var(--hud-screen-pad-x);
   bottom: var(--hud-screen-pad-y);
-  z-index: var(--z-hud);
-  display: flex;
-  gap: var(--space-2);
-}
-
-#ui .info .info-zoom > .screen-btn {
-  width: var(--btn-h-s);
-  padding: 0;
-  display: grid;
-  place-items: center;
-}
-
-#ui .info .info-zoom .icon {
-  width: var(--icon-s);
-  height: var(--icon-s);
 }
 
 #ui .info :is(.info-content > .hud-screen, .info-draw, .hitcard) {
@@ -1875,4 +1859,8 @@
 :is(#ui, #overlay) :is(.hud-tray, .hud-panel, .hud-frame, .game-menu [role=menu], .action, .weapons-plate, .drive-plate, .stats-plate, .keys-plate) :is(.plate-label, .hud-panel-title, .menu-label, .hud-engraved, .stat-icon, .stat-unit):not(:is(.hud-screen, .tray-window) *) {
   color: var(--hud-print-coal);
   text-shadow: var(--hud-print-coal-edge);
+}
+
+#ui.no-blur .gun-screen {
+  filter: none;
 }

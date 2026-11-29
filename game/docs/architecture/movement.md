@@ -45,6 +45,7 @@ Every truck that `followsTraffic()` in `src/sim/ai.ts` obeys these rules on a ro
 - A wheel whose hub is over oil loses grip.
 - A stretched harpoon line pulls both bodies. A tear comes back in the turn result for `tearLine()`.
 - A shut-down truck gets no engine force from `vehicleStats()` and coasts.
+- With no order, `noOrderTarget()` in `src/phys/drive.ts` holds the current speed only up to the top speed from `vehicleStats()` and `fuelLimited()`. Above it, the drive brakes toward that limit, as an ordered truck does.
 - `fieldBlockers()` gives every route planner, the player's and NPCs', the ground fields its driver sees or dropped, as parked obstacles.
 
 ## Turn preparation and the path preview
@@ -75,6 +76,9 @@ Every truck that `followsTraffic()` in `src/sim/ai.ts` obeys these rules on a ro
 
 - `brakeImpulse()` in `src/sim/steering.ts` gives each step's brake: the deceleration of the brake stat (`brakeDecel()`) times mass and ground grip, cut to what reaches the target speed. A full stop always gets the whole brake. `stopDistance()` gives the matching stopping distance, which the hauler adds to its gap before it waits, and the driver plans stops with `stopDecel`, which never exceeds `brakeDecel()`.
 - `rideOf()` in `src/sim/body.ts` gives the collider center's height over flat ground at rest.
+- `settledRideOf()` in `src/sim/body.ts` gives the same height for a parked truck, whose springs have sagged `PHYSICS.truck.settledSuspension` (0.25 m) from `suspensionRest`. `settle.test.ts` pins that sag for every chassis.
+- `restSeat()` in `src/phys/seat.ts` is the one rest pose: it seats each unit on the ground by its pitch and roll at `settledRideOf()`, and `restWheelLengths()` finds each wheel's length from the ground under its hub. `restFrame()` and `trailFrames()` in `src/phys/frames.ts` build on it, and `trailFrames()` seats a key frame every 10 and blends between them. `rest-seat.test.ts` stands every drawn tire on the ground within 3 cm. A tandem copy follows its paired wheel, so it gets 6 cm.
+- The render draws every tire. A base model has no tires and nothing of it reaches below the settled ground. `dualStep` and `tandem` give the inner duals and the module axle as copies of frame wheels.
 - Each look's `comHeight` puts the center of mass at a fixed height over the ground, as `comY` in the collider frame. A bigger tire lifts the body without lifting its weight.
 - `applyTerrainGrip()` in `src/phys/drive.ts` sets wheel side friction per step from the ground and `rearSideGrip`. The rear tires hold less than the front.
 - `levelInAir()` in `src/phys/air.ts` pulls an airborne, upright unit's pitch spin toward the slope of `heightAt()` under it, capped by `PHYSICS.truck.airLevel*`. It acts only when no wheel of the truck touches, and leaves roll, yaw and takeoff to physics.
@@ -168,7 +172,7 @@ Every taste is a cost and never a block, so components and reachability do not c
 - A far trip of the player longer than `REGION.navigation.farWindow` tiles plans the coarse corridor of the whole trip. It then searches cells only up to the corridor region one window ahead, with `routeAhead()`.
 - The kept route is `partial`. At its end the truck plans the next window instead of arriving.
 - The route steers around parked trucks, around moving trucks slower than its own top speed and around trucks heading at it, within a turn's drive. A faster truck heading away pulls clear, but an oncoming one does not, so two trucks meeting head on pass each other. It holds short of any other truck and breaks the breakable props it crosses.
-- Every turn, fast or not, samples the player's sight along the drive once in `physicsMove()`, every `LIVE_SIGHT_STEP` tiles and at the end pose. That one track marks the explored tiles and is the playback fog.
+- Every turn, fast or not, samples the player's sight along the drive once in `physicsMove()`, every `LIVE_SIGHT_STEP` tiles and at the end pose. That one track marks the explored tiles and is the playback fog. Each sight frame builds its disks and its prop list once, and the tiles and the seen props share them. `canVehicleSee()` for an NPC drops a target past the radius of the widest periscope before it reads the loadout.
 - A turn and every `update()` share `player.explored` with the world before them. The first new tile copies it through `ownExplored()` in `src/sim/explored.ts`, so every writer goes through that function.
 
 ## Cheap far rules
@@ -229,6 +233,7 @@ A chassis with a `coupling` is a rig: a driven front unit and a towed rear unit 
 - `TurnPreparation` keeps one request running in the worker and only the newest wanted world queued, the same rule as the preview. It posts that world when the running request answers or fails, so a world replaced before the worker starts it is never computed. The warm-up counts as running.
 - The worker sends the timers it ran between answers, like idle route cells and camp warming under `idle`, beside the turn's own timers in the next answer.
 - Both workers run one idle warm-up: the nav layer of the player's chassis radius and of every truck within `REGION.navigation.farWindow` tiles of the player (`warmRadii()` in `src/phys/turn.ts`), one radius per slice, then the route cells of those layers within that window around the player, then the camps. Any other radius or cell is built on first use, as before the warm existed. It starts at once for a `warm` request, which carries the world and its obstacle sync, and after every answer. `PlanPreparation.warm()` sends the preview worker its terrain and a `warm` request through the preview's own `SentObstacles` at boot, so the first preview finds its layers built. Any new request ends the run, and the next run resumes on the layers already cached.
+- Route cells build in steps between their blocks, from `stepCell()` in `src/sim/nav/cells.ts`, so the background warm-up stops at its `PERF.routes` time slice. A route that needs a cell still builds it whole at once.
 - Every idle step runs through `idleStep()`. A throw there ends that idle run and posts `{ idleError }` with the worker's stack. `TurnPreparation` and `PlanPreparation` pass it to `noteIdleFailure()`, which sends it to the error report without holding saves, and leave their running and queued requests alone. Idle work only warms caches the turn rebuilds itself, so it never fails a turn or a preview. A failure of a request still fails that request.
 - Only that entry calls `startTurnWorker()`. `src/phys/turn.ts` exports and starts nothing on import, since `plan.ts` imports it and the dev server would otherwise load it twice in a worker and start two Rapier instances.
 - `initPhysics()` hands every caller one Rapier init.

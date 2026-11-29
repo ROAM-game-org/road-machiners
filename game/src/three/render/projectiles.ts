@@ -6,6 +6,7 @@ import { TIME } from '../../data/time';
 import { groundPoint, toMap, type V3 } from '../../phys/frames';
 import { PAL } from '../../render/palette';
 import type { Terrain } from '../../sim/terrain';
+import type { JetSink } from './flameJet';
 import { reelRope, Rope, ROPE_LOOK, type GroundAt } from './lines';
 import { uploadFirst } from './uploads';
 
@@ -13,7 +14,7 @@ export type Muzzle = { pos: V3; dir: V3 };
 
 export type ShotCues = { fired: (m: Muzzle) => void; landed: () => void };
 
-type Look = 'tracer' | 'shell' | 'missile' | 'grenade' | 'bolt';
+type Look = 'tracer' | 'shell' | 'missile' | 'grenade' | 'bolt' | 'jet';
 
 export type ProjectileSpec = {
   look: Look;
@@ -27,10 +28,8 @@ export type ProjectileSpec = {
   casing: CasingSize | null;
   pellets?: boolean;
   rope?: boolean;
-  flames?: boolean;
+  land?: 'blast' | 'flame';
 };
-
-export type TrailKind = 'smoke' | 'flame';
 
 export function roundSpec(spec: ProjectileSpec, k: number): ProjectileSpec {
   return spec.pellets && k > 0 ? { ...spec, casing: null } : spec;
@@ -49,7 +48,7 @@ export const PROJECTILES: Record<string, ProjectileSpec> = {
   amRifle: { look: 'tracer', speed: PROJECTILE_FLIGHT.amRifle.speed, gapMs: 0, length: 2.2, width: 0.08, color: 0xffd080, flash: 1.1, wobble: 0, casing: 'small' },
   battleRifle: { look: 'tracer', speed: PROJECTILE_FLIGHT.battleRifle.speed, gapMs: 110, length: 1.6, width: 0.06, color: 0xffd080, flash: 0.8, wobble: 0, casing: 'small' },
   flechette: { look: 'tracer', speed: PROJECTILE_FLIGHT.flechette.speed, gapMs: 70, length: 1.8, width: 0.04, color: 0xd8e0e8, flash: 0.8, wobble: 0, casing: null },
-  flamer: { look: 'tracer', speed: PROJECTILE_FLIGHT.flamer.speed, gapMs: 50, length: 0.8, width: 0.3, color: 0xff7a20, flash: 1, wobble: 0.3, casing: null, flames: true },
+  flamer: { look: 'jet', land: 'flame', speed: PROJECTILE_FLIGHT.flamer.speed, gapMs: 50, length: 0, width: 0, color: 0xff7a20, flash: 0, wobble: 0, casing: null },
   pneumobolter: { look: 'shell', speed: PROJECTILE_FLIGHT.pneumobolter.speed, gapMs: 0, length: 0.9, width: 0.08, color: 0xb8b0a0, flash: 0.4, wobble: 0, casing: null },
   slugCannon: { look: 'shell', speed: PROJECTILE_FLIGHT.slugCannon.speed, gapMs: 150, length: 0.4, width: 0.14, color: 0xffad50, flash: 1, wobble: 0, casing: 'large' },
   recoilless: { look: 'shell', speed: PROJECTILE_FLIGHT.recoilless.speed, gapMs: 0, length: 0.7, width: 0.2, color: 0xffad50, flash: 1.6, wobble: 0, casing: null },
@@ -72,7 +71,6 @@ export function projectileOf(key: string): ProjectileSpec {
 
 const GRENADE_ARC = 3;
 const SHELL_TAIL = 3;
-const FLAMER = { puffsPerSecond: 70 };
 const MISSILE = {
   swings: 1.5,
   smokePerSecond: 90,
@@ -98,11 +96,14 @@ type Flight = {
   rope: Rope | null;
   struck: boolean;
   ground: GroundAt;
+  stream: string;
+  seq: number;
+  resumed: boolean;
 };
 
 type Reel = { rope: Rope; from: THREE.Vector3; to: THREE.Vector3; age: number; ground: GroundAt };
 
-export type Launch = { spec: ProjectileSpec; muzzle: () => Muzzle; plan: RoundPlan; onFire: (m: Muzzle) => void; onLand: () => void; ground: GroundAt };
+export type Launch = { spec: ProjectileSpec; muzzle: () => Muzzle; plan: RoundPlan; onFire: (m: Muzzle) => void; onLand: () => void; ground: GroundAt; stream: string };
 
 const X_AXIS = new THREE.Vector3(1, 0, 0);
 
@@ -121,6 +122,7 @@ class ProjectileKit {
     if (spec.look === 'shell') return this.shell(spec);
     if (spec.look === 'grenade') return this.grenade(spec);
     if (spec.look === 'bolt') return this.bolt(spec);
+    if (spec.look === 'jet') return new THREE.Group();
     return this.missile(spec);
   }
 
@@ -224,8 +226,9 @@ export class Projectiles {
   private at = new THREE.Vector3();
   private ahead = new THREE.Vector3();
   private dir = new THREE.Vector3();
+  private launched = 0;
 
-  constructor(private scene: THREE.Scene, private trailAt: (p: V3, kind: TrailKind) => void) {}
+  constructor(private scene: THREE.Scene, private trailAt: (p: V3) => void, private jets: JetSink) {}
 
   launch(l: Launch): void {
     const obj = this.kit.build(l.spec);
@@ -247,6 +250,9 @@ export class Projectiles {
       rope: l.spec.rope ? new Rope() : null,
       struck: l.plan.impact === 'truck',
       ground: l.ground,
+      stream: l.stream,
+      seq: this.launched++,
+      resumed: l.plan.elapsedMs !== undefined,
     };
     this.flights.push(flight);
     if (l.plan.elapsedMs !== undefined) {
@@ -262,6 +268,7 @@ export class Projectiles {
       if (flight.rope) this.scene.remove(flight.rope.root);
     }
     this.flights = [];
+    this.jets.clear();
   }
 
   tick(dt: number): void {
@@ -274,6 +281,7 @@ export class Projectiles {
         this.scene.remove(f.obj);
         this.flights.splice(i, 1);
         this.landRope(f);
+        this.jets.landed(f.stream, f);
         f.onLand();
         continue;
       }
@@ -314,6 +322,7 @@ export class Projectiles {
   }
 
   private place(f: Flight, dt: number): void {
+    if (f.spec.look === 'jet') return this.jets.frame({ stream: f.stream, seq: f.seq, flight: f, muzzle: f.muzzle(), to: f.to, dt, resumed: f.resumed });
     const t = f.age / f.life;
     this.pointAt(f, t, this.at);
     this.pointAt(f, Math.min(1, t + 0.01), this.ahead);
@@ -321,8 +330,7 @@ export class Projectiles {
     f.obj.position.copy(this.at);
     f.obj.quaternion.setFromUnitVectors(X_AXIS, this.dir);
     if (f.spec.look === 'tracer') f.obj.scale.x = Math.min(f.spec.length, this.at.distanceTo(f.from));
-    if (f.spec.look === 'missile') this.trail(f, dt, MISSILE.smokePerSecond, 'smoke');
-    if (f.spec.flames) this.trail(f, dt, FLAMER.puffsPerSecond, 'flame');
+    if (f.spec.look === 'missile') this.trail(f, dt, MISSILE.smokePerSecond);
     if (f.rope) f.rope.set(f.from, this.at, f.from.distanceTo(this.at), f.ground);
   }
 
@@ -333,10 +341,10 @@ export class Projectiles {
     return out.addScaledVector(f.side, swing);
   }
 
-  private trail(f: Flight, dt: number, perSecond: number, kind: TrailKind): void {
+  private trail(f: Flight, dt: number, perSecond: number): void {
     for (let n = Math.floor(perSecond * dt + Math.random()); n > 0; n--) {
       const back = this.at.clone().addScaledVector(this.dir, -f.spec.length * (0.8 + Math.random() * 0.4));
-      this.trailAt({ x: back.x, y: back.y, z: back.z }, kind);
+      this.trailAt({ x: back.x, y: back.y, z: back.z });
     }
   }
 }

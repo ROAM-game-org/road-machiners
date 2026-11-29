@@ -3,6 +3,7 @@ import { perfSnapshot, ranInWorker, type PerfStat } from '../perf';
 import type { Game } from '../three/game';
 import { drawTotals, emptyBySystem, SLOW_FRAME_MS, SYSTEMS, type BenchSystem, type DrawCount, type FrameRecord, type RenderPass, type SceneReport, type SceneState } from './report';
 import { shadowRefreshOf } from '../three/render/shadowRefresh';
+import { GpuTimer } from '../three/frame-pace';
 
 export const FRAME_STEP_MS = 16.67;
 const GPU_WAIT_MS = 5000;
@@ -384,43 +385,6 @@ class UploadCounter {
 
 const UPLOADS = new UploadCounter();
 
-type TimerExtension = { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number };
-
-export class GpuTimer {
-  private readonly ext: TimerExtension | null;
-
-  constructor(private readonly gl: WebGL2RenderingContext, enabled: boolean) {
-    this.ext = enabled ? (gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerExtension | null) : null;
-  }
-
-  get available(): boolean {
-    return this.ext !== null;
-  }
-
-  begin(): WebGLQuery | null {
-    if (this.ext === null) return null;
-    const query = this.gl.createQuery();
-    this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, query);
-    return query;
-  }
-
-  end(): void {
-    if (this.ext !== null) this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
-  }
-
-  ready(query: WebGLQuery): boolean {
-    return this.gl.getQueryParameter(query, this.gl.QUERY_RESULT_AVAILABLE) === true;
-  }
-
-  read(query: WebGLQuery): number {
-    if (this.ext === null) throw new Error('The GPU timer is not available');
-    if (this.gl.getParameter(this.ext.GPU_DISJOINT_EXT)) throw new Error('The GPU timer reported a disjoint, so its results are void. Run the bench again');
-    const ms = Number(this.gl.getQueryParameter(query, this.gl.QUERY_RESULT)) / 1e6;
-    this.gl.deleteQuery(query);
-    return ms;
-  }
-}
-
 class LongTasks {
   private starts: number[] = [];
   private observer: PerformanceObserver | null = null;
@@ -508,6 +472,7 @@ export class Probe {
   private perfMark: Record<string, PerfStat> = {};
 
   constructor(private readonly game: Game) {
+    game.scaler.hold();
     this.renderer = game.renderer;
     this.gpu = new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext, !new URLSearchParams(location.search).has('notimer'));
   }

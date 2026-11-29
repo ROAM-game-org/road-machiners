@@ -32,7 +32,7 @@ Each principle has the reason behind it and a check you can run on a screenshot.
 
 6b. Night is dark and lamps do the lighting. Deep night keeps the land's own hue but is much darker than dusk, and lamps, beams, pools, flares and the reactor keep full strength, so they stand out. Trucks in sight keep a night floor so they never vanish. Why: a night where road and rocks read without a lamp makes headlights pointless. Check: with LIGHTS off the road edge a few tiles ahead is hard to see, and in the beam it is plain.
 
-7. What you see is what is there. A truck or prop sits on the drawn ground, because physics, placement and the mesh read one surface. Parts on a truck never float and never cut into the model. Cloud shadows show only under overcast, because a clear sky has no clouds. Why: a wheel sunk in the ground or a shadow with no cause breaks trust in the picture. Check: close-ups of trucks on slopes show every wheel on the ground.
+7. What you see is what is there. A truck or prop sits on the drawn ground, because physics, placement and the mesh read one surface. Parts on a truck never float and never cut into the model. Cloud shadows show only under overcast, because a clear sky has no clouds. Why: a wheel sunk in the ground or a shadow with no cause breaks trust in the picture. Check: close-ups of trucks on slopes show every wheel on the ground. A parked truck's tires stand on the ground at the settled ride, and no base model carries a baked tire to merge into it.
 
 8. Steady under the camera. Zoom and pan never change a shape, an edge or a shadow. Ground marks keep their size in meters and fade out when they get too small to draw. A mark line thinner than a pixel keeps part of one pixel's ink, so cracks, ripples and grass still read at mid zoom. The crest hairline keeps a full pixel far out and fades, so ridges still read. Detail changes only at whole zoom buckets. Why: shapes that shifted while zooming looked broken. Check: the same spot zoomed in and zoomed out, cropped to the same area, shows the same shapes.
 
@@ -56,7 +56,7 @@ A player must tell at game zoom what a truck carries and how hurt it is, without
 - Each armor family has its own color. Steel is gray, spaced armor is blue panels, scrap is rust brown, ceramic is an even pale checkerboard and cage is brown bars. Rams carry a muted ochre strip and sit at bumper level, centered on the wheel hubs and against the body.
 - The faction line is one straight line in the body paint across the middle of the side armor.
 - Cargo parts are olive crate wood, so cargo space reads apart from the body and goods stand out in it.
-- Wear darkens paint and rust toward char, one step at a time, never lighter. At 25% HP a part is 60% of the way to char. A broken part chars further on every material, loses its role color and smokes from its own place.
+- Wear darkens paint and rust toward char, one step at a time, never lighter. At 25% HP a part is 60% of the way to char. A broken part chars further on every material, loses its role color. A broken working part smokes from its own place, while broken armor only chars and dents.
 
 Check: a sheet of trucks at game zoom, where you can name each gun's role and family, each armor family and the most hurt part.
 

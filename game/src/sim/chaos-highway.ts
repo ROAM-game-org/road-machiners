@@ -1,7 +1,7 @@
 import { transformedCombat } from './timed-combat';
 import { CHAOS_HIGHWAY } from '../data/modes';
 import { GARAGE_STOCK } from '../data/market';
-import { MIN_NPC_SPEED, NPCS } from '../data/npcs';
+import { MIN_NPC_SPEED, NO_PICKUP_FLOOR, NPCS } from '../data/npcs';
 import { RULES } from '../data/rules';
 import { chassisDef } from '../data/chassis';
 import { partDef, type PartKind } from '../data/parts';
@@ -259,7 +259,7 @@ function spawnNext(world: World, run: ChaosHighwayRun, progress: number): void {
 
 export function waveGear(template: string, stretch: number, money: number): GearRules {
   const minSpeed = CHAOS_HIGHWAY.cards[template].chase ? CHAOS_HIGHWAY.chaseSpeed : MIN_NPC_SPEED;
-  return { ...openGear(NPCS[template].loadout), ...waveOf(stretch).gear, money, minSpeed, chassisFloor: minSpeed };
+  return { ...openGear(NPCS[template].loadout), ...waveOf(stretch).gear, money, minSpeed, minPickup: NO_PICKUP_FLOOR, chassisFloor: minSpeed };
 }
 
 export function spawnGroup(world: World, run: ChaosHighwayRun, group: WaveGroup, progress: number): void {

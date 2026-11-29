@@ -57,12 +57,18 @@ const LOOK = {
   skyIntensity: 1.6,
   sunColor: 0xffffff,
   sunIntensity: 2.2,
-  sunAt: [6, 20, -8],
   warmSize: { width: 8, height: 8 },
 } as const;
 
 const BYTE = 255;
-const NOSE_DOWN = new THREE.Vector3(-1, 0, 0);
+export const GARAGE_SUN_AT: readonly [number, number, number] = [6, 20, -8];
+
+const PORTRAIT_TILT_RAD = THREE.MathUtils.degToRad(LOOK.tiltDeg);
+export const PORTRAIT_VIEW = {
+  toward: new THREE.Vector3(Math.sin(PORTRAIT_TILT_RAD), -Math.cos(PORTRAIT_TILT_RAD), 0),
+  up: new THREE.Vector3(1, 0, 0),
+  sunAt: [-GARAGE_SUN_AT[0], GARAGE_SUN_AT[1], -GARAGE_SUN_AT[2]] as const,
+};
 
 type PartItem = ReturnType<typeof conditionItems>[number];
 type Drawn = THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
@@ -314,7 +320,7 @@ function keyOf(pristine: Vehicle, playerPaint: TruckPaint): string {
   return `${pristine.id}|${signatureOf(pristine, playerPaint)}`;
 }
 
-function drawnMeshes(root: THREE.Object3D): Drawn[] {
+export function drawnMeshes(root: THREE.Object3D): Drawn[] {
   const meshes: Drawn[] = [];
   root.traverse((o) => {
     if (o instanceof THREE.Mesh && o.visible && !o.userData.outline) meshes.push(o as Drawn);
@@ -372,11 +378,11 @@ export function neutralizeReds(meshes: Drawn[], trash: Disposable[]): void {
   }
 }
 
-export function litScene(root: THREE.Object3D): THREE.Scene {
+export function litScene(root: THREE.Object3D, sunAt: readonly [number, number, number]): THREE.Scene {
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(LOOK.skyColor, LOOK.groundColor, LOOK.skyIntensity));
   const sun = new THREE.DirectionalLight(LOOK.sunColor, LOOK.sunIntensity);
-  sun.position.set(...LOOK.sunAt);
+  sun.position.set(...sunAt);
   scene.add(sun);
   scene.add(root);
   return scene;
@@ -392,11 +398,10 @@ function cameraBounds(meshes: Drawn[], camera: THREE.Camera): THREE.Box3 {
   return bounds;
 }
 
-function settledCamera(meshes: Drawn[]): { camera: THREE.OrthographicCamera; size: PixelSize } {
-  const tilt = THREE.MathUtils.degToRad(LOOK.tiltDeg);
+export function settledCamera(meshes: Drawn[]): { camera: THREE.OrthographicCamera; size: PixelSize } {
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
-  camera.position.set(Math.sin(tilt) * LOOK.cameraDistance, Math.cos(tilt) * LOOK.cameraDistance, 0);
-  camera.up.copy(NOSE_DOWN);
+  camera.position.copy(PORTRAIT_VIEW.toward).multiplyScalar(-LOOK.cameraDistance);
+  camera.up.copy(PORTRAIT_VIEW.up);
   camera.lookAt(0, 0, 0);
   camera.updateMatrixWorld(true);
   const bounds = cameraBounds(meshes, camera);
@@ -468,7 +473,7 @@ export function* warmUp(renderer: THREE.WebGLRenderer, root: THREE.Object3D, cam
   if (cold.length === 0) return;
   const tiny = targetFor(LOOK.warmSize, LOOK.samples);
   trash.push(tiny);
-  const scene = litScene(root);
+  const scene = litScene(root, PORTRAIT_VIEW.sunAt);
   for (const mesh of meshes) mesh.visible = false;
   for (const mesh of cold) {
     mesh.visible = true;
@@ -732,7 +737,7 @@ function partsPass(target: THREE.WebGLRenderTarget, camera: THREE.Camera, view: 
         if (mesh.material.transparent) mesh.visible = false;
         else mesh.material = occluder;
       }
-      return litScene(view.root);
+      return litScene(view.root, PORTRAIT_VIEW.sunAt);
     },
     restore() {
       for (const [mesh, material] of originals) mesh.material = material;
@@ -849,7 +854,7 @@ function* composePortrait(renderer: THREE.WebGLRenderer, view: VehicleView, v: V
   for (const item of items) numberOf(item.part.id);
   const solid = meshes.filter((m) => isPart(m) || !m.material.transparent);
   const [litPx, partsPx, idsPx, cellsPx] = yield* captureAll(renderer, [
-    { target: targets.lit, camera, prepare: () => litScene(view.root) },
+    { target: targets.lit, camera, prepare: () => litScene(view.root, PORTRAIT_VIEW.sunAt) },
     partsPass(targets.parts, camera, view, meshes, isPart, trash),
     idsPass(targets.ids, camera, view, solid, isPart, numberOf, cabs),
     cellsPass(targets.cells, camera, v, solid, numberOf, trash),

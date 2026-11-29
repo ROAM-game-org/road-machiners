@@ -14,7 +14,8 @@ import { buyStockPart } from '../sim/economy';
 import { buyChart, chartsOnSale } from '../sim/charts';
 import { bareVehicle, makePart } from '../sim/factory';
 import { PARTS } from '../data/parts';
-import type { Faction, GridItem, World } from '../sim/types';
+import { advanceWeather, stormStrength } from '../sim/weather';
+import type { Faction, GridItem, WeatherEvent, World } from '../sim/types';
 import { advanceContracts, siteOf, type Contract } from '../sim/market';
 import { advanceJobs } from '../sim/jobs';
 import { CHASSIS, chassisDef } from '../data/chassis';
@@ -89,6 +90,38 @@ function savedWorldOf(slots: SaveSlots, slot: SlotId): Saved {
 }
 
 describe('game save', () => {
+  it('drops ended weather and clamps a future-born storm on load, silently', () => {
+    const slots = makeSlots();
+    const world = standardWorld();
+    const storm = (id: string, turnsLeft: number, born: number): WeatherEvent => ({ id, kind: 'storm', pos: { x: 10, y: 10 }, radius: 8, vel: { x: 0, y: 0 }, turnsLeft, born });
+    const saved = {
+      ...world,
+      turn: 30,
+      events: [],
+      weather: [storm('wx1', 0, 20), storm('wx2', 5, 40), storm('wx3', 6, 25), { id: 'wx4', kind: 'overcast', turnsLeft: -1 } as WeatherEvent],
+    };
+    writeSave(slots, AUTO, saved, RUN, 1000);
+    const loaded = loadWorld(slots, AUTO, TEST_MAP)!;
+    expect(loaded.weather.map((e) => e.id)).toEqual(['wx2', 'wx3']);
+    expect((loaded.weather[0] as { born: number }).born).toBe(30);
+    for (const e of loaded.weather) if (e.kind === 'storm') expect(() => stormStrength(loaded, e)).not.toThrow();
+    expect(loaded.events).toEqual([]);
+    expect(loaded.player.money).toBe(saved.player.money);
+  });
+
+  it('keeps a storm with one turn left and ends it on the next turn', () => {
+    const slots = makeSlots();
+    const world = standardWorld();
+    const storm: WeatherEvent = { id: 'wx1', kind: 'storm', pos: { x: 10, y: 10 }, radius: 8, vel: { x: 0, y: 0 }, turnsLeft: 1, born: world.turn };
+    writeSave(slots, AUTO, { ...world, weather: [storm] }, RUN, 1000);
+    const loaded = loadWorld(slots, AUTO, TEST_MAP)!;
+    expect(loaded.weather).toEqual([storm]);
+    const ended = cloneWorld(loaded);
+    advanceWeather(ended);
+    expect(ended.weather.some((e) => e.id === 'wx1')).toBe(false);
+    expect(ended.events.filter((e) => e.t === 'weather' && e.outcome === 'ended')).toHaveLength(1);
+  });
+
   it('saves by hand on any turn and clears for a new game', () => {
     const slots = makeSlots();
     const world = { ...standardWorld(), turn: 7 };

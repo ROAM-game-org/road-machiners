@@ -67,7 +67,7 @@ function targetName(world: World, id: string): string {
 type Of<K extends GameEvent['t']> = Extract<GameEvent, { t: K }>;
 type Words = { [K in GameEvent['t']]?: (world: World, e: Of<K>) => Spoken };
 
-const JOB_OUTCOME = { started: 'starts', done: 'finishes', cancelled: 'stops', skipped: 'skips' } as const;
+const JOB_OUTCOME = { started: 'starts', done: 'finishes', cancelled: 'stops', stopped: 'stops', skipped: 'skips' } as const;
 
 function jobWords(world: World, e: Of<'job'>): string {
   const v = namedTruck(world, e.vehicle);

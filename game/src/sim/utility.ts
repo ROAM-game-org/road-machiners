@@ -1,5 +1,5 @@
 
-import { partDef, type PartDef, type UtilityDef, type UtilityEffect, type UtilityEffectType } from '../data/parts';
+import { PARTS, partDef, type PartDef, type UtilityDef, type UtilityEffect, type UtilityEffectType } from '../data/parts';
 import { EMITTER, WORK } from '../data/utilities';
 import { downBlock, isHostile, noteAttack, type FireBlock } from './combat';
 import { isMounted, mountedParts } from './grid';
@@ -216,6 +216,14 @@ export function tickCharges(world: World): void {
 export function hasWorkingUtility(v: Vehicle, effect: UtilityEffectType): boolean {
   return mountedParts(v, 'utility').some((p) => p.hp > 0 && (partDef(p.defId) as UtilityDef).effect.type === effect);
 }
+
+function largestPeriscopeSight(): number {
+  const sights = Object.values(PARTS).flatMap((def) => (def.kind === 'utility' && def.effect.type === 'periscope' ? [def.effect.sight] : []));
+  if (!sights.every(Number.isFinite)) throw new Error('Every periscope def needs a finite sight');
+  return Math.max(1, ...sights);
+}
+
+export const MAX_PERISCOPE_SIGHT = largestPeriscopeSight();
 
 export function periscopeSight(v: Vehicle): number {
   const sights = mountedParts(v, 'utility').flatMap((p) => {
