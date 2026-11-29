@@ -4,7 +4,6 @@ import { waveGear } from '../sim/chaos-highway';
 import { truckMoney } from '../sim/chaos-highway-director';
 import { dropGearSource, gearKey, generateNpcLoadout, openGear, useGearSource, type GearAsk, type GearSource, type NpcLoadout } from '../sim/npc-loadout';
 import { modeRules } from '../sim/settings';
-import { spawnNpcs } from '../sim/spawn';
 import { npcPlanners, planNpcOrder } from '../sim/ai';
 import { advanceFar, settleWoken } from '../sim/far';
 import { spreadOverSecond } from '../sim/live-schedule';
@@ -16,7 +15,7 @@ import { hasTimedFire, scheduleChangedOrder, settledSavedSecond, type TimedRecor
 import { isOnRope } from '../sim/tow';
 import type { GameEvent, Vehicle, World } from '../sim/types';
 import { dist, type Vec } from '../sim/vec';
-import { closeTurn, openLiveSecond, playerCanAct, type OpenedTurn } from '../sim/world';
+import { closeTurn, LIVE_SPREAD, openLiveSecond, playerCanAct, type OpenedTurn } from '../sim/world';
 import type { Crash } from './contacts';
 import { buildDrive, freeDrive, placeMoved, type Break, type Drive, type Stick, type TurnResult } from './drive';
 import { blendFrames, TURN_STEPS, type VehicleFrame } from './frames';
@@ -220,9 +219,13 @@ export class LiveGame {
   }
 
   private runSlot(second: OpenSecond): void {
-    if (second.step === SPAWN_STEP) timed('live-spawn', () => spawnNpcs(this.w));
+    this.runSpread(second.step);
     for (const id of second.planners.get(second.step) ?? []) timed('live-think', () => this.think(id));
     if (!second.farByCombat) this.runFar(second.far.get(second.step) ?? []);
+  }
+
+  private runSpread(step: number): void {
+    for (const system of SPREAD_AT.get(step) ?? []) timed('live-spread', () => system(this.w));
   }
 
   private runFar(far: readonly string[]): void {
@@ -327,7 +330,7 @@ function warmupsOf(w: World): { steps: ((deadline: number) => boolean)[]; roads:
 }
 
 const GEAR_DEPTH = 2;
-const SPAWN_STEP = TURN_STEPS / 2;
+const SPREAD_AT = new Map(LIVE_SPREAD.map((system, i) => [Math.floor(((i + 0.5) * TURN_STEPS) / LIVE_SPREAD.length), [system]]));
 const GEAR_SEED_STRIDE = 2654435761;
 
 export type GearRoll = { ask: GearAsk; rng: number; market: number };

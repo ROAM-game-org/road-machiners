@@ -9,7 +9,9 @@ import { START_KITS } from '../data/start';
 import { defaultSetup } from '../sim/settings';
 import { TEST_MAP } from '../test/map';
 import { refreshVision } from '../sim/vision';
-import { newWorld, update } from '../sim/world';
+import { LIVE_SPREAD, newWorld, update } from '../sim/world';
+import { spawnNpcs } from '../sim/spawn';
+import { advanceEngineHeat } from '../sim/engine-heat';
 import { give } from '../sim/cheats';
 import { wreckVehicle } from '../sim/combat';
 import { initPhysics } from './drive';
@@ -23,6 +25,7 @@ beforeAll(async () => {
 });
 
 const GAS = { throttle: 1, steer: 0 } as const;
+const spreadStep = (system: (typeof LIVE_SPREAD)[number]) => Math.floor(((LIVE_SPREAD.indexOf(system) + 0.5) * TURN_STEPS) / LIVE_SPREAD.length);
 let game: LiveGame | null = null;
 
 afterEach(() => {
@@ -113,7 +116,7 @@ describe('LiveGame', () => {
     throw new Error('The trucks never crashed');
   });
 
-  it('spawns new trucks in the middle of a second, apart from the rule tick at its end', () => {
+  it('spawns new trucks at their own step of the second, apart from the rule tick at its end', () => {
     const w = newWorld(1337, START_KITS.standard, TEST_MAP, defaultSetup('roaming'));
     expect(w.spawnQueue.length).toBeGreaterThan(0);
     const live = started(w);
@@ -124,7 +127,7 @@ describe('LiveGame', () => {
       if (live.world.vehicles.length > before) grewAt.push((step - 1) % TURN_STEPS);
     }
     expect(grewAt.length).toBeGreaterThan(0);
-    expect(new Set(grewAt)).toEqual(new Set([TURN_STEPS / 2]));
+    expect(new Set(grewAt)).toEqual(new Set([spreadStep(spawnNpcs)]));
   });
 
   it('drops the body of a truck a command removes mid-second, and closes the second without it', () => {
@@ -136,6 +139,26 @@ describe('LiveGame', () => {
     live.advance(1, GAS);
     expect(Object.keys(live.latestFrames())).not.toContain(other);
     expect(live.advance(TURN_STEPS, GAS).closed).toHaveLength(1);
+  });
+
+  it('cools the engine at its own step of the second and not in the rule tick at its end', () => {
+    const w = scene();
+    w.player.engineHeat = 0.9;
+    const live = started(w);
+    const changedAt: number[] = [];
+    for (let step = 0; step < 2 * TURN_STEPS; step++) {
+      const before = live.world.player.engineHeat;
+      live.advance(1, null);
+      if (live.world.player.engineHeat !== before) changedAt.push(step % TURN_STEPS);
+    }
+    expect(changedAt).toEqual([spreadStep(advanceEngineHeat), spreadStep(advanceEngineHeat)]);
+  });
+
+  it('gives every spread rule its own step, clear of the first and last step of the second', () => {
+    const steps = LIVE_SPREAD.map(spreadStep);
+    expect(new Set(steps).size).toBe(LIVE_SPREAD.length);
+    expect(Math.min(...steps)).toBeGreaterThan(0);
+    expect(Math.max(...steps)).toBeLessThan(TURN_STEPS - 1);
   });
 
   it('moves the truck body with a mid-second teleport, so the next tick keeps the new spot', () => {

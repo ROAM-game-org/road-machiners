@@ -405,7 +405,9 @@ export function endTurn(
   return draft;
 }
 
-export type OpenedTurn = { troubleBefore: ReturnType<typeof troubleOf>; gaps: ReturnType<typeof huntGaps>; combatStart: number; spawnsApart: boolean };
+export const LIVE_SPREAD: readonly ((w: World) => void)[] = [advanceEngineHeat, advanceDust, clearPiles, renewSalvage, renewRelics, fadeCraters, consumeSupplies, healPlayer, leakFuel, driftStanding, discoverSites, spawnNpcs, advanceSunward, advanceShops, advanceProduction];
+
+export type OpenedTurn = { troubleBefore: ReturnType<typeof troubleOf>; gaps: ReturnType<typeof huntGaps>; combatStart: number; spread: boolean };
 
 export function endTurnInPlace(
   world: World,
@@ -426,7 +428,7 @@ export function openLiveSecond(w: World): OpenedTurn {
   return openSecond(w, () => {}, true);
 }
 
-function openSecond(w: World, planNpcs: (w: World) => void, spawnsApart: boolean): OpenedTurn {
+function openSecond(w: World, planNpcs: (w: World) => void, spread: boolean): OpenedTurn {
   if (w.player.state === 'dead') throw new Error('The player is dead; no more turns run');
   if (w.player.call) throw new Error('A radio call is open; no turn runs until it ends');
   w.events = [];
@@ -448,11 +450,14 @@ function openSecond(w: World, planNpcs: (w: World) => void, spawnsApart: boolean
   settleAims(w);
   const combatStart = w.combat.now;
   beginTimedCombat(w, w.combat, PHYSICS.turnSeconds * 1000);
-  return { troubleBefore, gaps, combatStart, spawnsApart };
+  return { troubleBefore, gaps, combatStart, spread };
 }
 
 export function closeTurn(w: World, opened: OpenedTurn): void {
-  const { troubleBefore, gaps, combatStart, spawnsApart } = opened;
+  const { troubleBefore, gaps, combatStart, spread } = opened;
+  const run = (system: (w: World) => void) => {
+    if (!spread || !LIVE_SPREAD.includes(system)) system(w);
+  };
   completeCombatMovement(w, combatStart);
   closeTimedCombat(w, w.combat);
   if (!shopNear(w)) w.player.townPatched = false;
@@ -460,13 +465,13 @@ export function closeTurn(w: World, opened: OpenedTurn): void {
   caltropHits(w);
   applyWear(w);
   spillDeadCells(w);
-  advanceEngineHeat(w);
-  advanceDust(w);
+  run(advanceEngineHeat);
+  run(advanceDust);
   advanceLines(w);
-  clearPiles(w);
-  renewSalvage(w);
-  renewRelics(w);
-  fadeCraters(w);
+  run(clearPiles);
+  run(renewSalvage);
+  run(renewRelics);
+  run(fadeCraters);
   advanceJobs(w);
   startAutoRepair(w);
   practiceContacts(w, refreshVision(w));
@@ -477,12 +482,12 @@ export function closeTurn(w: World, opened: OpenedTurn): void {
   settleAims(w);
   tickCharges(w);
   cookOffClaymores(w);
-  consumeSupplies(w);
+  run(consumeSupplies);
   applyHazards(w);
   spillDeadCells(w);
   scrapPatch(w);
-  healPlayer(w);
-  leakFuel(w);
+  run(healPlayer);
+  run(leakFuel);
   fitAllStores(w);
   applyGodMode(w);
   const landedShots = new Set<World['events'][number]>(w.combat.records.flatMap(record => record.event ? [record.event] : []));
@@ -499,12 +504,12 @@ export function closeTurn(w: World, opened: OpenedTurn): void {
   advanceRescues(w);
   checkBeacon(w);
   forgetOld(w);
-  driftStanding(w);
+  run(driftStanding);
   lapseEncounter(w);
   resolveNpcActivities(w);
   learnCasesAtDesk(w);
   noteEngagements(w, gaps);
-  discoverSites(w);
+  run(discoverSites);
   checkDeath(w);
   wakeInTown(w, advanceKnockout(w));
   checkKnockout(w, w.events.filter(event => !landedShots.has(event)));
@@ -512,14 +517,14 @@ export function closeTurn(w: World, opened: OpenedTurn): void {
   parkOverdrive(w);
   advanceChaosHighway(w);
   openRoadScene(w);
-  if (!spawnsApart) spawnNpcs(w);
+  run(spawnNpcs);
   passMoments(w);
-  advanceSunward(w);
+  run(advanceSunward);
   releaseRearmed(w);
   advanceIntro(w);
   greetAtWell(w);
-  advanceShops(w);
-  advanceProduction(w);
+  run(advanceShops);
+  run(advanceProduction);
   practiceContacts(w, refreshVision(w));
   noteEscape(w);
   noteTrouble(w, troubleBefore);
