@@ -134,7 +134,7 @@ function inPage({ sel, near, bar, pad, minLines, rowGap, groupWindow }) {
     if (lit && getComputedStyle(glow).backgroundImage === 'none') out.push({ kind: 'lamp-glow', path: where, text: 'a lit lamp paints nothing' });
     return out;
   });
-  return { faults: [...tops.flatMap(windowFaults), ...lampFaults()], fixed: group ? fixedOf(group) : null, compares: desktop, label: `${document.documentElement.lang} ${innerWidth}x${innerHeight}` };
+  return { faults: [...tops.flatMap(windowFaults), ...lampFaults()], fixed: group ? fixedOf(group) : null, label: `${document.documentElement.lang} ${innerWidth}x${innerHeight}` };
 }
 
 const firstSeen = new Map();
@@ -157,5 +157,5 @@ function fixedFaults(group, state, { fixed, label }) {
 export async function hardwareFaults(page, state, locale, viewport) {
   const group = groupOf(state);
   const seen = await page.evaluate(inPage, { sel: SELECTORS, near: NEAR_MISS, bar: BAR, pad: SCREEN_PAD, minLines: MIN_LINES, rowGap: ROW_GAP, groupWindow: group ? group[1].window : null });
-  return [...await inkFaults(page), ...[...seen.faults, ...(group && seen.compares && locale !== 'pseudo' ? fixedFaults(group[0], state, { ...seen, label: `${locale} ${viewport}` }) : [])].map((f) => ({ sizes: '', ...f }))];
+  return [...await inkFaults(page), ...[...seen.faults, ...(group && locale !== 'pseudo' ? fixedFaults(group[0], state, { ...seen, label: `${locale} ${viewport}` }) : [])].map((f) => ({ sizes: '', ...f }))];
 }

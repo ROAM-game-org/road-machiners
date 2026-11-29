@@ -1,7 +1,7 @@
 import { CardGesture } from "./card-gesture";
 import type { Point, Size } from "./card-zoom";
 import { createIcon } from "./cards";
-import { el, markDisabled, uiRoot } from "./dom";
+import { el, markDisabled } from "./dom";
 import { GridZoom, centerOf } from "./grid-zoom";
 import { WORLD_MAP } from "../data/minimap";
 import { wheelZoomFactor } from "./map-geometry";
@@ -166,8 +166,7 @@ export class ScreenZoom {
   }
 
   private wheel(e: WheelEvent): void {
-    const narrow = uiRoot().classList.contains("narrow");
-    if (this.host.partHeld() || (narrow && !e.ctrlKey)) return;
+    if (this.host.partHeld()) return;
     if (!Number.isFinite(e.deltaY) || !Number.isFinite(e.clientX) || !Number.isFinite(e.clientY) || e.deltaMode > 2) {
       if (e.ctrlKey) e.preventDefault();
       return;

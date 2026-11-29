@@ -29,7 +29,7 @@ describe("where focus goes after a part list redraws", () => {
 });
 
 describe("scrolling a new list to the top", () => {
-  it("resets every scroll box, so the narrow layout's split box resets too", () => {
+  it("resets every scroll box", () => {
     const boxes = [{ scrollTop: 40 }, { scrollTop: 90 }];
     const root = { querySelectorAll: () => boxes } as unknown as HTMLElement;
     new PartRows(() => {}, new RowSlots()).toTop(root);
