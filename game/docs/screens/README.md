@@ -14,6 +14,7 @@ Every image shows a new game on seed 4242, in English, at 1280 by 720, the small
 - `utilities.jpg`: the field with four utilities, one lamp each in green (ready), amber (set), red (recharging) and dark (blocked).
 - `log.jpg`: the field with a full log.
 - `minimap.jpg`: the field with the minimap on.
+- `hud-armed.jpg`: the HUD with a gun-covered truck, its condition picture at the bottom left.
 - `inspect.jpg`: the card of an armed enemy under the cursor.
 - `inspect-unarmed.jpg`: the card of an unarmed enemy.
 - `call-hub.jpg`: a radio call, first choices.
