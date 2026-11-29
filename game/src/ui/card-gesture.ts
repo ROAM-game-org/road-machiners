@@ -19,6 +19,10 @@ export class CardGesture {
     return this.dragging;
   }
 
+  get touching(): boolean {
+    return this.fingers.size > 0;
+  }
+
   down(id: number, x: number, y: number): void {
     this.fingers.set(id, { x, y, startX: x, startY: y });
   }
