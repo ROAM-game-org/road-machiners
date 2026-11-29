@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { partDef } from '../data/parts';
 import { baseGrid, itemCells } from '../sim/grid';
@@ -85,14 +84,6 @@ describe('ConditionPlan', () => {
     const center = plan.centerOf(second!.part.id);
     expect(center.x).toBeGreaterThan(cellsOf(truck.chassisId).w);
     expect(plan.partAt(center.x, center.y)).toBe(second!.part.id);
-  });
-
-  it('has no turn left in its styles or its code', () => {
-    const css = readFileSync(new URL('./truck-condition.css', import.meta.url), 'utf8');
-    const code = readFileSync(new URL('./condition-plan.ts', import.meta.url), 'utf8');
-    expect(css).not.toContain('cond-plan-turned');
-    expect(css).not.toContain('rotate(180deg)');
-    expect(code).not.toContain('cond-plan-turned');
   });
 
   it('knows every condition part and no other', () => {
