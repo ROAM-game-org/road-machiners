@@ -31,17 +31,17 @@ export type RoadImage = { side: number; pixels: Uint8ClampedArray };
 
 export type RoadHole = { pos: Vec; radius: number };
 
-export type RoadRun = { points: Vec[]; half: number };
+export type RoadRun = { points: Vec[]; half: number; from: number; road: number };
 
 export function drawnHalf(road: Pick<AtlasRoad, "width">): number {
   return road.width / 2 + HIGHWAY.road.paint.bandSpread;
 }
 
 export function roadRuns(atlas: Atlas): RoadRun[] {
-  return atlas.roads.flatMap((road) => {
+  return atlas.roads.flatMap((road, index) => {
     const points = evenPoints(road.points);
-    const runs = atlas.landforms ? runsWhere(points, (p) => drawn(atlas, p)) : [points];
-    return runs.map((run) => ({ points: run, half: drawnHalf(road) }));
+    const runs = atlas.landforms ? runsWhere(points, (p) => drawn(atlas, p)) : [{ points, from: 0 }];
+    return runs.map((run) => ({ points: run.points, half: drawnHalf(road), from: run.from, road: index }));
   });
 }
 
@@ -167,13 +167,19 @@ function tilesToEnd(points: readonly Vec[]): number[] {
   return out;
 }
 
-function runsWhere(points: Vec[], keep: (p: Vec) => boolean): Vec[][] {
-  const runs: Vec[][] = [[]];
-  for (const p of points) {
-    if (keep(p)) runs[runs.length - 1].push(p);
-    else runs.push([]);
-  }
-  return runs.filter((run) => run.length > 1);
+function runsWhere(points: Vec[], keep: (p: Vec) => boolean): { points: Vec[]; from: number }[] {
+  const runs: { points: Vec[]; from: number }[] = [{ points: [], from: 0 }];
+  let along = 0;
+  points.forEach((p, i) => {
+    if (i > 0) along += dist(points[i - 1], p);
+    const open = runs[runs.length - 1];
+    if (!keep(p)) runs.push({ points: [], from: along });
+    else {
+      if (open.points.length === 0) open.from = along;
+      open.points.push(p);
+    }
+  });
+  return runs.filter((run) => run.points.length > 1);
 }
 
 function drawn(atlas: Atlas, p: Vec): boolean {
