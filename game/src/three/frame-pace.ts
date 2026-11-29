@@ -215,13 +215,17 @@ export class RenderScaler {
   private readonly auto = new AutoScale();
   private readonly gl: WebGL2RenderingContext;
   private readonly rescale: () => void;
+  private readonly refit: () => void;
   private clock: GpuTimer | null;
   private queries: WebGLQuery[] = [];
   private lastDraw: number | null = null;
   private held = false;
+  private rescaleDue = false;
+  private refitDue = false;
 
   constructor(renderer: WebGLRenderer, refit: () => void, context: { onLost(fn: () => void): void; onRestored(fn: () => void): void }) {
     this.gl = renderer.getContext() as WebGL2RenderingContext;
+    this.refit = refit;
     this.rescale = followRenderScale(renderer, () => window.devicePixelRatio * this.auto.factor(), refit);
     this.clock = new GpuTimer(this.gl, true);
     context.onLost(() => this.forgetClock());
@@ -239,6 +243,11 @@ export class RenderScaler {
     return this.auto.factor();
   }
 
+  refitOn(view: HTMLElement): void {
+    window.addEventListener('resize', () => (this.refitDue = true));
+    new ResizeObserver(() => (this.refitDue = true)).observe(view);
+  }
+
   hold(): void {
     this.held = true;
     for (const query of this.queries) this.gl.deleteQuery(query);
@@ -246,6 +255,10 @@ export class RenderScaler {
   }
 
   timed(draw: () => void, held: boolean): void {
+    if (this.rescaleDue) this.rescale();
+    else if (this.refitDue) this.refit();
+    this.rescaleDue = false;
+    this.refitDue = false;
     const clock = this.clock;
     const query = clock?.begin() ?? null;
     draw();
@@ -262,7 +275,7 @@ export class RenderScaler {
     this.lastDraw = now;
     if (!this.clock?.available || held || last === null) return;
     this.auto.noteFrame(now - last);
-    if (this.auto.decide(now)) this.rescale();
+    if (this.auto.decide(now)) this.rescaleDue = true;
   }
 
   private read(): void {

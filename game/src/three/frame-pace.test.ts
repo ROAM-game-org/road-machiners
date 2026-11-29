@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PERF } from '../data/perf';
-import { AutoScale, FramePace, PACE_FRAMES, PACE_SLICE_MS } from './frame-pace';
+import type { WebGLRenderer } from 'three';
+import { AutoScale, FramePace, PACE_FRAMES, PACE_SLICE_MS, RenderScaler } from './frame-pace';
 
 describe('FramePace', () => {
   it('has no numbers before the first frame', () => {
@@ -122,5 +123,39 @@ describe('auto render scale', () => {
     for (let i = 0; i < 60; i++) scale.noteFrame(30);
     expect(scale.decide(WINDOW)).toBe(false);
     expect(scale.factor()).toBe(1);
+  });
+});
+
+describe('render scaler', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('resizes the canvas before a draw, never between a draw and the screen showing it', () => {
+    const log: string[] = [];
+    const gl = {
+      QUERY_RESULT_AVAILABLE: 1,
+      QUERY_RESULT: 2,
+      getExtension: () => ({ TIME_ELAPSED_EXT: 3, GPU_DISJOINT_EXT: 4 }),
+      createQuery: () => ({}),
+      beginQuery: () => {},
+      endQuery: () => {},
+      deleteQuery: () => {},
+      getParameter: () => false,
+      getQueryParameter: (_query: unknown, name: number) => (name === 1 ? true : 15e6),
+    };
+    const renderer = { getContext: () => gl, setPixelRatio: (ratio: number) => log.push(`ratio ${ratio}`) } as unknown as WebGLRenderer;
+    const context = { onLost: () => {}, onRestored: () => {} };
+    let now = 0;
+    vi.stubGlobal('window', { devicePixelRatio: 2 });
+    vi.stubGlobal('performance', { now: () => now });
+    const scaler = new RenderScaler(renderer, () => log.push('resize'), context);
+    for (let frame = 0; frame < 200 && scaler.factor() === 1; frame++) {
+      now += 8.3;
+      scaler.timed(() => log.push('draw'), false);
+    }
+    log.length = 0;
+    now += 8.3;
+    scaler.timed(() => log.push('draw'), false);
+    expect(scaler.factor()).toBe(0.85);
+    expect(log.slice(-2)).toEqual(['resize', 'draw']);
   });
 });

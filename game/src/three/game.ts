@@ -319,8 +319,7 @@ export class Game {
     this.death = new DeathScreen(saves);
 
     this.bindInput();
-    window.addEventListener("resize", () => this.fitView());
-    new ResizeObserver(() => this.fitView()).observe(view);
+    this.scaler.refitOn(view);
     this.fitView();
     this.refreshUi();
   }
