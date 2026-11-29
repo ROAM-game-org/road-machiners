@@ -81,13 +81,15 @@ export function scheduleChangedOrder(world: World, state: TimedCombatState, shoo
   const order = shooter.weaponOrders[weaponId];
   const mounted = vehicleStats(world, shooter).weapons.find(m => m.part.id === weaponId);
   if (!order || !mounted) return;
-  for (const offset of lateOffsets(mounted, state.turnStart + durationMs - state.now)) state.attempts.push({ at: state.now + offset, shooter: shooter.id, target: order.targetId, weapon: weaponId, aim: order.aim, volley: weaponId });
+  for (const offset of lateOffsets(mounted, durationMs, state.turnStart + durationMs - state.now)) state.attempts.push({ at: state.now + offset, shooter: shooter.id, target: order.targetId, weapon: weaponId, aim: order.aim, volley: weaponId });
   state.attempts.sort((a, b) => a.at - b.at);
 }
 
-function lateOffsets(mounted: MountedWeapon, leftMs: number): number[] {
+function lateOffsets(mounted: MountedWeapon, durationMs: number, leftMs: number): number[] {
   const rounds = mounted.def.rounds;
-  return Array.from({ length: rounds }, (_, i) => (timedSpec(mounted.def.id).pellets ? 0 : (i / rounds) * leftMs));
+  if (timedSpec(mounted.def.id).pellets) return Array(rounds).fill(0);
+  const interval = durationMs / rounds;
+  return Array.from({ length: rounds }, (_, i) => i * interval).filter((offset) => offset < leftMs);
 }
 
 function attemptDue(state: TimedCombatState): boolean {

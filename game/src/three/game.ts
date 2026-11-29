@@ -249,7 +249,7 @@ export class Game {
     this.saves = new GameSaves(run, (text) => this.hud.note(this.world, text, "bad", "attention"), (text) => this.hud.note(this.world, text, "dim", "info"), () => this.live.whenSynced());
     subscribeInputMode(() => this.refreshUi());
     installTips(uiRoot(), touchMode, [overlay]);
-    this.scaler = new RenderScaler(this.renderer, () => this.fitView());
+    this.scaler = new RenderScaler(this.renderer, () => this.fitView(), this.gpu);
     this.follow = new TruckFollow(this.rig, new KeyPan((e) => this.ignoresKey(e) || WASD_CODES.has(e.code)), this.renderer.domElement);
     this.scene.add(this.sky, this.sun, this.sun.target, this.pickRing.mesh);
 

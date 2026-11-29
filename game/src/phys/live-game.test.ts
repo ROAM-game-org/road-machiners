@@ -74,6 +74,24 @@ describe('LiveGame', () => {
     expect(after).toBe(0);
   });
 
+  it('fires a late order at the gun\'s normal interval and drops the rounds that no longer fit in the second', () => {
+    const w = emptyWorld();
+    const shooter = addVehicle(w, 'player', 'hauler', ['stockEngine', 'mg'], { x: 38, y: 24 });
+    const victim = addVehicle(w, 'independent', 'jeep', ['stockEngine'], { x: 38, y: 30 });
+    w.vehicles = [shooter, victim];
+    w.player.vehicleId = shooter.id;
+    const gun = vehicleStats(w, shooter).weapons[0];
+    shooter.heading = Math.PI / 2 - (gun.facing * Math.PI) / 180;
+    refreshVision(w);
+    const live = started(w);
+    const steps: number[] = [];
+    live.advance(TURN_STEPS - 15, null);
+    live.command((x) => update(x, (d) => void (d.vehicles[0].weaponOrders = { [gun.part.id]: { targetId: victim.id, aim: 'body' } })));
+    for (let step = 0; step < 15; step++) if (live.advance(1, null).records.some((r) => r.kind === 'launch' && r.flight?.shooterId === shooter.id)) steps.push(step);
+    const interval = TURN_STEPS / gun.def.rounds;
+    expect(steps).toEqual(Array.from({ length: Math.ceil(15 / interval) }, (_, i) => Math.round(i * interval)));
+  });
+
   it('damages both trucks on the step they crash, before the second closes', () => {
     const w = scene();
     const [me, other] = w.vehicles;

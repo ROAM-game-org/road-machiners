@@ -138,6 +138,10 @@ export class GpuTimer {
   read(query: WebGLQuery): number {
     if (this.ext === null) throw new Error('The GPU timer is not available');
     if (this.disjoint()) throw new Error('The GPU timer reported a disjoint, so its results are void. Run the bench again');
+    return this.elapsed(query);
+  }
+
+  elapsed(query: WebGLQuery): number {
     const ms = Number(this.gl.getQueryParameter(query, this.gl.QUERY_RESULT)) / 1e6;
     this.gl.deleteQuery(query);
     return ms;
@@ -212,13 +216,23 @@ export class RenderScaler {
   private readonly gl: WebGL2RenderingContext;
   private readonly rescale: () => void;
   private clock: GpuTimer | null;
-  private readonly queries: WebGLQuery[] = [];
+  private queries: WebGLQuery[] = [];
   private lastDraw: number | null = null;
+  private held = false;
 
-  constructor(renderer: WebGLRenderer, refit: () => void) {
+  constructor(renderer: WebGLRenderer, refit: () => void, context: { onLost(fn: () => void): void; onRestored(fn: () => void): void }) {
     this.gl = renderer.getContext() as WebGL2RenderingContext;
     this.rescale = followRenderScale(renderer, () => window.devicePixelRatio * this.auto.factor(), refit);
     this.clock = new GpuTimer(this.gl, true);
+    context.onLost(() => this.forgetClock());
+    context.onRestored(() => {
+      if (!this.held) this.clock = new GpuTimer(this.gl, true);
+    });
+  }
+
+  private forgetClock(): void {
+    this.clock = null;
+    this.queries = [];
   }
 
   factor(): number {
@@ -226,8 +240,9 @@ export class RenderScaler {
   }
 
   hold(): void {
-    this.clock = null;
-    for (const query of this.queries.splice(0)) this.gl.deleteQuery(query);
+    this.held = true;
+    for (const query of this.queries) this.gl.deleteQuery(query);
+    this.forgetClock();
   }
 
   timed(draw: () => void, held: boolean): void {
@@ -256,7 +271,7 @@ export class RenderScaler {
     while (this.queries.length > 0 && clock.ready(this.queries[0])) {
       const query = this.queries.shift()!;
       if (clock.disjoint()) clock.drop(query);
-      else this.auto.noteGpu(clock.read(query));
+      else this.auto.noteGpu(clock.elapsed(query));
     }
   }
 }
