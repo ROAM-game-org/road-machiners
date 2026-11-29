@@ -385,7 +385,7 @@
 }
 
 /* Shop tabs carry an icon beside the label. */
-.town-band > .tabs .icon {
+.town-band > .tabs:not(.sub):not(.truck-switch) .icon {
   width: var(--icon-m);
   height: var(--icon-m);
 }

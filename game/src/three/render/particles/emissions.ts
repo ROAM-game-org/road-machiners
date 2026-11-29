@@ -27,8 +27,7 @@ export const EMISSION_LOOK = {
   missile: { life: 1.9, size: { from: 0.25, to: 1.25 }, colors: [0xb4aea4, 0x8a8278], alpha: { peak: 0.6, fadeIn: 0.1 }, drag: 1.6, gravity: -0.15, streak: 0, form: 'cloud', smoke: true },
   missileJet: { side: 0.5, up: { min: 0.2, spread: 0.3 }, keep: 0.6 },
   nozzle: { life: 0.13, size: { from: 0.55, to: 0.2 }, colors: [0xffe0a0, 0xff8a30], alpha: { peak: 0.9, fadeIn: 0.15 }, drag: 0, gravity: 0, streak: 0, form: 'round', burns: true },
-  flamer: { life: 0.4, size: { from: 0.3, to: 0.9 }, colors: [0xffd070, 0xff7a20, 0xa02a0a], alpha: { peak: 0.9, fadeIn: 0.1 }, drag: 2, gravity: -1.5, streak: 0.05, form: 'cloud', burns: true, onlyIn: 'inkOn' },
-  flamerJet: { side: 0.6, up: { min: 0.3, spread: 0.6 } },
+  flameJet: { life: 0.35, size: { from: 0.25, to: 0.8 }, colors: [0xffd070, 0xff7a20, 0xa02a0a], alpha: { peak: 0.85, fadeIn: 0.1 }, drag: 0, gravity: 1.2, streak: 0, form: 'cloud', burns: true },
   dust: { life: 0.9, size: { from: 0.4, to: 1.3 }, colors: [0xd8c098, 0xe4d2b0], alpha: { peak: 0.6, fadeIn: 0.1 }, drag: 1.2, gravity: -0.2, streak: 0, form: 'clump' },
   dustJet: { side: 1.2, up: { max: 0.6 } },
 } as const;
@@ -92,11 +91,6 @@ export class Emissions {
     const vel = { x: rand(j.side), y: j.up.min + Math.random() * j.up.spread, z: rand(j.side) };
     this.lit.spawn(p, vel, L.missile, vary(1, 0.4));
     this.glow.spawn(p, { x: 0, y: 0, z: 0 }, L.nozzle, 1);
-  }
-
-  flamer(p: V3): void {
-    const j = L.flamerJet;
-    this.glow.spawn(p, { x: rand(j.side), y: j.up.min + Math.random() * j.up.spread, z: rand(j.side) }, L.flamer, vary(1, 0.4));
   }
 
   dust(p: V3): void {
