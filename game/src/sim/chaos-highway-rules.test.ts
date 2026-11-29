@@ -48,6 +48,7 @@ describe('Chaos Highway waves', () => {
         expect(vehicleStats(startWorld(seed), truck).maxSpeed, `${template} seed ${seed}`).toBeGreaterThanOrEqual(CHAOS_HIGHWAY.chaseSpeed);
       }
     }
+    for (const template of BLOCKERS) expect(waveGear(template, CHAOS_HIGHWAY.cards[template].from, CHAOS_HIGHWAY.cards[template].floor).minPickup).toBe(0);
     for (const template of BLOCKERS) expect(waveGear(template, CHAOS_HIGHWAY.cards[template].from, CHAOS_HIGHWAY.cards[template].floor).minSpeed).toBe(MIN_NPC_SPEED);
     for (const template of Object.keys(CHAOS_HIGHWAY.cards)) {
       const gear = waveGear(template, CHAOS_HIGHWAY.cards[template].from, CHAOS_HIGHWAY.cards[template].floor);

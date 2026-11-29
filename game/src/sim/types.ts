@@ -239,6 +239,7 @@ export type Refusal =
   | PlacementRefusal
   | { id: 'badLayout'; cause: PlacementRefusal }
   | { id: 'itemGone' }
+  | { id: 'noJob' }
   | { id: 'cargoOwed' }
   | { id: 'refitRunning' }
   | { id: 'gatesShut' }
@@ -650,7 +651,7 @@ export type GameEvent =
   | { t: 'towDropped'; by: string; client: string; reason: 'refused' | 'unhitched' | 'danger' | 'stranded' | 'gone' | 'blocked' }
   | { t: 'stateEnded'; state: NpcState; ending: StateEnding }
   | { t: 'lookedOver'; by: string; target: string }
-  | { t: 'job'; vehicle: string; job: Job; outcome: 'started' | 'done' | 'cancelled' }
+  | { t: 'job'; vehicle: string; job: Job; outcome: 'started' | 'done' | 'cancelled' | 'stopped' }
   | { t: 'job'; vehicle: string; job: RefitJob; outcome: 'skipped'; reason: Refusal }
   | { t: 'breakdown'; vehicle: string; part: string }
   | { t: 'searched'; stock: string }

@@ -1,5 +1,6 @@
 import { CARD_ZOOM } from "../data/card-zoom";
 import { WORLD_MAP } from "../data/minimap";
+import { Magnifier } from "./magnifier";
 import { SUPERSAMPLE } from "../three/render/portraitPixels";
 
 export type Size = { width: number; height: number };
@@ -56,7 +57,7 @@ export class CardZoom {
   private screen: Size = { width: 0, height: 0 };
   private drawing: Size = { width: 0, height: 0 };
   private pxPerMeterAtOne = 0;
-  private magnify = 1;
+  private readonly magnifier = new Magnifier();
   private offset: Point = { x: 0, y: 0 };
 
   refit(fit: number, screen: Size, drawing: Size, pxPerMeterAtOne: number): void {
@@ -64,7 +65,7 @@ export class CardZoom {
     this.screen = { ...sized(screen, "screen") };
     this.drawing = { ...sized(drawing, "drawing") };
     this.pxPerMeterAtOne = positive(pxPerMeterAtOne, "density");
-    this.magnify = Math.min(this.magnify, this.maxMagnify());
+    this.magnifier.refit(this.pxPerMeterAtOne * this.fit, CARD_ZOOM.closestPxPerMeter);
     this.offset = this.clamped(this.offset);
   }
 
@@ -72,12 +73,8 @@ export class CardZoom {
     if (this.fit === 0) throw new Error("Card zoom was used before its first refit");
   }
 
-  private maxMagnify(): number {
-    return Math.max(1, CARD_ZOOM.closestPxPerMeter / (this.pxPerMeterAtOne * this.fit));
-  }
-
   private clamped(point: Point): Point {
-    const total = this.fit * this.magnify;
+    const total = this.fit * this.magnifier.value;
     return {
       x: clamp(point.x, limit(this.drawing.width * total, this.screen.width)),
       y: clamp(point.y, limit(this.drawing.height * total, this.screen.height)),
@@ -88,9 +85,7 @@ export class CardZoom {
     this.ready();
     positive(factor, "factor");
     if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) throw new Error("Card zoom: the zoom point is not finite");
-    const next = Math.min(this.maxMagnify(), Math.max(1, this.magnify * factor));
-    const ratio = next / this.magnify;
-    this.magnify = next;
+    const ratio = this.magnifier.zoomBy(factor);
     this.offset = this.clamped({ x: point.x - (point.x - this.offset.x) * ratio, y: point.y - (point.y - this.offset.y) * ratio });
   }
 
@@ -105,13 +100,13 @@ export class CardZoom {
   }
 
   reset(): void {
-    this.magnify = 1;
+    this.magnifier.reset();
     this.offset = { x: 0, y: 0 };
   }
 
   total(): number {
     this.ready();
-    return this.fit * this.magnify;
+    return this.fit * this.magnifier.value;
   }
 
   pan(): Point {
@@ -119,16 +114,16 @@ export class CardZoom {
   }
 
   magnified(): boolean {
-    return this.magnify > 1;
+    return this.magnifier.value > 1;
   }
 
   canZoomIn(): boolean {
     this.ready();
-    return this.magnify < this.maxMagnify() - 1e-9;
+    return this.magnifier.canZoomIn();
   }
 
   canZoomOut(): boolean {
     this.ready();
-    return this.magnify > 1 + 1e-9;
+    return this.magnifier.canZoomOut();
   }
 }
