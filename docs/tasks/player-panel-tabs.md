@@ -15,15 +15,15 @@
 
 ## Design
 
-Keep the three screen objects and their roots. Each draws one shared head, built by `game/src/ui/player-tabs.ts`: the five tabs Inventory, Skills, Standing, Map, Journal as `[data-tab]` keys, the tab's own extra controls (map zoom), and Close. All three roots take the class `player-panel`, one fixed frame from `--modal-top` to the bottom edge at the modal width. A tab switch closes one root and opens another in the same frame.
+Keep the three screen objects and their roots. Each draws one shared head, built by `panelHead()` in `game/src/ui/character.ts`: the five tabs Inventory, Skills, Standing, Map, Journal as `[data-tab]` keys, the tab's own extra controls (map zoom), and Close. All three roots take the class `player-panel`, one fixed frame from `--modal-top` to the bottom edge at the modal width. A tab switch closes one root and opens another in the same frame.
 
-- One path opens a tab. `ModalScreens.pressTab(tab)` closes the panel when the tab is already shown, and otherwise switches to it. Keys I, J, C, M and the tab clicks reach it through the game key handlers in `game.ts`, so turn waits stay as they are. Standing has no key, so `UiHost.pressPanelTab()` runs it with C's gates.
+- One path opens a tab. `ModalScreens.pressTab(tab)` closes the panel when the tab is already shown, and otherwise switches to it. Keys I, J, C, M, the HUD keys, the ring and the tab clicks reach it through `ModalScreens.pressKey()`, which waits for the turn to end before it opens a tab, as the keys did, and passes its press to the three screens.
 - A switch keeps state, and only a fresh open resets it: the picked skill, the map view, the inventory's picked part, zoom, loot or looked-over truck, and the scroll of every scroll area per tab.
 - A switch carries the scene's `over-scene` look to the next root.
 - The pad treats any two `player-panel` roots as the same screen, so after LB or RB the reticle stays where it was.
 - The inventory frame is no longer trimmed to its truck, since the frame must match the other tabs.
 
-TDD: yes for `ModalScreens.pressTab` and the state keeping, through fake roots in Vitest. Layout and pad behavior are checked in the browser with `scripts/pad-check.mjs`.
+TDD: partial. `ModalScreens` builds every real screen and the repo has no DOM test environment, so tab switching, state keeping and LB and RB are checked in the browser by `scripts/pad-check.mjs`, whose checks were seen failing with the state reset put back. Vitest covers the character screen's skill memory and its tab clicks.
 
 ### Invariants
 
@@ -38,11 +38,11 @@ TDD: yes for `ModalScreens.pressTab` and the state keeping, through fake roots i
 
 ## Plan
 
-1. `player-tabs.ts`: `PanelTab`, offered tabs with the same mode gates as the keys, the head row, scroll keep and restore.
-2. Screens: character, journal and inventory draw the shared head. Character `open(tab, fresh)`. Journal `open(form)` with a panel form. Inventory `hide()` and `reopen()` keep the picked part and view. Bench without its own title and close bands.
-3. `ModalScreens.pressTab`, `shownTab`, `panelTab`. `game.ts` keys and `UiHost.pressPanelTab`.
-4. CSS: `player-panel` frame in `game/src/ui/styles/panel.css`.
-5. Pad: same-screen rule for panel roots. Pad check step: open by I, C, M, J and the ring, RB and LB through all five, B closes, at both sizes.
+1. `character.ts`: `PanelTab`, offered tabs with the same mode gates as the keys, the head row. `dom.ts`: scroll keep and restore.
+2. Screens: character, journal and inventory draw the shared head. Character `open(tab, fresh)`. Journal `open(form)` with a panel form. Inventory `reopen()` keeps the picked part, zoom and loot, and a fresh open clears them. Bench without its own title and close bands.
+3. `ModalScreens.pressKey`, `pressTab`, `shownTab`, `panelTab`. `game.ts` keys call `pressKey`.
+4. CSS: `player-panel` frame in `game/src/ui/styles/player-panel.css`.
+5. Pad: same-screen rule for panel roots. Pad check step: open by Y and by I, C, M, J, RB and LB through all five, B closes, at both sizes.
 6. Docs: ui.md worked examples and the Map tab rule.
 
 ## Conclusion
@@ -54,6 +54,11 @@ TDD: yes for `ModalScreens.pressTab` and the state keeping, through fake roots i
 - udesign: J with the panel closed still opens the side journal beside the world. Inside the panel, the Journal tab shows the modal journal. A five-tab row on the side column would be mouse-only, since the pad treats the side journal as part of the world.
 - udesign: tab order Inventory, Skills, Standing, Map, Journal, with the existing catalog words, so no new Russian text.
 - udesign: the heads drop the Character, Inventory and Journal titles. The lit tab names the page.
+- uexecute: the panel head lives in `character.ts`, not a new file, since a new file in `src/ui` broke the fragmentation ceiling.
+- uexecute: the inventory frame is no longer trimmed on tall windows, so it matches the other tabs. At 1280x720 and 1067x600 nothing changes, since the trim never fired there.
+- uexecute: clicking the lit tab does nothing. Only the keys close the panel from its own tab.
+- uexecute: the scroll of the character and inventory lists now also survives a redraw while the tab stays open.
+- uexecute: the Journal tab shows the journal at the full panel width.
 
 ### Deferred (needs user input)
 
