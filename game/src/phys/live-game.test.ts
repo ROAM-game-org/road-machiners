@@ -5,8 +5,11 @@ import { getResources } from '../sim/resources';
 import { isStranded, vehicleStats } from '../sim/stats';
 import { corePart, mountedParts } from '../sim/grid';
 import { addState } from '../sim/states';
+import { START_KITS } from '../data/start';
+import { defaultSetup } from '../sim/settings';
+import { TEST_MAP } from '../test/map';
 import { refreshVision } from '../sim/vision';
-import { update } from '../sim/world';
+import { newWorld, update } from '../sim/world';
 import { give } from '../sim/cheats';
 import { initPhysics } from './drive';
 import { TURN_STEPS } from './frames';
@@ -89,6 +92,20 @@ describe('LiveGame', () => {
       return;
     }
     throw new Error('The trucks never crashed');
+  });
+
+  it('spawns new trucks in the middle of a second, apart from the rule tick at its end', () => {
+    const w = newWorld(1337, START_KITS.standard, TEST_MAP, defaultSetup('roaming'));
+    expect(w.spawnQueue.length).toBeGreaterThan(0);
+    const live = started(w);
+    const grewAt: number[] = [];
+    for (let step = 1; step <= 2 * TURN_STEPS; step++) {
+      const before = live.world.vehicles.length;
+      live.advance(1, null);
+      if (live.world.vehicles.length > before) grewAt.push((step - 1) % TURN_STEPS);
+    }
+    expect(grewAt.length).toBeGreaterThan(0);
+    expect(new Set(grewAt)).toEqual(new Set([TURN_STEPS / 2]));
   });
 
   it('moves the truck body with a mid-second teleport, so the next tick keeps the new spot', () => {

@@ -4,6 +4,7 @@ import { waveGear } from '../sim/chaos-highway';
 import { truckMoney } from '../sim/chaos-highway-director';
 import { dropGearSource, gearKey, generateNpcLoadout, openGear, useGearSource, type GearAsk, type GearSource, type NpcLoadout } from '../sim/npc-loadout';
 import { modeRules } from '../sim/settings';
+import { spawnNpcs } from '../sim/spawn';
 import { npcPlanners, planNpcOrder } from '../sim/ai';
 import { advanceFar, settleWoken } from '../sim/far';
 import { spreadOverSecond } from '../sim/live-schedule';
@@ -219,6 +220,7 @@ export class LiveGame {
   }
 
   private runSlot(second: OpenSecond): void {
+    if (second.step === SPAWN_STEP) timed('live-spawn', () => spawnNpcs(this.w));
     for (const id of second.planners.get(second.step) ?? []) timed('live-think', () => this.think(id));
     if (!second.farByCombat) this.runFar(second.far.get(second.step) ?? []);
   }
@@ -317,6 +319,7 @@ function warmupsOf(w: World): { steps: ((deadline: number) => boolean)[]; roads:
 }
 
 const GEAR_DEPTH = 2;
+const SPAWN_STEP = TURN_STEPS / 2;
 const GEAR_SEED_STRIDE = 2654435761;
 
 export type GearRoll = { ask: GearAsk; rng: number; market: number };

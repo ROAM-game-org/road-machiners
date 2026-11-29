@@ -405,7 +405,7 @@ export function endTurn(
   return draft;
 }
 
-export type OpenedTurn = { troubleBefore: ReturnType<typeof troubleOf>; gaps: ReturnType<typeof huntGaps>; combatStart: number };
+export type OpenedTurn = { troubleBefore: ReturnType<typeof troubleOf>; gaps: ReturnType<typeof huntGaps>; combatStart: number; spawnsApart: boolean };
 
 export function endTurnInPlace(
   world: World,
@@ -419,14 +419,14 @@ export function endTurnInPlace(
 }
 
 export function openTurn(w: World): OpenedTurn {
-  return openSecond(w, planNpcOrders);
+  return openSecond(w, planNpcOrders, false);
 }
 
 export function openLiveSecond(w: World): OpenedTurn {
-  return openSecond(w, () => {});
+  return openSecond(w, () => {}, true);
 }
 
-function openSecond(w: World, planNpcs: (w: World) => void): OpenedTurn {
+function openSecond(w: World, planNpcs: (w: World) => void, spawnsApart: boolean): OpenedTurn {
   if (w.player.state === 'dead') throw new Error('The player is dead; no more turns run');
   if (w.player.call) throw new Error('A radio call is open; no turn runs until it ends');
   w.events = [];
@@ -448,11 +448,11 @@ function openSecond(w: World, planNpcs: (w: World) => void): OpenedTurn {
   settleAims(w);
   const combatStart = w.combat.now;
   beginTimedCombat(w, w.combat, PHYSICS.turnSeconds * 1000);
-  return { troubleBefore, gaps, combatStart };
+  return { troubleBefore, gaps, combatStart, spawnsApart };
 }
 
 export function closeTurn(w: World, opened: OpenedTurn): void {
-  const { troubleBefore, gaps, combatStart } = opened;
+  const { troubleBefore, gaps, combatStart, spawnsApart } = opened;
   completeCombatMovement(w, combatStart);
   closeTimedCombat(w, w.combat);
   if (!shopNear(w)) w.player.townPatched = false;
@@ -512,7 +512,7 @@ export function closeTurn(w: World, opened: OpenedTurn): void {
   parkOverdrive(w);
   advanceChaosHighway(w);
   openRoadScene(w);
-  spawnNpcs(w);
+  if (!spawnsApart) spawnNpcs(w);
   passMoments(w);
   advanceSunward(w);
   releaseRearmed(w);
