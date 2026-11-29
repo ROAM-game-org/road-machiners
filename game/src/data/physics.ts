@@ -47,7 +47,7 @@ export const PHYSICS = {
     jeep: { halfHeight: 0.4, wheelY: -0.25, wheelX: 1.46, wheelZ: 0.726, engineY: 0, wheelRadius: 0.45, wheelHalfWidth: 0.18, comHeight: 0.4 },
     convertible: { halfHeight: 0.35, wheelY: -0.2, wheelX: 1.75, wheelZ: 0.84, engineY: -0.05, wheelRadius: 0.45, wheelHalfWidth: 0.18, comHeight: 0.32 },
     bus: { halfHeight: 0.8, wheelY: -0.55, wheelX: 1.95, wheelZ: 1.0, engineY: 1.02, wheelRadius: 0.72, wheelHalfWidth: 0.27, comHeight: 0.8 },
-    niva: { halfHeight: 0.4, wheelY: -0.25, wheelX: 1.3, wheelZ: 0.726, engineY: -0.3, wheelRadius: 0.45, wheelHalfWidth: 0.18, comHeight: 0.4 },
+    niva: { halfHeight: 0.4, wheelY: -0.25, wheelX: 1.3, wheelZ: 0.85, engineY: -0.3, wheelRadius: 0.45, wheelHalfWidth: 0.18, comHeight: 0.4 },
     bukhanka: { halfHeight: 0.5, wheelY: -0.35, wheelX: 1.45, wheelZ: 0.968, engineY: 1, wheelRadius: 0.55, wheelHalfWidth: 0.2, comHeight: 0.6 },
     lincoln: { halfHeight: 0.35, wheelY: -0.2, wheelX: 1.95, wheelZ: 0.968, engineY: -0.25, wheelRadius: 0.48, wheelHalfWidth: 0.19, comHeight: 0.32 },
     semi: { halfHeight: 1.12, wheelY: -0.75, wheelX: 3.2125, wheelZ: 1.24, engineY: -0.15, wheelRadius: 0.8, wheelHalfWidth: 0.21, comHeight: 1.1, tandem: 1.75 },
