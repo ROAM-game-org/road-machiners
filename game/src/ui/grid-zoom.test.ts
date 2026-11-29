@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { GridZoom, anchored } from "./grid-zoom";
+import { WORLD_MAP } from "../data/minimap";
+import { GridZoom, anchored, centerOf } from "./grid-zoom";
 
 const pad = { x: 10, y: 10 };
 const viewport = { width: 200, height: 400 };
@@ -30,7 +31,7 @@ describe("GridZoom", () => {
 
   it("steps around the center of the screen", () => {
     const zoom = fitted();
-    const scroll = zoom.step(1, viewport, { x: 0, y: 0 }, pad);
+    const scroll = zoom.zoomAt(WORLD_MAP.buttonStep, centerOf(viewport), { x: 0, y: 0 }, pad);
     expect(zoom.magnify).toBe(2);
     expect(scroll.x).toBeCloseTo((0 + 100 - 10) * 2 + 10 - 100);
     expect(scroll.y).toBeCloseTo((0 + 200 - 10) * 2 + 10 - 200);
@@ -47,7 +48,7 @@ describe("GridZoom", () => {
 
   it("keeps the magnification and the screen's center on a refit", () => {
     const zoom = fitted();
-    zoom.step(1, viewport, { x: 0, y: 0 }, pad);
+    zoom.zoomAt(WORLD_MAP.buttonStep, centerOf(viewport), { x: 0, y: 0 }, pad);
     const scroll = zoom.refit(60, viewport, { x: 100, y: 100 }, pad);
     expect(zoom.magnify).toBeCloseTo(2);
     expect(scroll.x).toBeCloseTo((100 + 100 - 10) * 2 + 10 - 100);
@@ -62,7 +63,7 @@ describe("GridZoom", () => {
 
   it("resets to the whole view and refuses a non-finite point", () => {
     const zoom = fitted();
-    zoom.step(1, viewport, { x: 0, y: 0 }, pad);
+    zoom.zoomAt(WORLD_MAP.buttonStep, centerOf(viewport), { x: 0, y: 0 }, pad);
     zoom.reset();
     expect(zoom.magnify).toBe(1);
     expect(() => zoom.zoomAt(2, { x: Number.NaN, y: 0 }, { x: 0, y: 0 }, pad)).toThrow();

@@ -47,10 +47,6 @@ export class GridZoom {
     return anchored(this.magnifier.zoomBy(factor), point, scroll, pad);
   }
 
-  step(direction: 1 | -1, viewport: Size, scroll: Point, pad: Point): Point {
-    return anchored(this.magnifier.step(direction), centerOf(viewport), scroll, pad);
-  }
-
   reset(): void {
     this.magnifier.reset();
   }
