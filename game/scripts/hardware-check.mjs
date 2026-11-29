@@ -113,9 +113,8 @@ function inPage({ sel, near, bar, pad, minLines, rowGap, groupWindow }) {
   const textRows = (s) => textTops(s).sort((a, b) => a - b).filter((top, i, all) => i === 0 || top - all[i - 1] > rowGap).length;
   const oneLine = (s) => { const st = getComputedStyle(s); return Boolean(s.innerText.trim()) && innerHeight(s, st) < minLines * lineHeight(st) && textRows(s) < 2; };
   const lineFaults = (win) => textScreens(win).filter(oneLine).map((s) => ({ kind: 'screen-one-line', path: name(s), text: `a screen ${Math.round(s.getBoundingClientRect().height)} px high holds one line` }));
-  const desktop = !document.querySelector('#ui.narrow, #ui.tight');
-  const layoutFaults = (win) => (desktop ? [...gridFaults(win), ...outerScreens(win).flatMap(rowFaults)] : []);
-  const screenFaults = (win) => (desktop ? [...padFaults(win), ...lineFaults(win)] : []);
+  const layoutFaults = (win) => [...gridFaults(win), ...outerScreens(win).flatMap(rowFaults)];
+  const screenFaults = (win) => [...padFaults(win), ...lineFaults(win)];
   const windowFaults = (win) => [...layoutFaults(win), ...screenFaults(win), ...keyFaults(win), ...barFaults(win)];
   const tops = [...document.querySelectorAll(sel.window)].filter((w) => shown(w) && !w.parentElement.closest(sel.window));
   const fixedOf = (win) => [{ name: name(win), rect: rectOf(win) }, ...outerScreens(win).map((s) => ({ name: name(s), rect: rectOf(s) }))];

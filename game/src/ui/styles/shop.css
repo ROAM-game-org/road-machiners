@@ -1233,9 +1233,6 @@
   align-items: flex-end;
   gap: var(--space-1);
 }
-:where(#ui.narrow) .board {
-  grid-template-columns: minmax(0, 1fr);
-}
 .job-what {
   display: flex;
   flex-direction: column;
@@ -1354,23 +1351,4 @@
 #ui.compact .town-page .town-split {
   flex: none;
   min-height: var(--town-split-min);
-}
-#ui.tight .town-split.banded .inv-wrap {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(var(--town-split-min), 1fr) auto;
-  row-gap: var(--space-9);
-}
-#ui.tight .town-split.banded .inv-wrap:has(> .inv-store) {
-  grid-template-rows: minmax(var(--town-split-min), 1fr) auto auto;
-}
-#ui.tight .town-split.banded .inv-wrap > .inv-side {
-  grid-area: 2 / 1;
-  width: auto;
-}
-#ui.tight .town-split.banded .inv-wrap > .inv-store {
-  grid-area: 3 / 1;
-  width: auto;
-}
-#ui.tight .town-split.banded .inv-wrap:has(> .inv-store) > .inv-truck {
-  grid-area: 1 / 1;
 }

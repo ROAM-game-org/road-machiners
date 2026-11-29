@@ -88,9 +88,6 @@
 .guide-kit.layer-compact {
   max-width: var(--panel-xl);
 }
-.guide-kit.layer-narrow {
-  max-width: var(--panel-l);
-}
 #ui.guide .kit-window {
   position: relative;
   transform: none;

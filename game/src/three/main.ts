@@ -27,7 +27,7 @@ import { preloadPictures } from '../ui/picture-store';
 import { questArtPath, townArtKeys } from '../data/quest-art';
 import { uiRoot } from '../ui/dom';
 import { mountReportDesk } from '../ui/feedback-form';
-import { COARSE_QUERY, watchInputMode } from '../ui/input-mode';
+import { watchInputMode } from '../ui/input-mode';
 import { startPad } from '../ui/pad/pad-input';
 import { loadUiSize, windowExtent } from '../ui/ui-size';
 import { loadMinimapSetting } from '../ui/minimap-setting';
@@ -258,7 +258,7 @@ function endMark(): void {
 onBootStopped(endMark);
 const language = loadLanguage(window.localStorage, window.location.search, import.meta.env.DEV, document.documentElement);
 paintSkin();
-const sizeOfUi = loadUiSize(window.localStorage, window.location.search, import.meta.env.DEV, [uiRoot(), element('overlay')], document.documentElement, windowExtent(), window.matchMedia(COARSE_QUERY).matches);
+const sizeOfUi = loadUiSize(window.localStorage, window.location.search, import.meta.env.DEV, [uiRoot(), element('overlay')], document.documentElement, windowExtent());
 loadMinimapSetting(window.localStorage);
 loadDamageNumbersSetting(window.localStorage);
 loadLogViewSetting(window.localStorage);

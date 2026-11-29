@@ -7,7 +7,7 @@ import type { GridItem, PartInstance, Vehicle, World } from "../sim/types";
 import { plannedRefit } from "../sim/inventory";
 import { playerVehicle } from "../sim/damage";
 import { workOf } from "../sim/states";
-import { disabledWith, el, uiRoot } from "./dom";
+import { disabledWith, el } from "./dom";
 import { cellSteps } from "../sim/body";
 import { uiSize } from "./ui-size";
 import { truckOutline } from "./plans";
@@ -21,7 +21,6 @@ const SPARE_GAP_CELLS = 0.3;
 const CARGO_BESIDE_GAP_PX = 20;
 const CELL_PX = 42;
 const MIN_CLICK_CELL_PX = 24;
-const STACKED_MIN_CELL_PX = 28;
 
 export type PixelRect = { left: number; top: number; width: number; height: number };
 
@@ -150,13 +149,6 @@ export function keysCoverGrid(grid: PixelRect, keys: PixelRect): boolean {
 
 export function lowered(rooms: readonly FitRoom[], by: number): FitRoom[] {
   return rooms.map((room) => ({ ...room, height: Math.max(1, room.height - by) }));
-}
-
-export function stackedLayout(height: number, truck: TruckMeters): GridLayout {
-  const gap = truck.spareHeight > 0 ? SPARE_GAP_CELLS * truck.col : 0;
-  const fits = height / (truck.truckHeight + gap + truck.spareHeight);
-  const pxPerMeter = Math.min(CELL_PX, Math.max(STACKED_MIN_CELL_PX, fits * truck.col)) / truck.col;
-  return { columns: 1, cargoBeside: false, pxPerMeter, spareCellPx: pxPerMeter * truck.col };
 }
 
 export class GridScale {
@@ -288,7 +280,6 @@ export function hostedRooms(box: HTMLElement, root: HTMLElement, height: number)
   const column = truck?.closest(".town-truck");
   if (!split || !truck || !column) throw new Error("A hosted inventory has no banded split");
   if (!root.querySelector(".inv-store")) return [{ columns: 1, width: bandedWidth(root), height }];
-  if (uiRoot().classList.contains("tight")) return [{ columns: 1, width: bandedWidth(root), height, store: "stacked" }];
   split.dataset.store = "stacked";
   const stacked = bandedWidth(root);
   split.dataset.store = "beside";

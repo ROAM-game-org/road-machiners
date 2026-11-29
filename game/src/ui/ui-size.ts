@@ -1,7 +1,6 @@
 export const UI_SIZES = [0.8, 0.9, 1, 1.15, 1.3] as const;
 export const UI_SIZE_KEY = "roam.uiSize";
-export const LAYER_MIN = { long: 640, short: 360 };
-export const TOUCH_LAYER_MIN = { long: 1024, short: 600 };
+export const LAYER_MIN: Extent = { width: 1024, height: 600 };
 
 export interface Extent {
   width: number;
@@ -42,23 +41,19 @@ function stepOf(pick: number): number {
   return step;
 }
 
-export function fitsLayer(size: number, window: Extent, min: typeof LAYER_MIN): boolean {
+export function fitsLayer(size: number, window: Extent): boolean {
   requireSize(size);
-  const width = window.width / size;
-  const height = window.height / size;
-  return Math.max(width, height) >= min.long && Math.min(width, height) >= min.short;
+  return window.width / size >= LAYER_MIN.width && window.height / size >= LAYER_MIN.height;
 }
 
-export function appliedSize(pick: number, window: Extent, min: typeof LAYER_MIN): number {
+export function appliedSize(pick: number, window: Extent): number {
   const chosen = stepOf(pick);
-  const fitting = UI_SIZES.filter((s) => s <= chosen && fitsLayer(s, window, min));
-  return fitting.length > 0 ? Math.max(...fitting) : fullFit(window, min);
+  const fitting = UI_SIZES.filter((s) => s <= chosen && fitsLayer(s, window));
+  return fitting.length > 0 ? Math.max(...fitting) : fullFit(window);
 }
 
-function fullFit(window: Extent, min: typeof LAYER_MIN): number {
-  const long = Math.max(window.width, window.height);
-  const short = Math.min(window.width, window.height);
-  return Math.min(long / min.long, short / min.short);
+function fullFit(window: Extent): number {
+  return Math.min(window.width / LAYER_MIN.width, window.height / LAYER_MIN.height);
 }
 
 function usable(window: Extent): boolean {
@@ -89,11 +84,10 @@ export class UiSize {
     private readonly root: ScaleRoot | null,
     viewport: Extent,
     pick = 1,
-    private readonly min = LAYER_MIN,
   ) {
     this.chosen = stepOf(pick);
-    this.window = usable(viewport) ? { ...viewport } : { width: this.min.long, height: this.min.short };
-    this.size = appliedSize(this.chosen, this.window, this.min);
+    this.window = usable(viewport) ? { ...viewport } : { ...LAYER_MIN };
+    this.size = appliedSize(this.chosen, this.window);
     this.write();
   }
 
@@ -118,7 +112,7 @@ export class UiSize {
   }
 
   fits(size: number): boolean {
-    return fitsLayer(size, this.window, this.min);
+    return fitsLayer(size, this.window);
   }
 
   subscribe(fn: () => void): () => void {
@@ -145,7 +139,7 @@ export class UiSize {
   }
 
   private update(): void {
-    const next = appliedSize(this.chosen, this.window, this.min);
+    const next = appliedSize(this.chosen, this.window);
     this.size = next;
     this.write();
     for (const fn of this.subscribers) fn();
@@ -168,12 +162,12 @@ export function windowExtent(): Extent {
   return { width: window.innerWidth, height: window.innerHeight };
 }
 
-let active = new UiSize(null, [], null, typeof window === "undefined" ? { width: LAYER_MIN.long, height: LAYER_MIN.short } : windowExtent());
+let active = new UiSize(null, [], null, typeof window === "undefined" ? LAYER_MIN : windowExtent());
 
-export function loadUiSize(storage: SizeStore, search: string, dev: boolean, layers: LayerBox[], root: ScaleRoot, viewport: Extent, touch: boolean): UiSize {
+export function loadUiSize(storage: SizeStore, search: string, dev: boolean, layers: LayerBox[], root: ScaleRoot, viewport: Extent): UiSize {
   const asked = dev ? askedPick(search) : null;
   const pick = asked ?? storedPick(storage.getItem(UI_SIZE_KEY));
-  active = new UiSize(storage, layers, root, viewport, pick, touch ? TOUCH_LAYER_MIN : LAYER_MIN);
+  active = new UiSize(storage, layers, root, viewport, pick);
   return active;
 }
 

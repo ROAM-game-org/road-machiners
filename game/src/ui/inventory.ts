@@ -60,7 +60,6 @@ import {
   hostedRooms,
   type FitRoom,
   type StorePlace,
-  stackedLayout,
   truckMeters,
   benchRooms,
   hostedWidth,
@@ -121,7 +120,6 @@ type Tap = { pointerId: number; x: number; y: number };
 
 type Press = { timer: number; source: ItemSource; id: string; item: GridItem; grab: { x: number; y: number } };
 
-const SHORT_LAYER = 600;
 
 export type BenchHead = { title: HTMLElement; close: HTMLElement };
 
@@ -265,9 +263,7 @@ export class InventoryView {
     const me = this.shown(this.host.world());
     const truck = truckMeters(me.chassisId, gridOf(me));
     const height = bandedHeight(box, this.root) ?? gridSize(this.scale.mine).height - overflowIn(scrollAncestor(box) ?? box, this.root);
-    const narrow = uiRoot().classList.contains("narrow");
-    const free = height - this.zoom.reserve;
-    const layout = narrow ? stackedLayout(free, truck) : chooseLayout(lowered(this.hostedRooms(box, height), this.zoom.reserve), truck);
+    const layout = chooseLayout(lowered(this.hostedRooms(box, height), this.zoom.reserve), truck);
     this.scale.apply(key, layout, null);
     this.markStore(box, layout.store);
     this.render();
@@ -287,7 +283,6 @@ export class InventoryView {
   private fitBench(frame: HTMLElement, key: string): void {
     const w = this.host.world();
     const me = this.shown(w);
-    this.root.classList.toggle("short-layer", uiSize().layerSize().height < SHORT_LAYER);
     const rooms = benchRooms(frame, this.root, this.gridEl);
     const layout = chooseLayout(lowered(rooms, this.zoom.reserve), truckMeters(me.chassisId, gridOf(me)));
     this.scale.apply(key, layout, this.targetLayout(w, layout));
