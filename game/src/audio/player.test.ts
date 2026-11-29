@@ -6,6 +6,8 @@ import { SoundPlayer } from './player';
 
 const SOUNDS = {
   hit: { files: ['hit.ogg'], bus: 'sfx', volume: 1, pitchJitter: 0, maxVoices: 4 },
+  sting: { files: ['sting.ogg'], bus: 'ui', volume: 1, pitchJitter: 0, maxVoices: 1, ducksMix: true },
+  money: { files: ['money.ogg'], bus: 'ui', volume: 1, pitchJitter: 0, maxVoices: 1 },
   wind: { files: ['wind.ogg'], bus: 'sfx', volume: 0.5, pitchJitter: 0, maxVoices: 1, loop: true },
 } as unknown as Record<string, Cue>;
 const buffer = { duration: 1 } as unknown as AudioBuffer;
@@ -39,8 +41,8 @@ function setup() {
       return pan;
     },
   };
-  const mixer = { ctx, input: () => SFX_IN, accentInput: () => ACCENT_IN, duck: vi.fn() } as unknown as Mixer;
-  const bank = new SoundBank(['hit.ogg', 'wind.ogg']);
+  const mixer = { ctx, input: () => SFX_IN, accentInput: () => ACCENT_IN, duck: vi.fn(), stingDuck: vi.fn() } as unknown as Mixer;
+  const bank = new SoundBank(['hit.ogg', 'wind.ogg', 'sting.ogg', 'money.ogg']);
   return { sources, gains, panners, mixer, bank, player: new SoundPlayer(mixer, bank, SOUNDS) };
 }
 
@@ -133,5 +135,28 @@ describe('SoundPlayer accents', () => {
     const { mixer, player } = setup();
     player.duck(250);
     expect(mixer.duck).toHaveBeenCalledWith(0.25);
+  });
+});
+
+describe('SoundPlayer sting duck', () => {
+  it('ducks the mix once, at the start of a flagged sting whose file is here', () => {
+    const { bank, mixer, player } = setup();
+    bank.set('sting.ogg', buffer);
+    player.play('sting', at, 250);
+    expect(mixer.stingDuck).toHaveBeenCalledOnce();
+    expect(mixer.stingDuck).toHaveBeenCalledWith(0.25);
+  });
+
+  it('does not duck while the sting file is pending', () => {
+    const { mixer, player } = setup();
+    player.play('sting', at, 0);
+    expect(mixer.stingDuck).not.toHaveBeenCalled();
+  });
+
+  it('does not duck for an unflagged ui cue', () => {
+    const { bank, mixer, player } = setup();
+    bank.set('money.ogg', buffer);
+    player.play('money', at, 0);
+    expect(mixer.stingDuck).not.toHaveBeenCalled();
   });
 });
