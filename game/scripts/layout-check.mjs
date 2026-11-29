@@ -1227,17 +1227,21 @@ async function marketFaults(page) {
   return [...await nestedScrollFaults(page), ...await bandFaults(page), ...await goodsRowFaults(page)];
 }
 
-async function openGarageStorage(page) {
-  await page.evaluate(async () => {
+const openGarageStorage = (page) => storeParts(page, false);
+const openGarageStorageFiltered = (page) => storeParts(page, true);
+
+async function storeParts(page, filtered) {
+  await page.evaluate(async (filtered) => {
     const { makePart } = await import('/src/sim/factory.ts');
     const g = window.__ROAM__;
     window.__layoutWorld = (await import('/src/sim/world.ts')).cloneWorld(g.state);
     const world = (await import('/src/sim/world.ts')).cloneWorld(g.state);
     const { PARTS } = await import('/src/data/parts.ts');
     const ids = (Array.isArray(PARTS) ? PARTS : Object.values(PARTS)).map((part) => part.id).slice(0, 8);
-    for (const id of ids) world.player.storage.push(makePart(world, id, 0));
+    const repeats = ['scrapPanels', 'scrapPanels', 'mg', 'stockEngine', 'scrapPanels', 'scanner'];
+    for (const id of filtered ? [...ids, ...repeats] : ids) world.player.storage.push(makePart(world, id, 0));
     g.apply(world);
-  });
+  }, filtered);
   await openTown(page, 'trucks');
   await page.waitForTimeout(300);
   await page.evaluate(() => {
@@ -1246,6 +1250,10 @@ async function openGarageStorage(page) {
     window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 1, clientY: 1 }));
   });
   await page.waitForTimeout(300);
+  if (filtered) {
+    await page.evaluate(() => document.querySelectorAll('.town-band > .inv-storage-keys button')[3]?.click());
+    await page.waitForTimeout(300);
+  }
 }
 
 async function closeGarageStorage(page) {
@@ -1269,6 +1277,14 @@ async function hostedColumnFaults(page) {
       if (box.scrollHeight > box.clientHeight + 1) faults.push(`${name(box)} is shorter than its content`);
       const bottom = box.getBoundingClientRect().bottom;
       for (const row of box.querySelectorAll('.inv-chip, .inv-details, .inv-costs, .action-rows')) if (row.getBoundingClientRect().bottom > bottom + 1) faults.push(`${name(row)} draws below ${name(box)}`);
+    }
+    const row = document.querySelector('.town-band > .inv-storage-keys .tabs');
+    const side = document.querySelector('.truck-body .inv-side');
+    if (row && side) {
+      const r = row.getBoundingClientRect();
+      const s = side.getBoundingClientRect();
+      if (r.left < s.left - 1 || r.right > s.right + 1) faults.push('storage filter keys do not sit over the side screen');
+      for (const b of row.querySelectorAll('button')) if (b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().top > r.top + r.height / 2) faults.push('a storage filter key clips or wraps');
     }
     return faults;
   });
@@ -1558,7 +1574,8 @@ const STATES = {
   'garage-full': { setup: openFullYard(null), teardown: closeFullYard, viewports: [...VIEWPORTS, TALL, COMPACT], check: shopFaults },
   'garage-full-sorokonoga': { setup: openFullYard('sorokonoga'), teardown: closeFullYard, viewports: [...VIEWPORTS, TALL, COMPACT], check: shopFaults },
   garage: { setup: (page) => openTown(page, 'trucks'), teardown: closeTown, check: shopFaults },
-  'garage-storage': { setup: openGarageStorage, teardown: closeGarageStorage, check: hostedColumnFaults },
+  'garage-storage': { setup: openGarageStorage, teardown: closeGarageStorage, viewports: [...VIEWPORTS, COMPACT], check: hostedColumnFaults },
+  'garage-storage-filter': { setup: openGarageStorageFiltered, teardown: closeGarageStorage, viewports: [...VIEWPORTS, COMPACT], check: hostedColumnFaults },
   'town-front': { setup: (page) => openTown(page, 'front'), teardown: closeTown, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL] },
   'town-board': { setup: (page) => openTown(page, 'contracts'), teardown: closeTown, viewports: JOURNAL_VIEWPORTS, check: boardFaults },
   'board-kinds': { setup: openBoardKinds({ offerKinds: ['haul', 'procure', 'escort'], heldCount: 2 }), teardown: closeBoardKinds, viewports: JOURNAL_VIEWPORTS, check: boardFaults },
