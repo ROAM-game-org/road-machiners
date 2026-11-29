@@ -596,10 +596,10 @@ export class Game {
     KeyN: { run: () => this.context.onCard('mark', this.inspected()), control: () => this.hud.cardKey("N"), noModal: true, idle: true },
     KeyK: { run: () => this.context.onCard('follow', this.inspected()), control: () => this.hud.cardKey("K"), noModal: true, idle: true },
     KeyB: { run: () => this.context.onCard('lookOver', this.inspected()), control: () => this.hud.cardKey("B"), noModal: true, idle: true },
-    KeyC: { run: () => this.screens.toggleCharacter("skills"), control: () => this.hud.systemKey("character"), idle: true, screen: true },
-    KeyM: { run: () => hasExplorationMap(this.world) && this.screens.toggleCharacter("map"), control: () => this.hud.systemKey("map"), idle: true, screen: true },
-    KeyJ: { run: () => (this.screens.journal.sideForm() ? this.screens.toggle(this.screens.journal) : this.whenTurnEnds(() => this.screens.toggle(this.screens.journal))), control: () => this.hud.systemKey("journal"), screen: true },
-    KeyI: { run: () => (this.screens.inventory.isOpen() ? this.screens.toggle(this.screens.inventory) : this.whenTurnEnds(() => this.screens.toggle(this.screens.inventory))), control: () => this.hud.systemKey("car"), screen: true },
+    KeyC: { run: () => this.screens.pressKey("skills"), control: () => this.hud.systemKey("character"), screen: true },
+    KeyM: { run: () => hasExplorationMap(this.world) && this.screens.pressKey("map"), control: () => this.hud.systemKey("map"), screen: true },
+    KeyJ: { run: () => this.screens.pressKey("journal"), control: () => this.hud.systemKey("journal"), screen: true },
+    KeyI: { run: () => this.screens.pressKey("truck"), control: () => this.hud.systemKey("car"), screen: true },
     Escape: { run: () => this.escape(), control: () => this.escapeControl() },
   };
 
@@ -1237,7 +1237,7 @@ export class Game {
   }
 
   private openMap(): void {
-    this.whenTurnEnds(() => this.screens.openCharacter("map"));
+    this.whenTurnEnds(() => this.screens.shownTab() !== "map" && this.screens.pressTab("map"));
   }
 
   private updateLiveVision(step: number | null): void {

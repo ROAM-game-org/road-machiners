@@ -157,8 +157,8 @@ function stubDocument(): void {
 
 function journalOf(world: World): { screen: JournalScreen; root: FakeNode } {
   stubDocument();
-  const screen = new JournalScreen({ world: () => world } as never);
-  screen.toggle();
+  const screen = new JournalScreen({ world: () => world } as never, () => {});
+  screen.open('side');
   return { screen, root: ui.children[ui.children.length - 1] as FakeNode };
 }
 

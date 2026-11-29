@@ -1,6 +1,7 @@
 import { t, verbatim } from "../../text/msg";
 import { fromHand } from "../control-sound";
 import { el, moveTo } from "../dom";
+import { PLAYER_PANEL } from "../character";
 import { radialRadii, radialSpot, type PadKey, type PadTarget, type Point, type RadialEntry, type Rect } from "./pad-model";
 
 export const PAD_POINTER_ID = 7331;
@@ -80,7 +81,11 @@ function openScreens(): Element[] {
 export type ScreenMark = { node: Element; classes: string; page: string };
 
 export function screensNow(): ScreenMark[] {
-  return openScreens().map((node) => ({ node, classes: node.className, page: townPage(node) }));
+  return openScreens().map((node) => ({ node, classes: screenClasses(node), page: townPage(node) }));
+}
+
+function screenClasses(node: Element): string {
+  return node.classList.contains(PLAYER_PANEL) ? PLAYER_PANEL : node.className;
 }
 
 export function sameScreens(before: readonly ScreenMark[], now: readonly ScreenMark[]): boolean {

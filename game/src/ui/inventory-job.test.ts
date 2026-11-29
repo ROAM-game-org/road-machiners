@@ -9,8 +9,8 @@ import { InventoryScreen } from "./inventory";
 
 function jobButtons(world: World): FakeNode[] {
   stubDom();
-  const screen = new InventoryScreen({ world: () => world, apply: () => {}, announce: () => {}, searchStock: () => {}, getTurnPhase: () => null } as never);
-  screen.toggle();
+  const screen = new InventoryScreen({ world: () => world, apply: () => {}, announce: () => {}, searchStock: () => {}, getTurnPhase: () => null } as never, () => {});
+  screen.open();
   const root = ui.children[ui.children.length - 1] as FakeNode;
   return root.all((n) => n.className.split(" ").includes("job-row")).flatMap((r) => r.all((n) => n.tag === "button"));
 }

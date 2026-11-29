@@ -742,12 +742,7 @@
   flex: none;
   width: var(--btn-trade-w);
 }
-/* The working screen of the road: truck stats, the open truck and the selection. The frame shrinks to its columns. */
-#ui .modal.inventory-screen {
-  width: fit-content;
-  max-width: calc(var(--layer-w) - var(--space-10));
-  height: calc(var(--layer-h) - var(--modal-top) - var(--space-4));
-}
+/* The working screen of the road: truck stats, the open truck and the selection. */
 .inventory-screen > .inv-view {
   flex: 1;
   min-height: 0;
@@ -777,28 +772,6 @@
 }
 .inv-side-column {
   gap: var(--space-9);
-}
-.inv-middle > .inv-band {
-  margin-bottom: var(--space-9);
-}
-.inv-band {
-  flex: none;
-  display: flex;
-  align-items: center;
-  min-height: var(--btn-h-m);
-}
-.inv-band.close-band {
-  justify-content: flex-end;
-}
-#ui .modal .inv-band .close {
-  position: static;
-}
-#ui .modal .inv-band .inv-title {
-  margin: 0;
-  padding: 0;
-  font-size: var(--text-heading);
-  line-height: 1;
-  white-space: nowrap;
 }
 #ui .modal .screen-tape {
   left: var(--space-5);

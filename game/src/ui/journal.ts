@@ -15,6 +15,7 @@ import { createIcon } from './cards';
 import { surveyPictureEl } from './picture-store';
 import { contractIcon, heldContractRow } from './contract-row';
 import { el, panel, uiRoot } from './dom';
+import { panelHead, PLAYER_PANEL, type PanelTab } from './character';
 import type { UiHost } from './host';
 import { compassText, distanceText, moneyEl } from './units';
 
@@ -70,13 +71,16 @@ export function journalTabs(j: Journal): JournalTab[] {
 
 const OVER_SCENE = 'over-scene';
 
+export type JournalForm = 'side' | 'panel';
+
 export class JournalScreen {
   readonly root = panel('modal');
   private tab: JournalTab | null = null;
   private opened: Partial<Record<JournalTab, string>> = {};
   private drawn = '';
+  private inPanel = false;
 
-  constructor(private host: UiHost) {
+  constructor(private host: UiHost, private press: (tab: PanelTab) => void) {
     this.root.classList.add('journal-screen');
     this.root.style.display = 'none';
   }
@@ -86,11 +90,15 @@ export class JournalScreen {
   }
 
   sideForm(): boolean {
-    return !narrowMode() && !this.root.classList.contains(OVER_SCENE);
+    return !this.inPanel && !narrowMode() && !this.root.classList.contains(OVER_SCENE);
   }
 
-  toggle(): void {
-    if (this.isOpen()) return this.close();
+  inPanelForm(): boolean {
+    return this.isOpen() && !this.sideForm();
+  }
+
+  open(form: JournalForm): void {
+    this.inPanel = form === 'panel';
     this.root.style.display = '';
     this.drawn = '';
     this.render();
@@ -100,6 +108,7 @@ export class JournalScreen {
     this.root.style.display = 'none';
     this.root.replaceChildren();
     this.drawn = '';
+    this.inPanel = false;
   }
 
   render(): void {
@@ -112,21 +121,34 @@ export class JournalScreen {
     const signature = JSON.stringify([side, tab, this.opened, w.turn, journal.work, journal.wrecks.map((n) => [n.key, n.stocks.map((x) => x.id)]), journal.notes.map((n) => n.id), journal.past.length, journal.past[0]?.record.turn]);
     if (signature === this.drawn) return;
     this.drawn = signature;
-    this.root.classList.toggle('modal', !side);
-    this.root.classList.toggle('dialog', !side);
-    this.root.classList.toggle('journal-side', side);
+    this.markForm(side);
     this.root.replaceChildren(
-      el('div', { class: 'journal-top' }, el('h3', { class: 'panel-title' }, createIcon('journal'), t('journal.title')), el('button', { class: 'close', title: keyTip(t('journal.close'), 'J'), onclick: () => this.close() }, t('journal.close'))),
+      this.top(w, side),
       el('div', { class: 'tabs sub' }, ...ALL_TABS.map((id) => this.tabButton(id, id === tab))),
       el('div', { class: 'journal-body screen-block' }, this.page(w, journal, tab)),
     );
+  }
+
+  private markForm(side: boolean): void {
+    this.root.classList.toggle('modal', !side);
+    this.root.classList.toggle('dialog', !side);
+    this.root.classList.toggle(PLAYER_PANEL, !side);
+    this.root.classList.toggle('journal-side', side);
+  }
+
+  private top(w: World, side: boolean): HTMLElement {
+    return side ? this.sideTop() : panelHead({ world: w, shown: 'journal', press: this.press, close: () => this.close() });
+  }
+
+  private sideTop(): HTMLElement {
+    return el('div', { class: 'journal-top' }, el('h3', { class: 'panel-title' }, createIcon('journal'), t('journal.title')), el('button', { class: 'close', title: keyTip(t('journal.close'), 'J'), onclick: () => this.close() }, t('journal.close')));
   }
 
   private tabButton(id: JournalTab, on: boolean): HTMLElement {
     return el('button', { class: on ? 'on' : '', onclick: (e: Event) => { this.tab = id; this.render(); (e.currentTarget as HTMLElement | null)?.blur(); } }, t(`journal.${id}`));
   }
 
-  private open(tab: JournalTab, id: string): void {
+  private openEntry(tab: JournalTab, id: string): void {
     this.opened = { ...this.opened, [tab]: id };
     this.render();
   }
@@ -162,7 +184,7 @@ export class JournalScreen {
     const clue = surveyClue(c, point);
     const cells = [el('span', { class: 'place-kind' }, t(`contract.look.${clue.type}`)), el('span', { class: 'place-square' }, gridSquareText(clue.square)), placeTag(point)];
     if (point.done) return el('div', { class: 'journal-place survey' }, el('div', { class: 'place-head done' }, ...cells));
-    const head = el('button', { class: 'screen-line journal-head place-head', 'aria-expanded': open ? 'true' : 'false', onclick: (e: Event) => { this.open('work', placeId(c, point)); (e.currentTarget as HTMLElement | null)?.blur(); } }, ...cells);
+    const head = el('button', { class: 'screen-line journal-head place-head', 'aria-expanded': open ? 'true' : 'false', onclick: (e: Event) => { this.openEntry('work', placeId(c, point)); (e.currentTarget as HTMLElement | null)?.blur(); } }, ...cells);
     if (!open) return el('div', { class: 'journal-place survey' }, head);
     return el(
       'div',
@@ -182,7 +204,7 @@ export class JournalScreen {
   private wreckSquare(w: World, note: WreckSquareNote, open: boolean): HTMLElement {
     const n = note.stocks.length;
     const words = n > 1 ? t('journal.wrecksInSquare', { square: gridSquareText(note.square), n }) : t('journal.wreckSquare', { square: gridSquareText(note.square) });
-    const head = el('button', { class: 'screen-line journal-head place-head', 'aria-expanded': open ? 'true' : 'false', onclick: (e: Event) => { this.open('wrecks', note.key); (e.currentTarget as HTMLElement | null)?.blur(); } }, el('span', {}, words));
+    const head = el('button', { class: 'screen-line journal-head place-head', 'aria-expanded': open ? 'true' : 'false', onclick: (e: Event) => { this.openEntry('wrecks', note.key); (e.currentTarget as HTMLElement | null)?.blur(); } }, el('span', {}, words));
     if (!open) return el('div', { class: 'journal-place wreck' }, head);
     return el('div', { class: 'journal-place wreck open' }, head, ...distinctWays(note.stocks.map((stock) => toldWreckWay(w, stock))).map(wreckWay));
   }
@@ -194,7 +216,7 @@ export class JournalScreen {
   }
 
   private noteEntry(e: JournalNote, open: boolean): HTMLElement {
-    const head = el('button', { class: 'screen-line journal-head note-head', 'aria-expanded': open ? 'true' : 'false', onclick: (ev: Event) => { this.open('notes', e.id); (ev.currentTarget as HTMLElement | null)?.blur(); } }, el('b', {}, e.title), el('span', { class: 'dim' }, t('journal.day', { day: e.day })));
+    const head = el('button', { class: 'screen-line journal-head note-head', 'aria-expanded': open ? 'true' : 'false', onclick: (ev: Event) => { this.openEntry('notes', e.id); (ev.currentTarget as HTMLElement | null)?.blur(); } }, el('b', {}, e.title), el('span', { class: 'dim' }, t('journal.day', { day: e.day })));
     return el('div', { class: `journal-note${open ? ' open' : ''}` }, head, open ? el('div', { class: 'dim' }, e.from) : null, open ? el('div', {}, e.body) : null);
   }
 }

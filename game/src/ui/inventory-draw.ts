@@ -349,13 +349,6 @@ export function targetRoom(root: HTMLElement, reach: Reach): FitRoom | null {
   return { columns: 1, width: width / (1 + reach.left + reach.right), height: height / (1 + reach.top + reach.bottom) };
 }
 
-export function trimFrame(frame: HTMLElement, spare: number): void {
-  if (spare <= 0) return;
-  const full = frame.offsetHeight;
-  const usual = Math.min(pxOf(getComputedStyle(frame).getPropertyValue("--modal-height")) || full, full);
-  frame.style.height = `${Math.max(usual, full - spare)}px`;
-}
-
 export function pxStyle(r: PixelRect): string {
   return `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
 }

@@ -28,7 +28,7 @@ describe("a part chip", () => {
     stubDom();
     const { w, stock } = spotWorld();
     stock.parts = [makePart(w, "plates", 4)];
-    const screen = new InventoryScreen({ world: () => w, apply: () => {}, announce: () => {}, searchStock: () => {}, getTurnPhase: () => null } as never);
+    const screen = new InventoryScreen({ world: () => w, apply: () => {}, announce: () => {}, searchStock: () => {}, getTurnPhase: () => null } as never, () => {});
     screen.openLoot(stock.id);
     const root = ui.children[ui.children.length - 1] as FakeNode;
     const chips = root.all((n) => hasClass(n, "inv-chip"));

@@ -14,7 +14,7 @@ type Pickable = { view: { selectedItem: string | null; onChange(): void } };
 
 function screenOver(world: World): InventoryScreen {
   stubDom();
-  return new InventoryScreen({ world: () => world, apply: () => {}, announce: () => {}, searchStock: () => {}, getTurnPhase: () => null } as never);
+  return new InventoryScreen({ world: () => world, apply: () => {}, announce: () => {}, searchStock: () => {}, getTurnPhase: () => null } as never, () => {});
 }
 
 function speak(lang: "en" | "ru"): void {
@@ -65,7 +65,7 @@ describe("the item lore on the inventory card", () => {
       speak(lang);
       const { w, part, good, parcel } = truckWithAllKinds();
       const screen = screenOver(w);
-      screen.toggle();
+      screen.open();
       for (const item of [part, good, parcel]) {
         const root = pick(screen, item.id);
         const lore = loreOf(root);
@@ -81,7 +81,7 @@ describe("the item lore on the inventory card", () => {
   it("shows no lore while nothing is picked", () => {
     const { w } = truckWithAllKinds();
     const screen = screenOver(w);
-    screen.toggle();
+    screen.open();
     expect(loreOf(ui.children[ui.children.length - 1] as FakeNode)).toHaveLength(0);
   });
 

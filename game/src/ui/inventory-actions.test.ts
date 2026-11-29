@@ -3,7 +3,7 @@ import { addVehicle, emptyWorld } from "../sim/testkit";
 import { siteOf } from "../sim/market";
 import { sitePads } from "../sim/sites";
 import type { World } from "../sim/types";
-import { FakeNode, stubDom, ui } from "./inventory-fake-dom";
+import { stubDom, ui, type FakeNode } from "./inventory-fake-dom";
 import { InventoryView } from "./inventory";
 
 type Probe = { selectedItem: string | null; scale: { apply(key: string, layout: object, target: null): void } };
@@ -21,7 +21,7 @@ function viewOver(w: World, gunId: string | null, shape: { bench: boolean; colum
   stubDom();
   const host = { world: () => w, apply: () => {}, announce: () => {}, searchStock: () => {}, menuOpen: () => false, getTurnPhase: () => null } as never;
   const view = new InventoryView(host, () => {}, shape.dump ?? !shape.bench);
-  if (shape.bench) view.setHead({ title: new FakeNode("h2") as never, close: new FakeNode("button") as never });
+  if (shape.bench) view.setBench(true);
   const probe = view as unknown as Probe;
   if (shape.columns) probe.scale.apply("test", { columns: shape.columns, cargoBeside: false, pxPerMeter: 20, spareCellPx: 20 }, null);
   probe.selectedItem = gunId;

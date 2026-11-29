@@ -12,7 +12,7 @@ const SCENE: QuestLive = { quest: "bowl_hattie", lang: "en", ink: "{}", lines: [
 function screenOver(world: World): { screen: InventoryScreen; applied: World[] } {
   stubDom();
   const applied: World[] = [];
-  const screen = new InventoryScreen({ world: () => world, apply: (next: World) => applied.push(next), announce: () => {}, searchStock: () => {}, getTurnPhase: () => null } as never);
+  const screen = new InventoryScreen({ world: () => world, apply: (next: World) => applied.push(next), announce: () => {}, searchStock: () => {}, getTurnPhase: () => null } as never, () => {});
   return { screen, applied };
 }
 
@@ -27,7 +27,7 @@ describe("the inventory during a scene", () => {
     addVehicle(world, "independent", "buggy", ["mg", "stockEngine"], { x: 5, y: 5 });
     world.player.quests.live = { quest: "bowl_hattie", lang: "en", ink: "{}", lines: [], choices: [], costs: [], checks: [] };
     const { screen } = screenOver(world);
-    screen.toggle();
+    screen.open();
     const view = (screen as unknown as { view: { selectedItem: string; onChange(): void } }).view;
     const gun = world.vehicles[0].items.find((it) => it.kind === "part" && it.part.defId === "mg");
     if (!gun) throw new Error("The start truck has no gun");
@@ -89,7 +89,7 @@ describe("the inventory with nothing picked", () => {
     const world = emptyWorld();
     addVehicle(world, "independent", "buggy", ["mg", "stockEngine"], { x: 5, y: 5 });
     const { screen } = screenOver(world);
-    screen.toggle();
+    screen.open();
     return ui.children[ui.children.length - 1] as FakeNode;
   }
 
@@ -249,7 +249,7 @@ describe("the inventory looking another truck over", () => {
     const { screen } = screenOver(w);
     screen.openLookedOver(w, npc.id);
     screen.close();
-    screen.toggle();
+    screen.open();
     const view = (screen as unknown as { view: { lookOnlyReason(): unknown } }).view;
     expect(view.lookOnlyReason()).toBeNull();
   });
@@ -291,8 +291,8 @@ describe("the auto patch key in the inventory foot", () => {
   function liveScreen(start: World): { screen: InventoryScreen; now: () => World } {
     stubDom();
     let world = start;
-    const screen = new InventoryScreen({ world: () => world, apply: (next: World) => (world = next), announce: () => {}, searchStock: () => {}, getTurnPhase: () => null } as never);
-    screen.toggle();
+    const screen = new InventoryScreen({ world: () => world, apply: (next: World) => (world = next), announce: () => {}, searchStock: () => {}, getTurnPhase: () => null } as never, () => {});
+    screen.open();
     return { screen, now: () => world };
   }
 

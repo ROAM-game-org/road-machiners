@@ -1303,13 +1303,13 @@ const BENCH_AUDIT = () => {
   const costs = frame.querySelector('.inv-costs');
   const keys = frame.querySelector('.inv-foot .inv-keys:not(.loot) .action-rows');
   const apart = (c, k) => c.top > k.bottom || k.top - c.bottom > 40 || c.left < k.left - 1 || c.left > k.right;
-  const title = frame.querySelector('.inv-title');
+  const title = frame.querySelector('.panel-tabs');
   const close = frame.querySelector('.close');
   return [
     m.bottom > innerHeight + 1 || m.right > innerWidth + 1 || m.left < -1 ? ['frame outside the window'] : [],
     all('.inv-side-column, .inv-middle, .well, .inv-details > .stat-grid').concat(frame).filter(scrolls).map((n) => `scroll in ${n.className}`),
     all('.well > *, .inv-grid').filter((n) => n.getBoundingClientRect().bottom > m.bottom + 1).map((n) => `cut off ${n.className}`),
-    Math.abs(middle(title) - middle(close)) > 2 ? ['Close is off the title row'] : [],
+    Math.abs(middle(title) - middle(close)) > 2 ? ['Close is off the tab row'] : [],
     costs && keys && costs.children.length > 0 && apart(costs.getBoundingClientRect(), keys.getBoundingClientRect()) ? ['action costs are not right over the keys'] : [],
     Math.max(...tops) - Math.min(...tops) > 1 ? [`column tops ${tops}`] : [],
     all('.inv-inspection .action-rows').filter((rows) => widths(rows) > 1).map(() => 'action buttons differ in width'),
