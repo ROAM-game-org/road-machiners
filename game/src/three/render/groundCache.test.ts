@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { exposedAreas, visibleArea, wrapped, type Area } from "./groundCache";
+import { cachePlan, exposedAreas, visibleArea, wrapped, type Area } from "./groundCache";
 import { groundDetailPx } from "./groundDetail";
 
 function viewOf(halfWidth: number): THREE.OrthographicCamera {
@@ -60,5 +60,16 @@ describe("ground cache areas", () => {
       expect(p.to - p.wrap * size).toBeLessThanOrEqual(size);
     }
     expect(pieces.reduce((sum, p) => sum + p.to - p.from, 0)).toBe(2 * size + 12);
+  });
+});
+
+describe("ground cache redraw plan", () => {
+  it("redraws new ground chunks on the same pixel grid, so thin marks stay where they were", () => {
+    expect(cachePlan(false, true)).toEqual({ reanchor: false, whole: true });
+  });
+
+  it("picks a new pixel grid only when the lens changes", () => {
+    expect(cachePlan(true, false)).toEqual({ reanchor: true, whole: true });
+    expect(cachePlan(false, false)).toEqual({ reanchor: false, whole: false });
   });
 });

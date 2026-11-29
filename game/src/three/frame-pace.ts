@@ -1,3 +1,7 @@
+import type { WebGLRenderer } from 'three';
+import { PERF } from '../data/perf';
+import { followRenderScale } from '../ui/camera-setting';
+
 export const PACE_FRAMES = 600;
 export const PACE_SLICE_MS = 10_000;
 export const PACE_SLICES = 30;
@@ -92,4 +96,195 @@ export class FramePace {
 
 function percentile(sorted: Float32Array, share: number): number {
   return sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))];
+}
+
+type TimerExtension = { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number };
+
+export class GpuTimer {
+  private readonly ext: TimerExtension | null;
+
+  constructor(private readonly gl: WebGL2RenderingContext, enabled: boolean) {
+    this.ext = enabled ? (gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerExtension | null) : null;
+  }
+
+  get available(): boolean {
+    return this.ext !== null;
+  }
+
+  begin(): WebGLQuery | null {
+    if (this.ext === null) return null;
+    const query = this.gl.createQuery();
+    this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, query);
+    return query;
+  }
+
+  end(): void {
+    if (this.ext !== null) this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
+  }
+
+  ready(query: WebGLQuery): boolean {
+    return this.gl.getQueryParameter(query, this.gl.QUERY_RESULT_AVAILABLE) === true;
+  }
+
+  disjoint(): boolean {
+    if (this.ext === null) throw new Error('The GPU timer is not available');
+    return this.gl.getParameter(this.ext.GPU_DISJOINT_EXT) === true;
+  }
+
+  drop(query: WebGLQuery): void {
+    this.gl.deleteQuery(query);
+  }
+
+  read(query: WebGLQuery): number {
+    if (this.ext === null) throw new Error('The GPU timer is not available');
+    if (this.disjoint()) throw new Error('The GPU timer reported a disjoint, so its results are void. Run the bench again');
+    return this.elapsed(query);
+  }
+
+  elapsed(query: WebGLQuery): number {
+    const ms = Number(this.gl.getQueryParameter(query, this.gl.QUERY_RESULT)) / 1e6;
+    this.gl.deleteQuery(query);
+    return ms;
+  }
+}
+
+type Tune = typeof PERF.autoScale;
+
+function quantile(values: readonly number[], share: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))];
+}
+
+export class AutoScale {
+  private level = 0;
+  private frames: number[] = [];
+  private gpu: number[] = [];
+  private windowStart: number | null = null;
+  private fastestFrame = Number.POSITIVE_INFINITY;
+  private readonly blockedUntil = new Map<number, number>();
+
+  constructor(private readonly tune: Tune = PERF.autoScale) {}
+
+  factor(): number {
+    return this.tune.factors[this.level];
+  }
+
+  noteFrame(ms: number): void {
+    this.frames.push(ms);
+  }
+
+  noteGpu(ms: number): void {
+    this.gpu.push(ms);
+  }
+
+  decide(now: number): boolean {
+    this.windowStart ??= now;
+    if (now - this.windowStart < this.tune.windowMs) return false;
+    const enough = this.frames.length >= this.tune.minFrames && this.gpu.length >= this.tune.minFrames;
+    const next = enough ? this.chosen(now) : this.level;
+    this.frames = [];
+    this.gpu = [];
+    this.windowStart = now;
+    if (next === this.level) return false;
+    this.level = next;
+    return true;
+  }
+
+  private chosen(now: number): number {
+    this.fastestFrame = Math.min(this.fastestFrame, quantile(this.frames, 0.1));
+    const budget = Math.min(this.fastestFrame, this.tune.slowestFrameMs);
+    const gpu = quantile(this.gpu, 0.5);
+    if (gpu > budget * this.tune.gpuBoundShare) return this.lowered(now);
+    return this.raised(now, gpu, budget);
+  }
+
+  private lowered(now: number): number {
+    if (this.level === this.tune.factors.length - 1) return this.level;
+    this.blockedUntil.set(this.level, now + this.tune.holdMs);
+    return this.level + 1;
+  }
+
+  private raised(now: number, gpu: number, budget: number): number {
+    if (this.level === 0 || now < (this.blockedUntil.get(this.level - 1) ?? 0)) return this.level;
+    const growth = (this.tune.factors[this.level - 1] / this.tune.factors[this.level]) ** 2;
+    return gpu * growth < budget * this.tune.raiseRoomShare ? this.level - 1 : this.level;
+  }
+}
+
+export class RenderScaler {
+  private readonly auto = new AutoScale();
+  private readonly gl: WebGL2RenderingContext;
+  private readonly rescale: () => void;
+  private readonly refit: () => void;
+  private clock: GpuTimer | null;
+  private queries: WebGLQuery[] = [];
+  private lastDraw: number | null = null;
+  private held = false;
+  private rescaleDue = false;
+  private refitDue = false;
+
+  constructor(renderer: WebGLRenderer, refit: () => void, context: { onLost(fn: () => void): void; onRestored(fn: () => void): void }) {
+    this.gl = renderer.getContext() as WebGL2RenderingContext;
+    this.refit = refit;
+    this.rescale = followRenderScale(renderer, () => window.devicePixelRatio * this.auto.factor(), refit);
+    this.clock = new GpuTimer(this.gl, true);
+    context.onLost(() => this.forgetClock());
+    context.onRestored(() => {
+      if (!this.held) this.clock = new GpuTimer(this.gl, true);
+    });
+  }
+
+  private forgetClock(): void {
+    this.clock = null;
+    this.queries = [];
+  }
+
+  factor(): number {
+    return this.auto.factor();
+  }
+
+  refitOn(view: HTMLElement): void {
+    window.addEventListener('resize', () => (this.refitDue = true));
+    new ResizeObserver(() => (this.refitDue = true)).observe(view);
+  }
+
+  hold(): void {
+    this.held = true;
+    for (const query of this.queries) this.gl.deleteQuery(query);
+    this.forgetClock();
+  }
+
+  timed(draw: (held: boolean) => void, held: boolean): void {
+    if (this.rescaleDue) this.rescale();
+    else if (this.refitDue) this.refit();
+    this.rescaleDue = false;
+    this.refitDue = false;
+    const clock = this.clock;
+    const query = clock?.begin() ?? null;
+    draw(held);
+    if (query) {
+      clock!.end();
+      this.queries.push(query);
+    }
+    this.read();
+    this.noteFrame(performance.now(), held);
+  }
+
+  private noteFrame(now: number, held: boolean): void {
+    const last = this.lastDraw;
+    this.lastDraw = now;
+    if (!this.clock?.available || held || last === null) return;
+    this.auto.noteFrame(now - last);
+    if (this.auto.decide(now)) this.rescaleDue = true;
+  }
+
+  private read(): void {
+    const clock = this.clock;
+    if (!clock?.available) return;
+    while (this.queries.length > 0 && clock.ready(this.queries[0])) {
+      const query = this.queries.shift()!;
+      if (clock.disjoint()) clock.drop(query);
+      else this.auto.noteGpu(clock.elapsed(query));
+    }
+  }
 }
