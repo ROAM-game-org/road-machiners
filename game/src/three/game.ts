@@ -64,7 +64,7 @@ import type { RenderScope, SightLimit } from "./render/scope";
 import type { CellStreamer } from "./render/streamer";import type { SiteLights } from "./render/siteLights";
 import { sightAround, type FirstFrameHost, type SceneCore, type WorldViews } from "./world-views";
 import { drawingRenderer } from "./webgl";
-import { FramePace } from "./frame-pace";
+import { FramePace, RenderScaler } from "./frame-pace";
 import type { GraphicsFacts } from "./error-report";
 import { FRAME_REBUILDS, type RebuildBudget } from "./render/vehicle";
 import { TruckViews } from "./truck-views";
@@ -98,7 +98,7 @@ import type { CombatMusic } from "./combat-music";
 import type { MusicTracks } from "../audio/music-shelf";
 import { ACCENT, computeEngineGlide, EngineStrain, musicPlaceAt, PLAIN, SoundDirector, SoundLoops, stingOf, PanelSounds, TurnCues } from "./sound";
 import type { SoundPlayer } from "../audio/player";
-import { cameraSetting, followRenderScale, renderScaleSetting } from "../ui/camera-setting";
+import { cameraSetting, renderScaleSetting } from "../ui/camera-setting";
 import { isBrowserChord, uiRoot } from "../ui/dom";
 import { subscribeInputMode, touchMode } from "../ui/input-mode";
 import { installTips } from "../ui/touch-tip";
@@ -215,6 +215,7 @@ export class Game {
   private last = performance.now();
   private framesSeen = 0;
   readonly pace = new FramePace();
+  readonly scaler: RenderScaler;
   private readonly turnWait = new TurnWait(() => this.travel.isPlaying(this.anim));
   private pressedDuringTurn = false;
 
@@ -245,7 +246,7 @@ export class Game {
     this.drive = driveSnapshotOf(this.world);
     subscribeInputMode(() => this.refreshUi());
     installTips(uiRoot(), touchMode, [overlay]);
-    followRenderScale(this.renderer, () => window.devicePixelRatio, () => this.fitView());
+    this.scaler = new RenderScaler(this.renderer, () => this.fitView(), this.gpu);
     this.follow = new TruckFollow(this.rig, new KeyPan(this.ignoresKey), this.renderer.domElement);
     this.scene.add(this.sky, this.sun, this.sun.target, this.pickRing.mesh);
 
@@ -318,8 +319,7 @@ export class Game {
     this.death = new DeathScreen(saves);
 
     this.bindInput();
-    window.addEventListener("resize", () => this.fitView());
-    new ResizeObserver(() => this.fitView()).observe(view);
+    this.scaler.refitOn(view);
     this.fitView();
     this.refreshUi();
   }
@@ -378,7 +378,7 @@ export class Game {
     const renderer = drawingRenderer();
     if (renderer === null) throw new Error('The game has no drawing renderer to report');
     const drawn = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    return { renderer, drawn: { width: drawn.x, height: drawn.y }, renderScale: renderScaleSetting().scale(), frames: this.pace.summary(), timeline: this.pace.timeline(performance.now()) };
+    return { renderer, drawn: { width: drawn.x, height: drawn.y }, renderScale: renderScaleSetting().scale(), autoScale: this.scaler.factor(), frames: this.pace.summary(), timeline: this.pace.timeline(performance.now()) };
   }
 
   get busy(): boolean { return this.anim !== null; }
@@ -1170,7 +1170,7 @@ export class Game {
   }
 
   private drawFrame(): void {
-    this.shaders.render(this.timeHeld());
+    this.scaler.timed((held) => this.shaders.render(held), this.timeHeld());
     this.hud.stepPortraits(this.travel.isPlaying(this.anim), this.screens.inventory.isOpen());
     this.refreshPlan();
     this.showPlan();
