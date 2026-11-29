@@ -67,10 +67,14 @@ export function planPartRepair(part: PartInstance, capShare: number, mult: numbe
 export function repairTurn(world: World, v: Vehicle, job: Extract<Job, { kind: 'repair' }>): boolean {
   job.turnsLeft--;
   if (job.turnsLeft > 0) return false;
-  const plan = repairPlan(world, v, job.partId, job.parts);
-  if (plan.needed === 0) return true;
-  removeGoods(v, 'parts', plan.parts);
-  const part = findRepairPart(v, job.partId);
-  restorePart(part, part.hp + plan.hp);
+  finishRepair(world, v, job.partId, job.parts);
   return true;
+}
+
+export function finishRepair(world: World, v: Vehicle, partId: string, parts: number): void {
+  const plan = repairPlan(world, v, partId, parts);
+  if (plan.needed === 0) return;
+  removeGoods(v, 'parts', plan.parts);
+  const part = findRepairPart(v, partId);
+  restorePart(part, part.hp + plan.hp);
 }

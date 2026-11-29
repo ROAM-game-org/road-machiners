@@ -115,10 +115,10 @@ A weapon is assembled from a mount, a receiver, a barrel and an optional extra. 
 | longRifle | wmount_pintle | wrec_mg_b | wbar_mg_long |  |
 | flamer | wmount_ring_small | wrec_shotgun | wbar_flamer | wext_fuel_tanks |
 | pneumobolter | wmount_ring_small, wmount_pintle | wrec_autocannon | wbar_autocannon | wext_air_tank |
-| slugCannon | wmount_ring_wide | wrec_autocannon | wbar_cannon | wext_shield |
+| slugCannon | wmount_ring_small | wrec_autocannon | wbar_cannon | wext_shield |
 | heavyMg | wmount_ring_small | wrec_mg_a, wrec_mg_b | wbar_hmg | wext_shield |
-| amRifle | wmount_cradle | wrec_sniper | wbar_sniper |  |
-| recoilless | wmount_ring_wide | wrec_cannon | wbar_recoilless |  |
+| amRifle | wmount_ring_small | wrec_sniper | wbar_sniper |  |
+| recoilless | wmount_ring_small | wrec_cannon | wbar_recoilless |  |
 | battleRifle | wmount_pintle | wrec_mg_b | wbar_mg_long | wext_drum |
 | gatling | wmount_ring_wide | wrec_autocannon | wbar_gatling |  |
 | grenadeLauncher | wmount_ring_wide | wrec_shotgun | wbar_grenade | wext_drum |
