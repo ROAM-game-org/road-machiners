@@ -23,3 +23,10 @@ export type UiHost = {
   getTurnPhase(): "moving" | "firing" | "results" | null;
   garageRenders?(): GarageRenders;
 };
+
+export const benchDrawn = new EventTarget();
+
+export function announcedBench<T>(bench: T): T {
+  benchDrawn.dispatchEvent(new Event("drawn"));
+  return bench;
+}

@@ -40,7 +40,7 @@ import { keyTip, touchMode } from "./input-mode";
 import { disabledWith, el, panel, uiRoot } from "./dom";
 import { lookOrTurnReason, lookOverReason } from "./unstuck-reason";
 import { uiSize } from "./ui-size";
-import type { UiHost } from "./host";
+import { announcedBench, type UiHost } from "./host";
 import { itemLookId } from "../render/partLooks";
 import { actionRow, conditionMeter, conditionTag, createIcon, createItemIcon, itemLoreEl, footprint as footprintEl, itemIconEl, partIconEl, toneStyle } from "./cards";
 import { budgetGroup, truckGroups } from "./truck-panel";
@@ -731,7 +731,7 @@ export class InventoryView {
     this.lootKeys.replaceChildren(
       ...stores,
       ...(needsSearch(w, stock) ? [this.searchButton(w, stock)] : []),
-      ...(present ? [el("button", { ...disabledWith(this.look(), () => this.run((world) => takeAllLoot(world, stockId))) }, t("inv.takeAll"))] : []),
+      ...(present ? [el("button", { class: "inv-take-all", ...disabledWith(this.look(), () => this.run((world) => takeAllLoot(world, stockId))) }, t("inv.takeAll"))] : []),
     );
     return el(
       "div",
@@ -1246,7 +1246,7 @@ export class InventoryScreen {
 
   private renderBench(): void {
     this.view.setHead({ title: el("h3", { class: "inv-title" }, t("inv.title")), close: this.closeButton() });
-    this.root.replaceChildren(this.view.render());
+    this.root.replaceChildren(announcedBench(this.view.render()));
     this.view.fitTo(this.root);
   }
 }
