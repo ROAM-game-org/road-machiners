@@ -19,7 +19,6 @@ const BOOT_LIMIT_MS = timeoutsOff ? 0 : 60000;
 const SLOW_MS = 1500;
 const VIEWPORTS = [
   { name: 'wide', width: 1280, height: 800 },
-  { name: 'narrow', width: 390, height: 844 },
 ];
 const FAILED_CODE_TEXT = 'The game failed to load. Check your connection and reload the page.';
 const START_TEXT = {

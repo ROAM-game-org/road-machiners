@@ -11,8 +11,6 @@ const VIEWPORTS = [[1280, 720]];
 const TALL = [1440, 900];
 const REPORT = [1512, 945];
 const COMPACT = [1024, 600];
-const PHONE = [844, 390];
-const PHONE_SMALL = [640, 360];
 const KEY_CAPS = ['WASD', 'Shift', 'Esc'];
 const GALLERY = process.env.LAYOUT_GALLERY;
 const OUT = GALLERY ?? 'tmp/layout';
@@ -1061,12 +1059,10 @@ function townMarks(page, withError) {
       heading: box(root.querySelector('.ink-head .quest-place')),
       page: box(root),
     };
-    const ui = document.querySelector('#ui');
-    const grows = !ui.classList.contains('narrow');
     const choices = root.querySelector('.ink-choices'), shownBefore = (node) => (node ? [...node.parentElement.children].slice(0, [...node.parentElement.children].indexOf(node)).filter((n) => n.getBoundingClientRect().height > 0).pop() : null);
     const above = shownBefore(choices);
     const spare = above ? choices.getBoundingClientRect().top - above.getBoundingClientRect().bottom : 0;
-    return { ...marks, grows, spare, withError };
+    return { ...marks, spare, withError };
   }, withError);
 }
 
@@ -1086,7 +1082,7 @@ function exitOutside(now) {
 
 function navDiffs(front, section, now) {
   if (!now.exit) return ['no way out in the foot'];
-  const same = now.front && now.grows ? [] : [
+  const same = now.front ? [] : [
     ...moved('band', ['h'], section.band, now.band),
     ...moved('heading', ['x', 'y'], section.heading, now.heading),
   ];
@@ -1094,7 +1090,6 @@ function navDiffs(front, section, now) {
 }
 
 function frontBandFaults(front, section) {
-  if (!front.grows) return [];
   const faults = [];
   if (front.band.h < section.band.h - 1) faults.push(`band.h ${rounded(front.band.h)} under section ${rounded(section.band.h)}`);
   if (front.spare > FRONT_GAP) faults.push(`spare ${rounded(front.spare)} above the choices`);
@@ -1122,7 +1117,7 @@ async function townNavFaults(page) {
     const marks = { ...(await townMarks(page, false)), front: isFront };
     await page.screenshot({ path: `tmp/layout/nav-${step.name}-${page.viewportSize().width}x${page.viewportSize().height}.png` });
     if (isFront) front = marks;
-    if (!isFront || !marks.grows) section ??= marks;
+    if (!isFront) section ??= marks;
     for (const d of navDiffs(front, section ?? marks, marks)) note(step.name, d);
   }
   for (const d of frontBandFaults(front, section)) note('front', d, 'front-band');
@@ -1423,7 +1418,7 @@ const closeOutpost = async (page) => {
 };
 
 const ZOOMED_STATES = {
-  'inventory-zoomed': { setup: async (page) => { await openInventory(page); await zoomInTwice(page, '.inventory-screen'); }, teardown: escape, check: async (page) => zoomedBoxFaults(page, '.inventory-screen'), viewports: [...VIEWPORTS, PHONE] },
+  'inventory-zoomed': { setup: async (page) => { await openInventory(page); await zoomInTwice(page, '.inventory-screen'); }, teardown: escape, check: async (page) => zoomedBoxFaults(page, '.inventory-screen') },
   'outpost-market-hauler-zoomed': { setup: async (page) => { await openOutpost(page, 'market', 'hauler'); await zoomInTwice(page, '.outpost-screen'); }, teardown: closeOutpost, viewports: ONE_WINDOW, check: async (page) => zoomedBoxFaults(page, '.outpost-screen') },
 };
 
@@ -1546,21 +1541,21 @@ const closeDeath = (page) => page.evaluate(() => {
 
 const STATES = {
   utilities: { setup: utilityTruck, teardown: (page) => page.evaluate(() => window.__ROAM__.apply(window.__layoutWorld)), viewports: [...VIEWPORTS, COMPACT], check: async (page) => faultsOf('utility-lamp')(await utilityLampFaults(page)) },
-  menu: { setup: () => undefined, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: heatLampFaults(false) },
-  overheat: { setup: overheatEngine, teardown: cooldownEngine, viewports: [...VIEWPORTS, PHONE], check: heatLampFaults(true) },
-  'run-hot': { setup: runHotEngine, teardown: cooldownEngine, viewports: [...VIEWPORTS, PHONE], check: heatLampFaults(true) },
+  menu: { setup: () => undefined, check: heatLampFaults(false) },
+  overheat: { setup: overheatEngine, teardown: cooldownEngine, check: heatLampFaults(true) },
+  'run-hot': { setup: runHotEngine, teardown: cooldownEngine, check: heatLampFaults(true) },
   log: { setup: fillLog },
-  inventory: { setup: openInventory, teardown: escape, check: inventoryBenchFaults, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL] },
-  'quest-page': { setup: openQuestPage, teardown: closeQuestPage, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL] },
+  inventory: { setup: openInventory, teardown: escape, check: inventoryBenchFaults },
+  'quest-page': { setup: openQuestPage, teardown: closeQuestPage },
   'quest-inventory': { setup: openQuestInventory, teardown: async (page) => { await escape(page); await closeQuestPage(page); } },
-  shop: { setup: (page) => openTown(page, 'buyParts'), teardown: closeTown, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: shopFaults },
-  trade: { setup: (page) => openTown(page, 'market'), teardown: closeTown, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: marketFaults },
-  'full-shop': { setup: (page) => page.evaluate(() => window.__ROAM__.openFullShop()), teardown: escape, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: shopFaults },
+  shop: { setup: (page) => openTown(page, 'buyParts'), teardown: closeTown, check: shopFaults },
+  trade: { setup: (page) => openTown(page, 'market'), teardown: closeTown, check: marketFaults },
+  'full-shop': { setup: (page) => page.evaluate(() => window.__ROAM__.openFullShop()), teardown: escape, check: shopFaults },
   'trade-untraded': { setup: openUntradedMarket, teardown: closeTown, check: marketFaults },
   'trade-shortage': { setup: openShortMarket, teardown: closeTown, check: marketFaults },
   charts: { setup: (page) => openTown(page, 'charts'), teardown: closeTown, check: nestedScrollFaults },
-  'journal-claim': { setup: openClaimJournal, teardown: closeClaimJournal, viewports: [...JOURNAL_VIEWPORTS, PHONE], check: journalFaults },
-  'journal-survey': { setup: openSurveyJournal, teardown: closeSurveyJournal, viewports: [...JOURNAL_VIEWPORTS, PHONE], check: journalFaults },
+  'journal-claim': { setup: openClaimJournal, teardown: closeClaimJournal, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
+  'journal-survey': { setup: openSurveyJournal, teardown: closeSurveyJournal, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
   'journal-empty': { setup: openJournalWith('empty'), teardown: closeJournalState, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
   'journal-longest': { setup: openJournalWith('longest'), teardown: closeJournalState, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
   'journal-wrecks': { setup: openJournalWith('wrecks'), teardown: closeJournalState, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
@@ -1574,12 +1569,12 @@ const STATES = {
   garage: { setup: (page) => openTown(page, 'trucks'), teardown: closeTown, check: shopFaults },
   'garage-storage': { setup: openGarageStorage, teardown: closeGarageStorage, viewports: [...VIEWPORTS, COMPACT], check: hostedColumnFaults },
   'garage-storage-filter': { setup: openGarageStorageFiltered, teardown: closeGarageStorage, viewports: [...VIEWPORTS, COMPACT], check: hostedColumnFaults },
-  'town-front': { setup: (page) => openTown(page, 'front'), teardown: closeTown, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL] },
+  'town-front': { setup: (page) => openTown(page, 'front'), teardown: closeTown },
   'town-board': { setup: (page) => openTown(page, 'contracts'), teardown: closeTown, viewports: JOURNAL_VIEWPORTS, check: boardFaults },
   'board-kinds': { setup: openBoardKinds({ offerKinds: ['haul', 'procure', 'escort'], heldCount: 2 }), teardown: closeBoardKinds, viewports: JOURNAL_VIEWPORTS, check: boardFaults },
   'board-kinds-more': { setup: openBoardKinds({ offerKinds: ['claim', 'search', 'survey'], heldCount: 1 }), teardown: closeBoardKinds, viewports: JOURNAL_VIEWPORTS, check: boardFaults },
   'board-full': { setup: openBoardKinds({ offerKinds: ['haul', 'claim', 'survey'], heldCount: 3 }), teardown: closeBoardKinds, viewports: JOURNAL_VIEWPORTS, check: boardFaults },
-  'town-nav': { setup: openTownClear, teardown: closeTown, check: townNavFaults, viewports: [...VIEWPORTS, TALL, PHONE, PHONE_SMALL] },
+  'town-nav': { setup: openTownClear, teardown: closeTown, check: townNavFaults, viewports: [...VIEWPORTS, TALL] },
   'town-people': { setup: (page) => openTown(page, 'people'), teardown: closeTown },
   paint: { setup: (page) => openTown(page, 'paint'), teardown: closeTown, check: shopFaults },
   'call-hub': { setup: (page) => openCall(page, 'hub'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
@@ -1589,7 +1584,7 @@ const STATES = {
   'call-deal': { setup: (page) => openCall(page, 'deal'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
   'call-story': { setup: (page) => openCall(page, 'story'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
   help: { setup: openHelp, teardown: closeHelp },
-  character: { setup: (page) => key(page, 'KeyC'), teardown: escape, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL] },
+  character: { setup: (page) => key(page, 'KeyC'), teardown: escape },
   saves: { setup: openSaves, teardown: escape },
   options: { setup: openOptions, teardown: escape },
   'start-menu': { setup: openStartMenu, teardown: closeStartMenu },
@@ -1597,7 +1592,7 @@ const STATES = {
   'start-options': { setup: openStartOptions, teardown: async (page) => { await escape(page); await closeStartMenu(page); } },
   inspect: { setup: (page) => inspectNpc(page, true), teardown: clearInspect, viewports: INSPECT_VIEWPORTS, check: inspectFaults },
   'inspect-unarmed': { setup: (page) => inspectNpc(page, false), teardown: clearInspect, viewports: INSPECT_VIEWPORTS, check: cardFaults },
-  'inspect-hauler': { setup: inspectHauler, teardown: clearInspect, viewports: [...INSPECT_VIEWPORTS, PHONE], check: cardFaults },
+  'inspect-hauler': { setup: inspectHauler, teardown: clearInspect, viewports: INSPECT_VIEWPORTS, check: cardFaults },
   'inspect-nine': { setup: inspectNine, teardown: clearInspect, viewports: INSPECT_VIEWPORTS, check: cardFaults },
   'hud-armed': { setup: armTruck, teardown: (page) => page.evaluate(() => window.__ROAM__.apply(window.__layoutWorld)), check: async (page) => faultsOf('bottom-left')(await bottomLeftFaults(page)), viewports: [...VIEWPORTS, TALL, COMPACT, REPORT] },
   'inventory-empty': { setup: pressInventory, teardown: escape, viewports: ONE_WINDOW },
@@ -1695,7 +1690,7 @@ async function checkLocale(page, locale) {
 
 const SIZE_STATES = ['menu', 'inventory', 'shop', 'options', 'world-map', 'minimap'];
 const RATIO_STATES = ['world-map', 'minimap'];
-const SIZE_PASSES = [[[1280, 720], 1.3], [[1280, 720], 0.8], [[640, 360], 1]];
+const SIZE_PASSES = [[TALL, 1.3], [[1280, 720], 0.8]];
 
 const setUiSize = (page, size) => page.evaluate(async (s) => (await import('/src/ui/ui-size.ts')).uiSize().set(s), size);
 

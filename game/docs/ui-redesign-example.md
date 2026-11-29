@@ -39,4 +39,4 @@ The player asks one thing here: what do I do with this part, and what does my tr
 
 ## What the fit cost
 
-The redesign left real work behind. The sorokonoga's cells get small in the garage, and the phone layout stayed stacked. Name the cost of a redesign in its plan.
+The redesign left real work behind. The sorokonoga's cells get small in the garage. Name the cost of a redesign in its plan.

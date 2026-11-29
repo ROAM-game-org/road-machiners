@@ -110,22 +110,3 @@
 #ui:has(.ink-page:not([style*="display: none"])) > :is(.right-column, .bottom-left) {
   visibility: hidden;
 }
-
-.rotate-prompt {
-  display: none;
-}
-
-@media (orientation: portrait) and (pointer: coarse) {
-  .rotate-prompt {
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-rotate);
-    display: grid;
-    place-items: center;
-    padding: var(--space-6);
-    background: var(--hud-screen);
-    color: var(--hud-amber);
-    font: 400 var(--hud-text-l) / 1.3 var(--font-hud);
-    text-align: center;
-  }
-}

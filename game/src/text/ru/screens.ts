@@ -293,7 +293,6 @@ export const SCREENS: Translation<typeof EN> = {
   'readout.kgShort': '{n} кг',
   'readout.celsius': '{n} °C',
   'units.kg': '{n} кг',
-  'ui.rotatePhone': 'Поверни телефон горизонтально, чтобы играть.',
   'ui.key': '[{key}]',
   'map.unknownSite': '???',
   'map.north': 'N',

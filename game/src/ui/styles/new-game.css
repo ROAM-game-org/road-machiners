@@ -73,11 +73,6 @@
   justify-content: flex-end;
   gap: var(--space-5);
 }
-#ui:where(.slim) .new-game {
-  width: var(--layer-w);
-  height: var(--layer-h);
-  padding: var(--space-6);
-}
 .new-game .settings-knobs {
   --knob-size: 32px;
   display: flex;

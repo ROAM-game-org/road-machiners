@@ -9,7 +9,7 @@ import { mountPart, plannedTruck } from "../sim/inventory";
 import { takeFromTruck } from "../sim/salvage";
 import { refreshVision } from "../sim/vision";
 import { resolve } from "../text/resolve";
-import { cellAt, chooseLayout, drawnLayer, GridScale, keysCoverGrid, lowered, iconBox, iconTurn, type FitRoom, type GridMetrics, LAYERS_PER_BAND, gridMetrics, gridSize, stackedLayout, truckArea, itemLabel, itemName, rectOf, refitMarks, removalMarks, takenMarks, workMarkOf } from "./inventory-draw";
+import { cellAt, chooseLayout, drawnLayer, GridScale, keysCoverGrid, lowered, iconBox, iconTurn, type FitRoom, type GridMetrics, LAYERS_PER_BAND, gridMetrics, gridSize, truckArea, itemLabel, itemName, rectOf, refitMarks, removalMarks, takenMarks, workMarkOf } from "./inventory-draw";
 import { turnsToTry } from "./inventory-moves";
 import { cellCenter, cellSteps } from "../sim/body";
 import { backgroundNeeds, garageLooks, ownNeed, pivotPx, shownNeed, type GarageLook } from "./garage-draw";
@@ -393,11 +393,6 @@ describe("the choice of a layout", () => {
   it("never gives cargo a cell smaller than the truck's", () => {
     const layout = chooseLayout([room(3, 100, 300)], long);
     expect(layout.spareCellPx).toBeGreaterThanOrEqual(layout.pxPerMeter * long.col);
-  });
-
-  it("keeps the old floor on a stacked screen, since it scrolls", () => {
-    expect(stackedLayout(100, long).pxPerMeter).toBe(28);
-    expect(stackedLayout(10000, long).pxPerMeter).toBe(42);
   });
 });
 

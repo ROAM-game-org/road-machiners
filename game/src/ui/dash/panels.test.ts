@@ -196,9 +196,9 @@ describe("the bottom row fit", () => {
   });
 
   it("shrinks the three parts together to the layer width once the gaps are gone", () => {
-    const fit = dashFit({ width: 640, height: 360 }, row);
+    const fit = dashFit({ width: 1024, height: 600 }, row);
     expect(fit.gap).toBe(0);
-    expect(fit.zoom * width).toBeCloseTo(640);
+    expect(fit.zoom * width).toBeCloseTo(1024);
   });
 
   it("shrinks for height when the radio and the top tray do not fit", () => {

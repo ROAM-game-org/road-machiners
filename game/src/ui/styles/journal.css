@@ -1,4 +1,4 @@
-/* Journal: tabs over one page. Beside the world it is a side column under the right dock; over a scene or on a narrow window it is a modal. */
+/* Journal: tabs over one page. Beside the world it is a side column under the right dock; over a scene it is a modal. */
 #ui .modal.journal-screen {
   display: flex;
   flex-direction: column;

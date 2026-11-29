@@ -83,7 +83,7 @@ const GROUPS: Group[] = [
   { title: "Panel sizes", prefixes: ["--panel-", "--dock-", "--modal-"], sample: boxSample },
   {
     title: "Screen sizes",
-    prefixes: ["--tab-", "--tip-", "--inv-", "--col-", "--card-", "--portrait-", "--log-", "--marker-", "--narrow-", "--dial-", "--journal-", "--board-", "--char-"],
+    prefixes: ["--tab-", "--tip-", "--inv-", "--col-", "--card-", "--portrait-", "--log-", "--marker-", "--dial-", "--journal-", "--board-", "--char-"],
     sample: boxSample,
   },
   { title: "Garage and plan colors", prefixes: ["--plan-", "--edge-", "--garage-mount-", "--garage-hidden-wash", "--garage-hidden-hover", "--garage-tint-", "--coin-"], sample: swatch },
@@ -160,7 +160,7 @@ function ungrouped(): string[] {
 
 const CHOICES = {
   lang: ["en", "ru", "pseudo"],
-  layer: ["full", "compact", "narrow"],
+  layer: ["full", "compact"],
 } as const;
 
 type Choice = keyof typeof CHOICES;
@@ -203,7 +203,6 @@ function kit(): HTMLElement {
 function applyChoices(root: HTMLElement): void {
   const layer = picked("layer");
   if (layer !== "full") root.classList.add(layer);
-  if (layer === "narrow") root.classList.add("compact");
 }
 
 function render(): void {

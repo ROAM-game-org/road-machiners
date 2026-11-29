@@ -93,6 +93,6 @@ A whole-map array is never frozen. Its one owner keeps it immutable, since JSC t
 
 Work that grows with the count of trucks or shops is not area work and falls under principle 3.
 
-Why: the 7.5 km map made boot build every prop, scatter cell and route grid for the whole map, though the player sees a small disc. Boot took 20 s. Frozen whole-map arrays made an iPhone boot die for memory in WebKit.
+Why: the 7.5 km map made boot build every prop, scatter cell and route grid for the whole map, though the player sees a small disc. Boot took 20 s. Frozen whole-map arrays made a boot die for memory in WebKit.
 
 Plan check: for each new piece of work that grows with map area, name its home. For a whole-map summary, give its size in the download or in memory.

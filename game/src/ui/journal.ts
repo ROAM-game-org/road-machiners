@@ -1,6 +1,6 @@
 import { noteBody, noteFrom, noteTitle, fullName, siteName } from '../text/names';
 import { t, PLUS, type Msg } from '../text/msg';
-import { keyTip, narrowMode } from './input-mode';
+import { keyTip } from './input-mode';
 import { leadOf } from '../sim/claims';
 import { clockOf } from '../sim/sun';
 import type { ClaimContract } from '../sim/salvage';
@@ -90,7 +90,7 @@ export class JournalScreen {
   }
 
   sideForm(): boolean {
-    return !this.inPanel && !narrowMode() && !this.root.classList.contains(OVER_SCENE);
+    return !this.inPanel && !this.root.classList.contains(OVER_SCENE);
   }
 
   inPanelForm(): boolean {
