@@ -8,14 +8,42 @@ import type { GameModeId, World, WorldSetup } from '../sim/types';
 
 import { t, type Msg } from '../text/msg';
 
-export type SlotId = 'auto' | 'day' | `slot${number}`;
+export type LegacyAutosave = 'auto' | 'day';
+export type AutosaveKind = LegacyAutosave;
+export type SlotId = LegacyAutosave | `slot${number}` | `${AutosaveKind}-${string}`;
+
+const RUN_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function isRunId(value: string): boolean {
+  return RUN_ID.test(value);
+}
 
 export function manualSlots(count: number): SlotId[] {
   return Array.from({ length: count }, (_, i) => `slot${i + 1}` as const);
 }
 
-export function allSlots(count: number): SlotId[] {
-  return ['auto', 'day', ...manualSlots(count)];
+export function autosaveSlot(kind: AutosaveKind, runId: string): SlotId {
+  if (!isRunId(runId)) throw new Error(`Run id ${JSON.stringify(runId)} cannot name an autosave slot`);
+  return `${kind}-${runId}`;
+}
+
+export function autosaveOf(slot: SlotId): { kind: AutosaveKind; runId: string } | null {
+  const found = /^(auto|day)-(.+)$/.exec(slot);
+  return found && isRunId(found[2]) ? { kind: found[1] as AutosaveKind, runId: found[2] } : null;
+}
+
+export function isSlotId(value: string): value is SlotId {
+  return value === 'auto' || value === 'day' || /^slot[1-9]\d*$/.test(value) || autosaveOf(value as SlotId) !== null;
+}
+
+export function envelopeRunId(envelope: unknown): string | null {
+  const save = envelope as { runId?: unknown; world?: { seed?: unknown } } | null;
+  if (typeof save?.runId === 'string') return isRunId(save.runId) ? save.runId : null;
+  if (typeof save?.world?.seed === 'number') {
+    const legacy = `legacy-${save.world.seed}`;
+    return isRunId(legacy) ? legacy : null;
+  }
+  return null;
 }
 
 export function slotKey(base: string, slot: SlotId): string {
@@ -23,12 +51,13 @@ export function slotKey(base: string, slot: SlotId): string {
 }
 
 export function slotLabel(slot: SlotId): Msg {
-  if (slot === 'auto') return t('save.slot.auto');
-  if (slot === 'day') return t('save.slot.day');
+  const kind = autosaveOf(slot)?.kind ?? slot;
+  if (kind === 'auto') return t('save.slot.auto');
+  if (kind === 'day') return t('save.slot.day');
   return t('save.slot.manual', { n: Number(slot.slice('slot'.length)) });
 }
 
-export type SlotInfo = { slot: SlotId; savedAt: number; turn: number | null; mode: GameModeId | null };
+export type SlotInfo = { slot: SlotId; savedAt: number; turn: number | null; mode: GameModeId | null; run: string | null };
 
 function numberOr(value: unknown, fallback: number | null): number | null {
   return typeof value === 'number' && Number.isInteger(value) ? value : fallback;
@@ -36,7 +65,7 @@ function numberOr(value: unknown, fallback: number | null): number | null {
 
 function infoOf(slot: SlotId, envelope: unknown): SlotInfo {
   const { savedAt, world } = (typeof envelope === 'object' && envelope !== null ? envelope : {}) as { savedAt?: unknown; world?: SavedWorld };
-  return { slot, savedAt: numberOr(savedAt, 0) ?? 0, turn: numberOr(world?.turn, null), mode: savedMode(world) };
+  return { slot, savedAt: numberOr(savedAt, 0) ?? 0, turn: numberOr(world?.turn, null), mode: savedMode(world), run: envelopeRunId(envelope) };
 }
 
 type SavedWorld = { turn?: unknown; setup?: { mode?: unknown } };
@@ -47,13 +76,24 @@ function savedMode(world: SavedWorld | undefined): GameModeId | null {
 }
 
 export function listSaves(slots: SaveSlots, count: number): SlotInfo[] {
-  const infos = allSlots(count).flatMap((slot) => slots.has(slot) ? [infoOf(slot, slots.get(slot))] : []);
+  const wanted = new Set(manualSlots(count));
+  const infos = slots.ids().filter((slot) => wanted.has(slot) || autosaveOf(slot) !== null).map((slot) => infoOf(slot, slots.get(slot)));
   return infos.sort((a, b) => b.savedAt - a.savedAt);
+}
+
+export function savedGroups(infos: readonly SlotInfo[]): SlotInfo[][] {
+  const groups = new Map<string, SlotInfo[]>();
+  infos.forEach((info, i) => {
+    const key = info.run ?? `unnamed-${i}`;
+    groups.set(key, [...(groups.get(key) ?? []), info]);
+  });
+  const newest = (group: SlotInfo[]) => Math.max(...group.map((info) => info.savedAt));
+  return [...groups.values()].map((group) => group.sort((a, b) => b.savedAt - a.savedAt)).sort((a, b) => newest(b) - newest(a));
 }
 
 export type RoadBoot = { slot: SlotId; reason: 'road' };
 export type NewRequest = { new: WorldSetup; intro: boolean };
-export type BootRequest = SlotId | NewRequest | RoadBoot;
+export type BootRequest = SlotId | 'menu' | NewRequest | RoadBoot;
 
 function requestKey(base: string): string {
   return `${base}.boot`;
@@ -63,15 +103,11 @@ export function requestBoot(session: Storage, base: string, request: BootRequest
   session.setItem(requestKey(base), typeof request === 'string' ? request : JSON.stringify(request));
 }
 
-function isSlotId(value: string): value is SlotId {
-  return value === 'auto' || value === 'day' || /^slot[1-9]\d*$/.test(value);
-}
-
 export function takeBootRequest(session: Storage, base: string): BootRequest | null {
   const value = session.getItem(requestKey(base));
   if (value === null) return null;
   session.removeItem(requestKey(base));
-  if (isSlotId(value)) return value;
+  if (value === 'menu' || isSlotId(value)) return value;
   const request = parsedRequest(value);
   if ('new' in request) return { new: parseSetup(request.new), intro: introOf(request.intro, value) };
   if (isRoadBoot(request)) return { slot: request.slot, reason: 'road' };

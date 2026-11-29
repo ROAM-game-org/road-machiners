@@ -14,7 +14,7 @@ describe('sim run saves', () => {
     const run = new SimRun(simWorld(TEST_MAP, 2), SIM_TEXT, () => {});
     for (let i = 0; i < TURNS; i++) run.handle({ kind: 'step' });
     const { world, ledger, history } = run.current();
-    const slots = await SaveSlots.open(memoryBackend(), null, 'sim-test', [SIM_SLOT]);
+    const slots = await SaveSlots.open(memoryBackend(), null, 'sim-test');
     slots.put(SIM_SLOT, simEnvelope(run.current(), 1));
     const resumed = resumedRun(slots, TEST_MAP);
     if (resumed.kind !== 'resumed') throw new Error(`The save did not resume: ${resumed.kind}`);
@@ -42,7 +42,7 @@ describe('sim run saves', () => {
   it('deletes an outdated save with no money history, so the sim starts a new run', async () => {
     const run = new SimRun(simWorld(TEST_MAP, 2), SIM_TEXT, () => {});
     const { history: _history, ...old } = simEnvelope(run.current(), 1);
-    const slots = await SaveSlots.open(memoryBackend(), null, 'sim-old', [SIM_SLOT]);
+    const slots = await SaveSlots.open(memoryBackend(), null, 'sim-old');
     slots.put(SIM_SLOT, old);
     expect(resumedRun(slots, TEST_MAP)).toEqual({ kind: 'outdated' });
     expect(slots.get(SIM_SLOT)).toBeNull();
@@ -57,7 +57,7 @@ describe('sim run saves', () => {
   ])('deletes a save whose samples have %s, so the sim starts a new run', async (_name, age) => {
     const run = new SimRun(simWorld(TEST_MAP, 2), SIM_TEXT, () => {});
     const saved = simEnvelope(run.current(), 1);
-    const slots = await SaveSlots.open(memoryBackend(), null, 'sim-old-market', [SIM_SLOT]);
+    const slots = await SaveSlots.open(memoryBackend(), null, 'sim-old-market');
     slots.put(SIM_SLOT, { ...saved, history: saved.history.map(age) });
     expect(resumedRun(slots, TEST_MAP)).toEqual({ kind: 'outdated' });
     expect(slots.get(SIM_SLOT)).toBeNull();
@@ -66,7 +66,7 @@ describe('sim run saves', () => {
   it('refuses a save whose history has no money numbers instead of deleting it', async () => {
     const run = new SimRun(simWorld(TEST_MAP, 2), SIM_TEXT, () => {});
     const saved = simEnvelope(run.current(), 1);
-    const slots = await SaveSlots.open(memoryBackend(), null, 'sim-broken', [SIM_SLOT]);
+    const slots = await SaveSlots.open(memoryBackend(), null, 'sim-broken');
     slots.put(SIM_SLOT, { ...saved, history: [{ turn: 0 }] });
     expect(() => resumedRun(slots, TEST_MAP)).toThrow(/broken money history/);
   }, 120000);
