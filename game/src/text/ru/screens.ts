@@ -598,6 +598,7 @@ export const SCREENS: Translation<typeof EN> = {
   'inv.suppliesValue': '{n} / {cap}',
   'inv.costSpend': '−{n}',
   'inv.costGain': '+{n}',
+  'inv.costParts': '{parts, plural, one {# запчасть} few {# запчасти} many {# запчастей} other {# запчасти}}',
   'inv.costWords': '{turns, plural, one {# ход} few {# хода} many {# ходов} other {# хода}}, {parts, plural, one {# запчасть} few {# запчасти} many {# запчастей} other {# запчасти}}',
   'cond.value': '{hp}/{max}',
   'chassis.row.bedCells': 'Ячейки без потери груза',

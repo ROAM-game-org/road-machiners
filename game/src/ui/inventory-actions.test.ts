@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { addVehicle, emptyWorld } from "../sim/testkit";
+import { siteOf } from "../sim/market";
+import { sitePads } from "../sim/sites";
 import type { World } from "../sim/types";
 import { FakeNode, stubDom, ui } from "./inventory-fake-dom";
 import { InventoryView } from "./inventory";
@@ -59,6 +61,14 @@ describe("where an action's cost prints", () => {
     const lines = named(named(root, "inv-costs")[0], "inv-cost");
     expect(lines).toHaveLength(3);
     expect(named(root, "inv-keys").flatMap((k) => named(k, "cost"))).toHaveLength(0);
+  });
+
+  it("drops the clocks of Patch, Strip and Rotate at a garage, where the work is instant", () => {
+    const field = damagedGunWorld();
+    const garage = damagedGunWorld();
+    garage.w.vehicles[0].pos = sitePads(siteOf("bowl"))[0];
+    const items = (w: World, gunId: string) => named(named(viewOver(w, gunId, { bench: true }), "inv-costs")[0], "cost-item").length;
+    expect(items(field.w, field.gunId) - items(garage.w, garage.gunId)).toBe(3);
   });
 
   it("keeps the keys' data-action and leaves the cost lines empty when nothing is picked", () => {
