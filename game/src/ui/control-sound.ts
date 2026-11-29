@@ -9,6 +9,16 @@ const CONTROL_ROOTS = "#ui, #report";
 let sink: ((cue: ControlCue) => void) | null = null;
 let lastKey: { control: HTMLElement; at: number } | null = null;
 const listening = new WeakSet<Document>();
+const byHand = new WeakSet<Event>();
+
+export function fromHand<E extends Event>(event: E): E {
+  byHand.add(event);
+  return event;
+}
+
+function isHand(event: Event): boolean {
+  return event.isTrusted || byHand.has(event);
+}
 
 const PRESS_CUES: Record<Exclude<PressSound, "switch" | "none">, ControlCue> = {
   key: CONTROL_STATES.key.press.cue,
@@ -75,7 +85,7 @@ export function installControlSounds(doc: Document, play: (cue: ControlCue) => v
   doc.addEventListener(
     "pointerdown",
     (event) => {
-      if (!event.isTrusted || event.button !== 0) return;
+      if (!isHand(event) || event.button !== 0) return;
       const button = pressedButton(event);
       if (button) playPress(button, (s) => ON_POINTER_DOWN.includes(s));
     },
@@ -84,7 +94,7 @@ export function installControlSounds(doc: Document, play: (cue: ControlCue) => v
   doc.addEventListener(
     "click",
     (event) => {
-      if (!event.isTrusted) return;
+      if (!isHand(event)) return;
       const button = pressedButton(event);
       if (!button) return;
       const fromKeyboard = (event as MouseEvent).detail === 0;

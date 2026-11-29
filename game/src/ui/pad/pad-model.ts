@@ -103,7 +103,8 @@ const WORLD_KEYS: Partial<Record<PadButton, PadKey>> = {
   view: { code: "KeyM", key: "m" },
   r3: { code: "KeyF", key: "f" },
   lt: { code: "Digit0", key: "0" },
-  left: { code: "ArrowLeft", key: "ArrowLeft" },
+  left: { code: "BracketLeft", key: "[" },
+  right: { code: "BracketRight", key: "]" },
 };
 
 const SCREEN_KEYS: Partial<Record<PadButton, PadKey>> = {
@@ -114,6 +115,11 @@ const SCREEN_KEYS: Partial<Record<PadButton, PadKey>> = {
 
 export function padKeyOf(button: PadButton, place: PadPlace): PadKey | null {
   return (place === "world" ? WORLD_KEYS : SCREEN_KEYS)[button] ?? null;
+}
+
+export function choiceKey(step: 1 | -1): PadKey {
+  const key = step === 1 ? "ArrowRight" : "ArrowLeft";
+  return { code: key, key };
 }
 
 export function isStrayClick(button: PadButton, frame: PadFrame): boolean {
@@ -140,6 +146,8 @@ const GLYPHS: Readonly<Record<string, string>> = {
   F: "R3",
   "0": "LT",
   Space: "A",
+  "←": "LB",
+  "→": "RB",
 };
 
 export function padGlyphFor(keyCap: string): string | null {

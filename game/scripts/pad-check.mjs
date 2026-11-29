@@ -154,16 +154,17 @@ async function radialHonks(pad) {
   if (!honked) pad.fail('picking Horn on the radial dash did not honk');
 }
 
-async function dpadRightCyclesSpeed(pad) {
+async function dpadStepsSpeed(pad) {
   const read = () => pad.page.locator('.knob-mark.on').textContent();
-  const first = await read();
-  const seen = [first];
-  for (let i = 0; i < 4; i++) {
-    await pad.press('right');
+  const tap = async (button) => {
+    await pad.press(button);
     await pad.frames(4);
-    seen.push(await read());
-  }
-  if (new Set(seen).size !== 4 || seen[4] !== first) pad.fail(`D-pad right did not cycle the turn speed: ${seen.join(', ')}`);
+    return read();
+  };
+  const first = await read();
+  const faster = await tap('right');
+  const back = await tap('left');
+  if (faster === first || back !== first) pad.fail(`D-pad right and left did not step the turn speed: ${first}, ${faster}, ${back}`);
 }
 
 async function tipClosesWhenTheReticleLeavesForTheWorld(pad) {
@@ -346,7 +347,7 @@ async function heldADragsAnItem(pad) {
   await pad.frames(3);
 }
 
-const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialHonks, dpadRightCyclesSpeed, tipClosesWhenTheReticleLeavesForTheWorld, radialShowsJournal, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
+const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialHonks, dpadStepsSpeed, tipClosesWhenTheReticleLeavesForTheWorld, radialShowsJournal, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
 
 async function bClosesTipFirst(pad) {
   const tip = pad.page.locator('.panel.tip');

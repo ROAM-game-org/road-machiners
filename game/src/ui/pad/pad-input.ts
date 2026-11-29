@@ -2,6 +2,7 @@ import { PAD } from "../../config";
 import { setPadMode } from "../input-mode";
 import { controlTargets, itemInHand, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, storyOnTop, screensNow, besideSidePanel, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, canScroll, pressKey, scrollAt, sendKey, stepTab, uncovered, zoomAt } from "./pad-dom";
 import {
+  choiceKey,
   cycledTarget,
   framesActive,
   INVENTORY_KEY,
@@ -29,7 +30,7 @@ import {
 export type PadWorld = {
   open: () => boolean;
   menu: () => void;
-  cycleSpeed: () => void;
+  choices: () => boolean;
   targets: () => PadTarget[];
   surface: HTMLElement;
 };
@@ -39,7 +40,6 @@ type Gamepads = () => readonly (Gamepad | null)[];
 const DIRECTIONS: Partial<Record<PadButton, Point>> = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 const CYCLE: Partial<Record<PadButton, 1 | -1>> = { lb: -1, rb: 1 };
 const ZOOM: Partial<Record<PadButton, number>> = { up: -1, down: 1 };
-const WORLD_ACTIONS: Partial<Record<PadButton, "menu" | "cycleSpeed">> = { menu: "menu", right: "cycleSpeed" };
 const TURN_ITEM_LABEL = "X";
 const SCROLL_NUDGE_PX = 120;
 const CLICK_LABEL: Record<PadPlace, string> = { world: "RT", screen: "A" };
@@ -288,10 +288,9 @@ export class PadInput {
   }
 
   private pressedInWorld(button: PadButton): void {
-    const action = WORLD_ACTIONS[button];
-    if (action) return this.world?.[action]();
+    if (button === "menu") return this.world?.menu();
     const cycle = CYCLE[button];
-    if (cycle) return this.cycleTrucks(cycle);
+    if (cycle) return this.cycle(cycle);
     const zoom = ZOOM[button];
     if (zoom) return this.zoom(zoom);
     this.pressWorldKey(button);
@@ -324,6 +323,11 @@ export class PadInput {
     if (far) return this.moveTo(far);
     scrollAt(this.reticle.where(), nudge);
     this.controlsAt = -Infinity;
+  }
+
+  private cycle(step: 1 | -1): void {
+    if (this.world?.choices()) return pressKey(choiceKey(step));
+    this.cycleTrucks(step);
   }
 
   private cycleTrucks(step: 1 | -1): void {

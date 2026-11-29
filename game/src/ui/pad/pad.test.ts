@@ -6,6 +6,7 @@ import {
   movedCursor,
   nearestTarget,
   padGlyphFor,
+  choiceKey,
   padKeyOf,
   padRole,
   PadTracker,
@@ -204,6 +205,18 @@ describe("pad bindings", () => {
     expect(padKeyOf("x", "world")?.code).toBe("KeyE");
     expect(padKeyOf("b", "screen")?.code).toBe("Escape");
     expect(padKeyOf("x", "screen")?.code).toBe("KeyR");
+  });
+
+  it("steps the turn speed with D-pad left and right", () => {
+    expect(padKeyOf("left", "world")?.code).toBe("BracketLeft");
+    expect(padKeyOf("right", "world")?.code).toBe("BracketRight");
+  });
+
+  it("switches the action target with the card's arrow keys", () => {
+    expect(choiceKey(-1).code).toBe("ArrowLeft");
+    expect(choiceKey(1).code).toBe("ArrowRight");
+    expect(padGlyphFor("←")).toBe("LB");
+    expect(padGlyphFor("→")).toBe("RB");
   });
 
   it("clicks with RT everywhere and plays the turn with A in the world", () => {

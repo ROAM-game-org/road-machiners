@@ -1,4 +1,5 @@
 import { t, verbatim } from "../../text/msg";
+import { fromHand } from "../control-sound";
 import { el, moveTo } from "../dom";
 import { radialRadii, radialSpot, type PadKey, type PadTarget, type Point, type RadialEntry } from "./pad-model";
 
@@ -223,7 +224,7 @@ export class PadPress {
   down(at: Point): void {
     this.at = at;
     this.target = under(at);
-    this.target.dispatchEvent(pointer("pointerdown", at, { pointerType: "touch", pointerId: PAD_POINTER_ID, button: 0, buttons: 1 }));
+    this.target.dispatchEvent(fromHand(pointer("pointerdown", at, { pointerType: "touch", pointerId: PAD_POINTER_ID, button: 0, buttons: 1 })));
   }
 
   move(at: Point): void {
@@ -239,7 +240,7 @@ export class PadPress {
     const end = under(this.at);
     receiver(PAD_POINTER_ID, this.at).dispatchEvent(pointer("pointerup", this.at, { pointerType: "touch", pointerId: PAD_POINTER_ID, button: 0, buttons: 0 }));
     loseCapture(PAD_POINTER_ID);
-    if (click && target.contains(end) && !(end instanceof HTMLCanvasElement)) end.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, clientX: this.at.x, clientY: this.at.y, detail: 1 }));
+    if (click && target.contains(end) && !(end instanceof HTMLCanvasElement)) end.dispatchEvent(fromHand(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true, clientX: this.at.x, clientY: this.at.y, detail: 1 })));
   }
 
   pressing(): boolean {
@@ -314,7 +315,9 @@ export function canScroll(at: Point, dy: number): boolean {
 }
 
 export function scrollAt(at: Point, dy: number): void {
-  (scrollerOf(under(at)) ?? screenScroller())?.scrollBy({ top: dy, behavior: "instant" });
+  const scroller = scrollerOf(under(at)) ?? screenScroller();
+  scroller?.dispatchEvent(new WheelEvent("wheel"));
+  scroller?.scrollBy({ top: dy, behavior: "instant" });
 }
 
 function tabsNear(at: Point): HTMLElement[] {
@@ -330,7 +333,7 @@ export function stepTab(at: Point, step: 1 | -1): boolean {
   const tabs = tabsNear(at);
   if (tabs.length < 2) return false;
   const index = Math.max(0, tabs.findIndex(isCurrentTab));
-  tabs[(index + step + tabs.length) % tabs.length]!.click();
+  tabs[(index + step + tabs.length) % tabs.length]!.dispatchEvent(fromHand(new MouseEvent("click", { bubbles: true, cancelable: true, composed: true })));
   return true;
 }
 

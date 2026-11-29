@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CONTROL_CUES, HAND_MS, SOUNDS } from "../data/sounds";
-import { installControlSounds, keyPress, pressCue, pressSoundOf, type PressSound } from "./control-sound";
+import { fromHand, installControlSounds, keyPress, pressCue, pressSoundOf, type PressSound } from "./control-sound";
 
 describe("pressCue", () => {
   it("gives each press kind its own cue", () => {
@@ -65,12 +65,25 @@ describe("keyPress", () => {
       });
       listeners.click({ isTrusted: true, detail: 0, target });
     };
-    return { heard, keyClick };
+    const scripted = (el: HTMLElement, wrap: (event: Event) => Event) => {
+      const target = Object.assign(new (globalThis as unknown as { Element: new () => object }).Element(), {
+        closest: (sel: string) => (sel === "button" ? Object.assign(el, { closest: () => el }) : null),
+      });
+      listeners.click(wrap({ isTrusted: false, detail: 1, target } as unknown as Event));
+    };
+    return { heard, keyClick, scripted };
   }
 
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it("sounds a click the pad made, and stays silent for any other scripted click", () => {
+    const { heard, scripted } = setup();
+    scripted(control("knob"), (event) => event);
+    scripted(control("knob"), fromHand);
+    expect(heard).toEqual(["knob-step"]);
   });
 
   it("sounds a switch by its state before the flip", () => {
