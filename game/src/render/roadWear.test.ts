@@ -207,3 +207,22 @@ describe('wear at a junction', () => {
     }
   });
 });
+
+describe('the Chaos Highway wear digest', () => {
+  const DIGESTS: Record<number, number> = { 4: 59376053, 9: 990009350 };
+  const END = 20;
+  const digestOf = (seed: number): number => {
+    const bytes = paintRoadWear(field, [{ points: highwayLine(seed, 1), half: HALF }], seed);
+    let hash = 2166136261;
+    for (let k = 0; k < SIZE * SIZE; k++) {
+      const y = FROM + (Math.floor(k / SIZE) + 0.5) / RES;
+      if (y <= END || y >= 800 - END) continue;
+      for (const channel of [R, G, A]) hash = Math.imul(hash ^ bytes[k * 4 + channel], 16777619) >>> 0;
+    }
+    return hash;
+  };
+
+  it('paints the paint, sand and patch bytes it painted before the one-surface bake', () => {
+    for (const seed of [4, 9]) expect(digestOf(seed)).toBe(DIGESTS[seed]);
+  });
+});
