@@ -312,9 +312,16 @@ export function pressKey(key: PadKey): void {
   sendKey("keyup", key);
 }
 
-export function zoomAt(surface: HTMLElement, deltaY: number): void {
-  const r = surface.getBoundingClientRect();
-  surface.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+export function zoomAt(surface: HTMLElement, deltaY: number, at?: Point): void {
+  const rect = surface.getBoundingClientRect();
+  const spot = at && within(rect, at) ? at : centreOf(rect);
+  surface.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY, clientX: spot.x, clientY: spot.y }));
+}
+
+export function zoomOpenMap(at: Point, deltaY: number): boolean {
+  const map = openScreens().map((screen) => screen.querySelector<HTMLElement>(".map-tab canvas")).find((canvas) => canvas !== null);
+  if (map) zoomAt(map, deltaY, at);
+  return map !== undefined;
 }
 
 function scrollerOf(node: Element | null): Element | null {

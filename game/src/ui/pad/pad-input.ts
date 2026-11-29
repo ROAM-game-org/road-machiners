@@ -1,6 +1,6 @@
 import { PAD } from "../../config";
 import { setPadMode } from "../input-mode";
-import { controlTargets, itemInHand, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, storyOnTop, screensNow, besideSidePanel, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, pressKey, scrollAt, sendKey, stepTab, uncovered, zoomAt, scrollList, within } from "./pad-dom";
+import { controlTargets, itemInHand, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, storyOnTop, screensNow, besideSidePanel, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, pressKey, scrollAt, sendKey, stepTab, uncovered, zoomAt, zoomOpenMap, scrollList, within } from "./pad-dom";
 import {
   choiceKey,
   cycledTarget,
@@ -321,10 +321,16 @@ export class PadInput {
   private pressedOnScreen(button: PadButton): void {
     const cycle = CYCLE[button];
     if (cycle) return void stepTab(this.reticle.where(), cycle);
+    if (this.zoomsMap(button)) return;
     const direction = DIRECTIONS[button];
     if (direction) return this.jump(direction);
     const key = padKeyOf(button, "screen");
     if (key) pressKey(key);
+  }
+
+  private zoomsMap(button: PadButton): boolean {
+    const zoom = ZOOM[button];
+    return zoom !== undefined && zoomOpenMap(this.reticle.where(), zoom * PAD.zoomStep);
   }
 
   private jump(direction: Point): void {

@@ -196,6 +196,22 @@ async function radialShowsJournal(pad) {
   await pad.frames(10);
 }
 
+async function dpadZoomsTheMap(pad) {
+  await pad.press('view');
+  await pad.frames(20);
+  const canvas = pad.page.locator('.map-tab canvas');
+  if (!(await canvas.isVisible())) return pad.fail('View opened no map, so D-pad zoom went unchecked');
+  const picture = () => canvas.evaluate((node) => node.toDataURL());
+  const before = await picture();
+  await pad.press('up');
+  await pad.frames(10);
+  if ((await picture()) === before) pad.fail('D-pad up on the map did not zoom in');
+  await pad.press('down');
+  await pad.frames(10);
+  await pad.press('b');
+  await pad.frames(10);
+}
+
 const PAN_LEFT = [0, 0, -0.6, 0];
 
 async function driftingTargetsLeaveTheReticle(pad) {
@@ -392,7 +408,7 @@ async function termTipOpensUnderTheReticle(pad) {
   await pad.page.evaluate(() => document.querySelector('#term-fixture').remove());
 }
 
-const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialHonks, dpadStepsSpeed, tipClosesWhenTheReticleLeavesForTheWorld, termTipOpensUnderTheReticle, partTipClosesWhenTheReticleLeaves, radialShowsJournal, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
+const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialHonks, dpadStepsSpeed, tipClosesWhenTheReticleLeavesForTheWorld, termTipOpensUnderTheReticle, partTipClosesWhenTheReticleLeaves, radialShowsJournal, dpadZoomsTheMap, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
 
 async function bClosesTipFirst(pad) {
   const tip = pad.page.locator('.panel.tip');
