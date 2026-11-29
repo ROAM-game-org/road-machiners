@@ -40,7 +40,7 @@ export const CONFIG = {
   turnPrepSamples: 5,
   fightPlanSettleMs: 400,
   playbackHitchMs: 250,
-  liveBufferSteps: 4,
+  liveBufferSteps: 3,
   questCharMs: 25,
   questWordMs: 125,
   questLineMs: 300,
