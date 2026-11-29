@@ -52,12 +52,16 @@ export function stoppedByCombat(kind: Job["kind"]): boolean {
   return kind !== "survey";
 }
 
-export function startJob(world: World, v: Vehicle, job: Job): void {
-  if (stoppedByCombat(job.kind) && inCombat(world, v)) throw new Refused({ id: "inCombat" });
+function requireReadyForWork(world: World, v: Vehicle, kind: Job["kind"]): void {
+  if (stoppedByCombat(kind) && inCombat(world, v)) throw new Refused({ id: "inCombat" });
   if (isAutoPatch(v.job)) cancelJob(world, v);
   if (v.job) throw new Refused({ id: "busy", job: v.job.kind });
   dropLeftoverOrder(world, v);
   if (!isParkedForWork(world, v)) throw new Refused({ id: "stopFirst" });
+}
+
+export function startJob(world: World, v: Vehicle, job: Job): void {
+  requireReadyForWork(world, v, job.kind);
   v.job = job;
   world.events.push({
     t: "job",
@@ -87,12 +91,8 @@ export function benchTurns(world: World, v: Vehicle, turns: number): number {
   return atGarage(world, v.id) ? 0 : turns;
 }
 
-function finishAtOnce(world: World, v: Vehicle, finish: () => void): void {
-  if (inCombat(world, v)) throw new Refused({ id: "inCombat" });
-  if (isAutoPatch(v.job)) cancelJob(world, v);
-  if (v.job) throw new Refused({ id: "busy", job: v.job.kind });
-  dropLeftoverOrder(world, v);
-  if (!isParkedForWork(world, v)) throw new Refused({ id: "stopFirst" });
+function finishAtOnce(world: World, v: Vehicle, kind: Job["kind"], finish: () => void): void {
+  requireReadyForWork(world, v, kind);
   finish();
 }
 
@@ -107,7 +107,7 @@ export function startRepair(world: World, partId: string): World {
     if (blocker) throw new Refused(blocker);
     const plan = repairPlan(w, v, partId);
     if (patchTurns(w, v, plan) === 0) {
-      finishAtOnce(w, v, () => finishRepair(w, v, partId, plan.parts));
+      finishAtOnce(w, v, "repair", () => finishRepair(w, v, partId, plan.parts));
       practice(w, "fieldJob", plan.turns, null, partId);
       return;
     }
@@ -201,7 +201,7 @@ export function startStrip(world: World, partId: string): World {
     const refusal = stripRefusal(v, partId);
     if (refusal) throw new Refused(refusal);
     const total = stripTurns(w, v, partId);
-    if (total === 0) return finishAtOnce(w, v, () => finishStrip(w, v, partId));
+    if (total === 0) return finishAtOnce(w, v, "strip", () => finishStrip(w, v, partId));
     startJob(w, v, { kind: "strip", partId, turnsLeft: total, total });
   });
 }
@@ -258,7 +258,7 @@ export function startWeld(world: World): World {
     requireSpareGoods(w, v, "scrap", PERK_NUMBERS.welder.scrap);
     if (!weldFits(v)) throw new Refused({ id: "noCargoRoom" });
     const turns = weldTurns(w, v);
-    if (turns === 0) return finishAtOnce(w, v, () => finishWeld(w, v));
+    if (turns === 0) return finishAtOnce(w, v, "weld", () => finishWeld(w, v));
     startJob(w, v, { kind: "weld", turnsLeft: turns, total: turns });
   });
 }
