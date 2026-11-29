@@ -225,11 +225,51 @@ const LOADOUT_STATS = loadoutSlot((l: Loadout): LoadoutStats => {
   };
 });
 
+type HeldStats = { state: StatsState; drive: DriveStats; full: VehicleStats | null };
+type StatsState = Pick<Vehicle, 'chassisId' | 'items' | 'stormExposure' | 'stalledUntil' | 'shutDown' | 'brain'>;
+type SteadyStats = { world: World; turn: number; held: Map<string, HeldStats> };
+
+let steady: SteadyStats | null = null;
+
+export function withSteadyStats<T>(world: World, fn: () => T): T {
+  if (steady) return fn();
+  steady = { world, turn: world.turn, held: new Map() };
+  try {
+    return fn();
+  } finally {
+    steady = null;
+  }
+}
+
+function sameState(a: StatsState, v: Vehicle): boolean {
+  return a.chassisId === v.chassisId && a.items === v.items && a.stormExposure === v.stormExposure && a.stalledUntil === v.stalledUntil && a.shutDown === v.shutDown && a.brain === v.brain;
+}
+
+function statsState({ chassisId, items, stormExposure, stalledUntil, shutDown, brain }: Vehicle): StatsState {
+  return { chassisId, items, stormExposure, stalledUntil, shutDown, brain };
+}
+
+function heldStats(world: World, v: Vehicle): HeldStats | null {
+  if (steady === null || steady.world !== world) return null;
+  if (steady.turn !== world.turn) throw new Error(`Steady stats of turn ${steady.turn} were read on turn ${world.turn}`);
+  const held = steady.held.get(v.id);
+  if (held && sameState(held.state, v)) return held;
+  const fresh = { state: statsState(v), drive: Object.freeze(freshDriveStats(world, v)), full: null };
+  steady.held.set(v.id, fresh);
+  return fresh;
+}
+
 export function vehicleStats(world: World, v: Vehicle): VehicleStats {
+  const held = heldStats(world, v);
+  if (held) return (held.full ??= Object.freeze({ ...held.drive, weapons: loadoutFact(v, LOADOUT_STATS).weapons }));
   return { ...driveStats(world, v), weapons: loadoutFact(v, LOADOUT_STATS).weapons };
 }
 
 export function driveStats(world: World, v: Vehicle): DriveStats {
+  return heldStats(world, v)?.drive ?? freshDriveStats(world, v);
+}
+
+function freshDriveStats(world: World, v: Vehicle): DriveStats {
   const ch = chassisDef(v.chassisId);
   const facts = loadoutFact(v, LOADOUT_STATS);
   const { mass, load, brokenWheels } = facts;
