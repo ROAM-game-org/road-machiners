@@ -4,7 +4,7 @@ import { canRebuild, partRepairCost, repairPart } from "../sim/economy";
 import { atGarage } from "../sim/garage";
 import type { Spot } from "../sim/grid";
 import { dumpItem, fieldMoveIsInstant, plannedRefitTurns, plannedTruck, planItemMove, plannedRefit, refitTurnsLeft, startRefit, type RefitLayout } from "../sim/inventory";
-import { cancelRefit, fitSpareTurns, startFitSpare, startRepair, startStrip, startWeld, isStrippable, stripTurns, stripYield } from "../sim/jobs";
+import { cancelRefit, fitSpareTurns, patchTurns, startFitSpare, startRepair, startStrip, startWeld, isStrippable, stripTurns, stripYield, weldTurns } from "../sim/jobs";
 import { itemMass } from "../sim/mass";
 import { outpostRepairPart } from "../sim/outposts";
 import { vehicleHasPerk } from "../sim/progress";
@@ -58,6 +58,14 @@ function shopOnlyPatchRow(part: PartInstance): HTMLElement[] {
   return offActionRow(verbButton(t("inv.verb.patch"), t("inv.shopOnly"), () => {}), t("inv.shopOnly"));
 }
 
+function clockItems(turns: number): HTMLElement[] {
+  return turns > 0 ? [costItem("clock", num(turns, "int"))] : [];
+}
+
+function costWords(turns: number, parts: number): Msg {
+  return turns > 0 ? t("inv.costWords", { turns, parts }) : t("inv.costParts", { parts });
+}
+
 function patchRow(h: CardHost, part: PartInstance): HTMLElement[] {
   if (isJunk(part)) return [];
   if (!fieldPatchable(part)) return shopOnlyPatchRow(part);
@@ -66,7 +74,8 @@ function patchRow(h: CardHost, part: PartInstance): HTMLElement[] {
   const reason = h.look ?? patchBlocker(h.world, h.me, part);
   const button = verbButton(t("inv.verb.patch"), reason, () => h.run((world) => startRepair(world, part.id)), t("inv.patchYield", { parts: plan.parts, needed: plan.needed, hp: Math.round(plan.hp) }));
   if (reason) return offActionRow(button, reason);
-  return actionRow(button, [costItem("clock", num(plan.turns, "int")), costItem("parts", t("inv.costSpend", { n: plan.parts }), "bad")], t("inv.costWords", { turns: plan.turns, parts: plan.parts }));
+  const turns = patchTurns(h.world, h.me, plan);
+  return actionRow(button, [...clockItems(turns), costItem("parts", t("inv.costSpend", { n: plan.parts }), "bad")], costWords(turns, plan.parts));
 }
 
 function atOutpost(h: CardHost, world: World): boolean {
@@ -94,7 +103,7 @@ function stripRow(h: CardHost, part: PartInstance): HTMLElement[] {
   if (reason) return offActionRow(button, reason);
   const turns = stripTurns(h.world, h.me, part.id);
   const parts = stripYield(h.me, part);
-  return actionRow(button, [costItem("clock", num(turns, "int")), costItem("parts", t("inv.costGain", { n: parts }), "good")], t("inv.costWords", { turns, parts }));
+  return actionRow(button, [...clockItems(turns), costItem("parts", t("inv.costGain", { n: parts }), "good")], costWords(turns, parts));
 }
 
 function rotatePose(h: CardHost, item: GridItem): Spot | null {
@@ -164,37 +173,42 @@ function dumpRow(h: CardHost, item: GridItem): HTMLElement[] {
 }
 
 function weldRow(h: CardHost): HTMLElement[] {
-  const { scrap, turns, part } = PERK_NUMBERS.welder;
+  const { scrap, part } = PERK_NUMBERS.welder;
   const reason = h.look ?? weldBlocker(h.world, h.me);
   const button = verbButton(t("inv.verb.weld"), reason, () => h.run((world) => startWeld(world)), t("inv.weldSpends", { scrap }));
   if (reason) return offActionRow(button, reason);
-  return actionRow(button, [costItem("clock", num(turns, "int")), el("span", { class: "cost-item" }, partName(part))], t("inv.weldSpends", { scrap }));
+  return actionRow(button, [...clockItems(weldTurns(h.world, h.me)), el("span", { class: "cost-item" }, partName(part))], t("inv.weldSpends", { scrap }));
 }
 
 function fitRow(h: CardHost, verb: Msg, wheelId?: string): HTMLElement[] {
   const reason = h.look ?? spareBlocker(h.world, h.me);
   const button = verbButton(verb, reason, () => h.run((world) => startFitSpare(world, wheelId)));
   if (reason) return offActionRow(button, reason);
-  return actionRow(button, [costItem("clock", num(fitSpareTurns(h.world, h.me), "int"))]);
+  return actionRow(button, clockItems(fitSpareTurns(h.world, h.me)));
+}
+
+function ownTruck(h: CardHost): boolean {
+  return h.me.id === h.world.player.vehicleId;
 }
 
 function spareRows(h: CardHost, part: PartInstance, mounted: boolean): HTMLElement[] {
+  if (!ownTruck(h)) return [];
   if (partDef(part.defId).kind === "spare") return fitRow(h, t("inv.verb.fit"));
   const fitsHere = mounted && carriedSpare(h.me) && damagedWheels(h.me).some((wheel) => wheel.id === part.id);
   return fitsHere ? fitRow(h, t("inv.verb.fitSpare"), part.id) : [];
 }
 
 function cargoRows(h: CardHost, item: GridItem): HTMLElement[] {
-  const welds = item.kind === "good" && item.good === "scrap" && vehicleHasPerk(h.world, h.me, "welder");
+  const welds = ownTruck(h) && item.kind === "good" && item.good === "scrap" && vehicleHasPerk(h.world, h.me, "welder");
   return [...(welds ? weldRow(h) : []), ...dumpRow(h, item)];
 }
 
 function partRows(h: CardHost, item: Extract<GridItem, { kind: "part" }>, mounted: boolean): HTMLElement[] {
   const part = item.part;
-  const strips = isStrippable(part) && h.me.id === h.world.player.vehicleId;
+  const strips = isStrippable(part) && ownTruck(h);
   return [
     ...spareRows(h, part, mounted),
-    ...(canFieldPatch(h.me, mounted, part.id) ? patchRow(h, part) : []),
+    ...(ownTruck(h) && canFieldPatch(h.me, mounted, part.id) ? patchRow(h, part) : []),
     ...(shopAt(h.world) || atOutpost(h, h.world) ? repairRow(h, part) : []),
     ...rotateRow(h, item),
     ...(strips ? stripRow(h, part) : []),
