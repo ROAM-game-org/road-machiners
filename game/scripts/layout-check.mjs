@@ -376,8 +376,8 @@ const openStartMenu = (page) => page.evaluate(async () => {
   const { chooseStart } = await import('/src/ui/save-screen.ts');
   const { SoundSettings } = await import('/src/ui/sound.ts');
   const sound = new SoundSettings({ setBusVolume: () => {}, setMuted: () => {} }, window.localStorage);
-  const saves = [{ slot: 'slot2', savedAt: 900, turn: 120, mode: 'roaming' }, { slot: 'auto', savedAt: 500, turn: 40, mode: 'chaosHighway' }];
-  void chooseStart(saves, { hasAutosave: () => true, requestBoot: () => {}, reload: () => {} }, sound);
+  const saves = [{ slot: 'slot2', run: null, savedAt: 900, turn: 120, mode: 'roaming' }, { slot: 'auto-run2', run: 'run2', savedAt: 500, turn: 40, mode: 'chaosHighway' }];
+  void chooseStart(saves, { requestBoot: () => {}, reload: () => {} }, sound);
 });
 
 const openStartOptions = async (page) => {
@@ -768,6 +768,57 @@ const armTruck = async (page) => {
     g.apply(world);
   });
 };
+
+const utilityTruck = async (page) => {
+  await page.evaluate(async () => {
+    const g = window.__ROAM__;
+    const { runCommand } = await import('/src/ui/console.ts');
+    const { makePart } = await import('/src/sim/factory.ts');
+    const { mountPart } = await import('/src/sim/inventory.ts');
+    const { mountedParts } = await import('/src/sim/grid.ts');
+    const { playerVehicle } = await import('/src/sim/damage.ts');
+    const { partDef } = await import('/src/data/parts.ts');
+    window.__layoutWorld = structuredClone(g.state);
+    const before = new Set(g.state.vehicles.map((v) => v.id));
+    const world = structuredClone(runCommand(g.state, 'spawn gunwagon').world);
+    const donor = world.vehicles.find((v) => !before.has(v.id));
+    const me = playerVehicle(world);
+    me.chassisId = donor.chassisId;
+    me.items = structuredClone(donor.items.filter((it) => it.kind === 'part' && ['core', 'engine'].includes(partDef(it.part.defId).kind)));
+    world.vehicles = world.vehicles.filter((v) => v !== donor);
+    const mount = (defId) => {
+      const part = makePart(world, defId, 0);
+      if (!mountPart(world, me, part)) throw new Error(`no room for ${defId} on ${me.chassisId}`);
+      return part;
+    };
+    mount('sprout');
+    const set = mount('caltrops');
+    const cooling = mount('smokeMortar');
+    const broken = mount('oilSpiller');
+    const part = (p) => mountedParts(me).find((m) => m.id === p.id);
+    me.utilityOrders[set.id] = { kind: 'self' };
+    part(cooling).charge = { reload: 3 };
+    part(broken).hp = 0;
+    g.apply(world);
+  });
+};
+
+const utilityLampFaults = (page) =>
+  page.evaluate(() => {
+    const seen = [...document.querySelectorAll('#ui .utility-slot-key')].map((slot) => {
+      const piece = slot.querySelector('.kit-lamp-piece');
+      return { state: slot.dataset.state, lamp: piece.dataset.lamp, paint: getComputedStyle(piece.querySelector('.lamp-glow')).backgroundImage };
+    });
+    const expected = { ready: 'green', set: 'amber', recharging: 'red', blocked: 'off' };
+    const faults = [];
+    for (const [state, lamp] of Object.entries(expected)) {
+      const slot = seen.find((s) => s.state === state);
+      if (!slot) faults.push(`no utility slot is ${state}`);
+      else if (slot.lamp !== lamp) faults.push(`a ${state} slot has a ${slot.lamp} lamp, not ${lamp}`);
+      else if ((lamp === 'off') !== (slot.paint === 'none')) faults.push(`a ${state} slot paints ${slot.paint} for its ${lamp} lamp`);
+    }
+    return faults;
+  });
 
 const bottomLeftFaults = (page) =>
   page.evaluate(() => {
@@ -1410,6 +1461,7 @@ const closeDeath = (page) => page.evaluate(() => {
 });
 
 const STATES = {
+  utilities: { setup: utilityTruck, teardown: (page) => page.evaluate(() => window.__ROAM__.apply(window.__layoutWorld)), viewports: [...VIEWPORTS, COMPACT], check: async (page) => faultsOf('utility-lamp')(await utilityLampFaults(page)) },
   menu: { setup: () => undefined, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: heatLampFaults(false) },
   overheat: { setup: overheatEngine, teardown: cooldownEngine, viewports: [...VIEWPORTS, PHONE], check: heatLampFaults(true) },
   'run-hot': { setup: runHotEngine, teardown: cooldownEngine, viewports: [...VIEWPORTS, PHONE], check: heatLampFaults(true) },

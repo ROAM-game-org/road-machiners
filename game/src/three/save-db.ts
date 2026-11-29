@@ -1,6 +1,6 @@
 
 import { reportError } from './crash';
-import { slotKey, type SlotId } from './save-slots';
+import { autosaveSlot, envelopeRunId, isSlotId, slotKey, type AutosaveKind, type LegacyAutosave, type SlotId } from './save-slots';
 import { Stalled, withinMs } from '../stall';
 
 export type LogEntry = { kind: string; turn: number } & Record<string, unknown>;
@@ -218,17 +218,17 @@ function messageOf(err: unknown): string {
 export const IDB_OPEN_MS = 5000;
 const IDB_RETRY_MS = 200;
 
-export async function openSaves(name: string, storage: Storage, slots: readonly SlotId[], host: DesktopHost | null): Promise<SaveSlots> {
-  if (host) return SaveSlots.open(hostBackend(host.saves), null, name, slots);
-  const local = () => storageBackend(storage, name, slots);
+export async function openSaves(name: string, storage: Storage, host: DesktopHost | null): Promise<SaveSlots> {
+  if (host) return SaveSlots.open(hostBackend(host.saves), null, name);
+  const local = () => storageBackend(storage, name);
   const idb = await idbBackendWithRetry(name);
-  if (!idb) return SaveSlots.open(local(), null, name, slots);
+  if (!idb) return SaveSlots.open(local(), null, name);
   try {
-    return await SaveSlots.open(idb, storage, name, slots, local());
+    return await SaveSlots.open(idb, storage, name, local());
   } catch (err) {
     if (!(err instanceof DatabaseLost)) throw err;
     warnLocalStorage(err);
-    return SaveSlots.open(local(), null, name, slots);
+    return SaveSlots.open(local(), null, name);
   }
 }
 
@@ -250,12 +250,23 @@ function warnLocalStorage(err: unknown): void {
   console.warn(`${messageOf(err)}. Saves go to local storage for this session.`);
 }
 
-export function storageBackend(storage: Storage, base: string, slots: readonly SlotId[]): SaveBackend {
+function storedSlots(storage: Storage, base: string): SlotId[] {
+  const prefix = `${base}:`;
+  const slots: SlotId[] = [];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (key === base) slots.push('auto');
+    else if (key?.startsWith(prefix) && isSlotId(key.slice(prefix.length))) slots.push(key.slice(prefix.length) as SlotId);
+  }
+  return slots;
+}
+
+export function storageBackend(storage: Storage, base: string): SaveBackend {
   const { appendLog, readLog } = memoryBackend();
   return {
     readAll: async () => {
       const saves = new Map<SlotId, unknown>();
-      for (const slot of slots) {
+      for (const slot of storedSlots(storage, base)) {
         const raw = storage.getItem(slotKey(base, slot));
         if (raw !== null) saves.set(slot, parsedOrRaw(raw));
       }
@@ -293,18 +304,20 @@ export function memoryBackend(): SaveBackend {
   };
 }
 
-type Fallback = { backend: SaveBackend; slots: readonly SlotId[] };
-
 export class SaveSlots {
   onError: (err: unknown) => void = reportError;
   private pending = new Set<Promise<void>>();
   private lostDatabase = false;
 
-  constructor(private backend: SaveBackend, private envelopes: Map<SlotId, unknown>, private fallback: Fallback | null = null) {}
+  constructor(private backend: SaveBackend, private envelopes: Map<SlotId, unknown>, private fallback: SaveBackend | null = null) {}
 
-  static async open(backend: SaveBackend, legacy: Storage | null, base: string, slots: readonly SlotId[], fallback: SaveBackend | null = null): Promise<SaveSlots> {
-    if (legacy) await moveLegacySaves(backend, legacy, base, slots);
-    return new SaveSlots(backend, await backend.readAll(), fallback ? { backend: fallback, slots } : null);
+  static async open(backend: SaveBackend, legacy: Storage | null, base: string, fallback: SaveBackend | null = null): Promise<SaveSlots> {
+    if (legacy) await moveLegacySaves(backend, legacy, base);
+    return new SaveSlots(backend, await backend.readAll(), fallback);
+  }
+
+  ids(): SlotId[] {
+    return [...this.envelopes.keys()];
   }
 
   get(slot: SlotId): unknown {
@@ -359,27 +372,29 @@ export class SaveSlots {
     else this.onError(err);
   }
 
+  private async mirrorTo(backend: SaveBackend): Promise<void> {
+    for (const slot of (await backend.readAll()).keys()) if (!this.envelopes.has(slot)) await backend.remove(slot);
+    for (const [slot, envelope] of this.envelopes) await backend.put(slot, envelope);
+  }
+
   private lose(err: DatabaseLost): void {
     if (this.lostDatabase) return;
     if (!this.fallback) {
       this.onError(err);
       return;
     }
-    const { backend, slots } = this.fallback;
+    const backend = this.fallback;
     this.lostDatabase = true;
     this.fallback = null;
     this.backend = backend;
     warnLocalStorage(err);
-    for (const slot of slots) {
-      const envelope = this.envelopes.get(slot);
-      this.track(() => (envelope === undefined ? backend.remove(slot) : backend.put(slot, envelope)));
-    }
+    this.track(() => this.mirrorTo(backend));
   }
 }
 
-async function moveLegacySaves(backend: SaveBackend, legacy: Storage, base: string, slots: readonly SlotId[]): Promise<void> {
+async function moveLegacySaves(backend: SaveBackend, legacy: Storage, base: string): Promise<void> {
   const stored = await backend.readAll();
-  for (const slot of slots) {
+  for (const slot of storedSlots(legacy, base)) {
     const key = slotKey(base, slot);
     const raw = legacy.getItem(key);
     if (raw === null) continue;
@@ -387,6 +402,20 @@ async function moveLegacySaves(backend: SaveBackend, legacy: Storage, base: stri
     if (!stored.has(slot) || savedAtOf(envelope) > savedAtOf(stored.get(slot))) await backend.put(slot, envelope);
     legacy.removeItem(key);
   }
+}
+
+export async function scopeAutosaves(slots: SaveSlots): Promise<Map<LegacyAutosave, SlotId>> {
+  const moved = new Map<LegacyAutosave, SlotId>();
+  for (const kind of ['auto', 'day'] as const satisfies AutosaveKind[]) {
+    if (!slots.has(kind)) continue;
+    const envelope = slots.get(kind);
+    const target = autosaveSlot(kind, envelopeRunId(envelope) ?? 'legacy');
+    if (!slots.has(target) || savedAtOf(envelope) > savedAtOf(slots.get(target))) slots.put(target, envelope);
+    slots.remove(kind);
+    moved.set(kind, target);
+  }
+  await slots.flush();
+  return moved;
 }
 
 function savedAtOf(envelope: unknown): number {

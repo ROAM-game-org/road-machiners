@@ -15,6 +15,19 @@ describe("baked HUD parts", () => {
     expect(files.filter((f) => read(f).source !== current)).toEqual([]);
   });
 
+  it("crop each weapons slot sprite tight around its plate, so no housing edge rides in the sprite", () => {
+    const MARGIN = 8;
+    for (const view of ["desktop", "flat"]) {
+      const meta = read(`weapons.${view}.json`);
+      for (const i of [0, 1, 2, 3]) {
+        const [cx0, cy0] = meta.sprites[`slot${i}`].crop;
+        const quad = meta.zones[`slot${i}`].quad;
+        expect(Math.min(...quad.map((p) => p[0])) - cx0).toBeLessThanOrEqual(MARGIN);
+        expect(Math.min(...quad.map((p) => p[1])) - cy0).toBeLessThanOrEqual(MARGIN);
+      }
+    }
+  });
+
   it("have every picture their box data names", () => {
     const missing = files.flatMap((file) => {
       const [part, view] = file.split(".");
