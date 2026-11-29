@@ -43,6 +43,8 @@ const WEAR_YELLOW = mix(0xd9a93a, PAL.sand[3], 0.2);
 const WEAR_RIM_DEPTH = 0.075 * WEAR_MAX_HALF;
 const WEAR_RIM_WANDER = 0.25;
 const WEAR_PAINT_FROM = 0.109;
+const WEAR_MARK_FROM = 0.55;
+const WEAR_MARK_FULL = 0.95;
 const WEAR_SAND_MIX_FROM = 0.765;
 const WEAR_SAND_FULL_FROM = 0.965;
 const WEAR_SAND_MIX = 0.35;
@@ -405,11 +407,14 @@ float wearStep(float value, float edge) {
   float soft = max(fwidth(value), 0.0001) * ${WEAR_EDGE_AA};
   return smoothstep(edge - soft, edge + soft, value);
 }
+float wearMarkWeight(vec4 wear) {
+  return smoothstep(${WEAR_MARK_FROM.toFixed(2)}, ${WEAR_MARK_FULL.toFixed(2)}, wear.b);
+}
 vec3 wearPaint(vec3 color, vec4 wear, float across, float wander) {
   float soft = max(fwidth(across), 0.0001) * ${WEAR_EDGE_AA};
   float stripe = 1.0 - smoothstep(${LINE_HALF.toFixed(2)} - soft, ${LINE_HALF.toFixed(2)} + soft, abs(abs(across) - ${CENTER_GAP.toFixed(2)}));
   vec3 paintShade = vec3(0.82 + 0.18 * wander);
-  return mix(color, wearYellow * paintShade, stripe * wear.b * wearStep(wear.r, ${WEAR_PAINT_FROM}));
+  return mix(color, wearYellow * paintShade, stripe * wearMarkWeight(wear) * wearStep(wear.r, ${WEAR_PAINT_FROM}));
 }
 vec3 wearPatch(vec3 color, vec4 wear) {
   float field = wear.a - ${(WEAR_NEUTRAL / 255).toFixed(5)};
@@ -1068,7 +1073,7 @@ const BAND_BODY = `
     worn = wearPatch(worn, wear);
     vec2 drawnScratchCell = floor(vec2(roadFrame.y / ${DRAWN_SCRATCH_LONG.toFixed(1)}, roadFrame.z / ${DRAWN_SCRATCH_ACROSS.toFixed(2)}));
     float drawnScratch = step(markHash(drawnScratchCell + 7.7), ${DRAWN_SCRATCH_SHARE.toFixed(2)}) * (1.0 - smoothstep(0.1, 0.25, abs(fract(roadFrame.z / ${DRAWN_SCRATCH_ACROSS.toFixed(2)}) - 0.5)));
-    worn *= 1.0 - ${DRAWN_MARK_DARK.toFixed(2)} * drawnScratch * wear.b;
+    worn *= 1.0 - ${DRAWN_MARK_DARK.toFixed(2)} * drawnScratch * wearMarkWeight(wear);
     worn *= groundShade;
     worn *= 1.0 - ${DRAWN_MARK_DARK.toFixed(2)} * drawnAsphaltCracks(vWorldXZ, drawnPx);
     worn = wearPaint(worn, wear, roadFrame.z, roadWander);
@@ -1078,7 +1083,7 @@ const BAND_BODY = `
     float dashId = floor(roadFrame.y / ${LANE_DASH_EVERY.toFixed(1)});
     float dashAt = fract(roadFrame.y / ${LANE_DASH_EVERY.toFixed(1)});
     float dashStart = markHash(vec2(dashId, 13.1)) * 0.45;
-    laneLine *= wear.b;
+    laneLine *= wearMarkWeight(wear);
     laneLine *= step(dashStart, dashAt) * step(dashAt, dashStart + 0.12 + 0.4 * markHash(vec2(dashId, 29.3)));
     laneLine *= step(markHash(vec2(dashId, 5.7)), ${LANE_DASH_KEPT.toFixed(2)});
     laneLine *= 0.45 + 0.55 * markHash(vec2(dashId, 37.9));
