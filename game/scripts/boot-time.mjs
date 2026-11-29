@@ -7,10 +7,8 @@ const arg = (name, fallback) => {
 };
 const url = arg('url', 'http://localhost:4173/');
 const runs = Number(arg('runs', '5'));
-const VIEWPORTS = { wide: { width: 1280, height: 800 }, narrow: { width: 390, height: 844 } };
-const viewport = VIEWPORTS[arg('viewport', 'wide')];
+const viewport = { width: 1280, height: 800 };
 const net = arg('net', 'none');
-if (!viewport) throw new Error('--viewport is wide or narrow');
 if (!['none', '4g'].includes(net)) throw new Error('--net is none or 4g');
 if (!(runs >= 1)) throw new Error('--runs must be at least 1');
 const FETCHES = { code: 'assets/index-', map: 'maps/', models: 'packs/models.pack', sounds: 'packs/sfx' };
