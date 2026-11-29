@@ -10,6 +10,7 @@ import type { DustCloud, Vehicle, World } from '../../sim/types';
 import type { Vec } from '../../sim/vec';
 import { cutShare, type Cutaway, type TurnClock } from './hazards';
 import { TUNING } from './inkTuning';
+import { graphics, scaledBudget, type Detail } from '../../ui/graphics-settings';
 import { BeforeTurn, driftAt, turnShare } from './turn-blend';
 import type { VehicleView } from './vehicle';
 import type { Card, FxCards } from './particles/cards';
@@ -42,9 +43,10 @@ export const DUST_LOOK = {
   grainy: { size: 0.85, alpha: 1.15, oldFade: 0.8 },
 };
 
-export function puffsPerCloud(shownClouds: number): number {
+export function puffsPerCloud(shownClouds: number, detail: Detail = graphics().dust.value()): number {
   if (shownClouds <= 0) return 0;
-  return Math.min(DUST_LOOK.puffs, Math.floor(DUST_LOOK.maxCards / shownClouds));
+  const puffs = scaledBudget(DUST_LOOK.puffs, detail);
+  return Math.max(1, Math.min(puffs, Math.floor(scaledBudget(DUST_LOOK.maxCards, detail) / shownClouds)));
 }
 
 const LARGEST_BREATHE = 1.25;
