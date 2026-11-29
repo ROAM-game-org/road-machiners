@@ -83,6 +83,18 @@ describe('auto render scale', () => {
     expect(scale.factor()).toBe(1);
   });
 
+  it('keeps full scale on a 60 Hz screen whose frames sometimes arrive early', () => {
+    const scale = new AutoScale();
+    scale.decide(0);
+    for (let i = 0; i < 60; i++) {
+      scale.noteFrame(i % 5 === 0 ? 9 : 16.7);
+      scale.noteGpu(9);
+    }
+    scale.decide(WINDOW);
+    second(scale, WINDOW, 16.7, 9);
+    expect(scale.factor()).toBe(1);
+  });
+
   it('steps down on a 120 Hz screen for a GPU time that a 60 Hz screen holds', () => {
     const scale = new AutoScale();
     second(scale, 0, 8.3, 4);
@@ -128,6 +140,67 @@ describe('auto render scale', () => {
 
 describe('render scaler', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  type FakeGl = ReturnType<typeof fakeGl>;
+
+  function fakeGl(renderer: string, answers: boolean) {
+    const made: object[] = [];
+    const deleted: object[] = [];
+    const gl = {
+      made,
+      deleted,
+      QUERY_RESULT_AVAILABLE: 1,
+      QUERY_RESULT: 2,
+      RENDERER: 5,
+      getExtension: (name: string) => (name === 'EXT_disjoint_timer_query_webgl2' ? { TIME_ELAPSED_EXT: 3, GPU_DISJOINT_EXT: 4 } : null),
+      createQuery: () => {
+        const query = {};
+        made.push(query);
+        return query;
+      },
+      beginQuery: () => {},
+      endQuery: () => {},
+      deleteQuery: (query: object) => deleted.push(query),
+      getParameter: (name: number) => (name === 5 ? renderer : false),
+      getQueryParameter: (_query: unknown, name: number) => (name === 1 ? answers : 15e6),
+    };
+    return gl;
+  }
+
+  function scalerOn(gl: FakeGl, log: string[]): { scaler: RenderScaler; frame: () => void } {
+    const renderer = { getContext: () => gl, setPixelRatio: (ratio: number) => log.push(`ratio ${ratio}`) } as unknown as WebGLRenderer;
+    let now = 0;
+    vi.stubGlobal('window', { devicePixelRatio: 2 });
+    vi.stubGlobal('performance', { now: () => now });
+    const scaler = new RenderScaler(renderer, () => log.push('resize'), { onLost: () => {}, onRestored: () => {} });
+    return {
+      scaler,
+      frame: () => {
+        now += 8.3;
+        scaler.timed(() => log.push('draw'), false);
+      },
+    };
+  }
+
+  it('starts no GPU timer on ANGLE D3D11, where a timer query can stay open for good', () => {
+    const gl = fakeGl('ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)', true);
+    const { scaler, frame } = scalerOn(gl, []);
+    for (let i = 0; i < 300; i++) frame();
+    expect(gl.made).toHaveLength(0);
+    expect(scaler.factor()).toBe(1);
+  });
+
+  it('gives up a timer that never answers, deletes every query it made and keeps the Options scale', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const gl = fakeGl('ANGLE (Apple, ANGLE Metal Renderer: Apple M3 Pro)', false);
+    const { scaler, frame } = scalerOn(gl, []);
+    for (let i = 0; i < 600; i++) frame();
+    expect(gl.made.length).toBe(PERF.autoScale.pendingQueriesLimit + 1);
+    expect(gl.deleted).toEqual(gl.made);
+    expect(scaler.factor()).toBe(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
 
   it('resizes the canvas before a draw, never between a draw and the screen showing it', () => {
     const log: string[] = [];

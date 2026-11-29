@@ -77,8 +77,8 @@
 
 ## Render scale
 
-- The Options render scale is the top. `RenderScaler` in `src/three/frame-pace.ts` times each frame's draw on the GPU with the `EXT_disjoint_timer_query_webgl2` timer and steps the scale down through `PERF.autoScale.factors` while the GPU takes most of the frame budget. The budget is the fastest frame interval seen, capped at a 60 Hz frame.
-- After a step down it waits `holdMs` before it tries the higher scale again, and climbs only when the GPU would still have room there. Without the timer the scale stays at the Options value. The bench holds the scale fixed.
+- The Options render scale is the top. `RenderScaler` in `src/three/frame-pace.ts` times each frame's draw on the GPU with the `EXT_disjoint_timer_query_webgl2` timer and steps the scale down through `PERF.autoScale.factors` while the GPU takes most of the frame budget. The budget is the screen refresh: the smallest median frame interval of any one-second window, capped at a 60 Hz frame. A median ignores the few frames that arrive early, so a 60 Hz screen never reads as 120 Hz.
+- After a step down it waits `holdMs` before it tries the higher scale again, and climbs only when the GPU would still have room there. Without the timer the scale stays at the Options value. The timer never starts on ANGLE D3D11, where a timer query can stay open for good. When more than `pendingQueriesLimit` frames wait for an answer, which is far past the 2 or 3 frames a GPU runs behind, the scaler deletes its queries, warns once and returns to the Options scale. The bench holds the scale fixed.
 - Error reports carry the factor as `autoScale` beside the render scale.
 
 ## Boot screen

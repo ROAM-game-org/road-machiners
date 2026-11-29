@@ -1,6 +1,7 @@
 import type { WebGLRenderer } from 'three';
 import { PERF } from '../data/perf';
 import { followRenderScale } from '../ui/camera-setting';
+import { rendererOf } from './webgl';
 
 export const PACE_FRAMES = 600;
 export const PACE_SLICE_MS = 10_000;
@@ -150,6 +151,10 @@ export class GpuTimer {
 
 type Tune = typeof PERF.autoScale;
 
+export function timerAnswers(renderer: string): boolean {
+  return !/D3D11|Direct3D11/.test(renderer);
+}
+
 function quantile(values: readonly number[], share: number): number {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * share))];
@@ -160,7 +165,7 @@ export class AutoScale {
   private frames: number[] = [];
   private gpu: number[] = [];
   private windowStart: number | null = null;
-  private fastestFrame = Number.POSITIVE_INFINITY;
+  private refreshMs = Number.POSITIVE_INFINITY;
   private readonly blockedUntil = new Map<number, number>();
 
   constructor(private readonly tune: Tune = PERF.autoScale) {}
@@ -190,9 +195,17 @@ export class AutoScale {
     return true;
   }
 
+  stop(): boolean {
+    this.frames = [];
+    this.gpu = [];
+    if (this.level === 0) return false;
+    this.level = 0;
+    return true;
+  }
+
   private chosen(now: number): number {
-    this.fastestFrame = Math.min(this.fastestFrame, quantile(this.frames, 0.1));
-    const budget = Math.min(this.fastestFrame, this.tune.slowestFrameMs);
+    this.refreshMs = Math.min(this.refreshMs, quantile(this.frames, 0.5));
+    const budget = Math.min(this.refreshMs, this.tune.slowestFrameMs);
     const gpu = quantile(this.gpu, 0.5);
     if (gpu > budget * this.tune.gpuBoundShare) return this.lowered(now);
     return this.raised(now, gpu, budget);
@@ -220,6 +233,7 @@ export class RenderScaler {
   private queries: WebGLQuery[] = [];
   private lastDraw: number | null = null;
   private held = false;
+  private timerGaveUp = false;
   private rescaleDue = false;
   private refitDue = false;
 
@@ -227,11 +241,19 @@ export class RenderScaler {
     this.gl = renderer.getContext() as WebGL2RenderingContext;
     this.refit = refit;
     this.rescale = followRenderScale(renderer, () => window.devicePixelRatio * this.auto.factor(), refit);
-    this.clock = new GpuTimer(this.gl, true);
+    this.clock = new GpuTimer(this.gl, timerAnswers(rendererOf(this.gl)));
     context.onLost(() => this.forgetClock());
     context.onRestored(() => {
-      if (!this.held) this.clock = new GpuTimer(this.gl, true);
+      if (!this.held && !this.timerGaveUp) this.clock = new GpuTimer(this.gl, timerAnswers(rendererOf(this.gl)));
     });
+  }
+
+  private giveUpTimer(): void {
+    console.warn(`The GPU timer left ${this.queries.length} frames unanswered on ${rendererOf(this.gl)}, so the render scale stays at the Options scale`);
+    for (const query of this.queries) this.gl.deleteQuery(query);
+    this.forgetClock();
+    this.timerGaveUp = true;
+    if (this.auto.stop()) this.rescaleDue = true;
   }
 
   private forgetClock(): void {
@@ -281,6 +303,11 @@ export class RenderScaler {
   private read(): void {
     const clock = this.clock;
     if (!clock?.available) return;
+    if (this.queries.length > PERF.autoScale.pendingQueriesLimit) this.giveUpTimer();
+    else this.collect(clock);
+  }
+
+  private collect(clock: GpuTimer): void {
     while (this.queries.length > 0 && clock.ready(this.queries[0])) {
       const query = this.queries.shift()!;
       if (clock.disjoint()) clock.drop(query);
