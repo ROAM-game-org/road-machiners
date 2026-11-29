@@ -301,7 +301,8 @@ class SmokeCloudsView {
     const { movers, dt } = this.views.size > 0 ? this.wake.update(positionsOf(views), nowMs) : { movers: [], dt: 0 };
     const share = Math.max(1, Math.floor(scaledBudget(SMOKE_LOOK.cardBudget, graphics().dust.value()) / Math.max(1, this.views.size)));
     for (const view of this.views.values()) {
-      view.limit = Math.min(TUNING.fxInk.value >= INK_DUST_LAYER ? view.puffs.length : softPuffCount(view.cloud), share);
+      const wanted = TUNING.fxInk.value >= INK_DUST_LAYER ? view.puffs.length : softPuffCount(view.cloud);
+      view.limit = Math.min(scaledBudget(wanted, graphics().dust.value()), share);
       place(terrain, view, { nowMs, cutaway, movers, dt });
     }
     this.shells.update(nowMs);
@@ -333,8 +334,7 @@ function positionsOf(views: ReadonlyMap<string, VehicleView>): Map<string, { x: 
 }
 
 function softPuffCount(c: SmokeCloud): number {
-  const puffs = Math.min(SMOKE_LOOK.maxPuffs, Math.round(SMOKE_LOOK.basePuffs + SMOKE_LOOK.puffsPerArea * c.r * c.r));
-  return scaledBudget(puffs, graphics().dust.value());
+  return Math.min(SMOKE_LOOK.maxPuffs, Math.round(SMOKE_LOOK.basePuffs + SMOKE_LOOK.puffsPerArea * c.r * c.r));
 }
 
 export function puffsOf(c: SmokeCloud): Puff[] {
