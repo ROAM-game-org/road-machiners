@@ -18,6 +18,7 @@ export const PLAN_PAD = 0.5;
 
 export const TRUCK_LOOK = {
   wheelPush: 0.12,
+  ramGroundGap: 0.05,
   armorDepth: 0.12,
   armorDeepScale: 0.5,
   armorRise: 0.1,
