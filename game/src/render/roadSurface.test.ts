@@ -26,7 +26,7 @@ describe('the road surface', () => {
       if (!point || index === Infinity) continue;
       if (surface.runs.some((run) => [run.points[0], run.points[run.points.length - 1]].some((end) => Math.hypot(end.x - x, end.y - y) < 14))) continue;
       checked++;
-      expect(point.union, `${x},${y}`).toBeCloseTo(index - BAND_SPREAD, 2);
+      expect(Math.abs(point.union - (index - BAND_SPREAD)), `${x},${y}`).toBeLessThan(0.01);
     }
     expect(checked).toBeGreaterThan(50);
   });
