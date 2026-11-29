@@ -47,7 +47,7 @@ async function begin(seed: number | null): Promise<void> {
 }
 
 async function openSimSaves(): Promise<SaveSlots> {
-  const saves = await SaveSlots.open(await idbBackend(SIM_SAVES), null, SIM_SAVES, [SIM_SLOT]);
+  const saves = await SaveSlots.open(await idbBackend(SIM_SAVES), null, SIM_SAVES);
   saves.onError = (error) => post({ kind: 'failed', turn: 0, message: `The sim could not save: ${errorText(error)}` });
   return saves;
 }
