@@ -9,7 +9,7 @@ import { editableTerrain, emptyWorld } from '../sim/testkit';
 import { heightAt } from '../sim/terrain';
 import type { Vehicle, World } from '../sim/types';
 import { rotateBy, type Quat, type V3, type VehicleFrame } from './frames';
-import { restFrame } from './frames';
+import { restFrame, restWheels, trailFrames } from './frames';
 
 const S = PHYSICS.metersPerTile;
 const CENTRE = { x: 60, y: 60 };
@@ -68,6 +68,26 @@ const RIM_SAMPLES = 72;
 const unitOf = (v: V3): V3 => v;
 
 const at = (a: V3, b: V3): V3 => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
+
+function trailOn(chassisId: string, ground: Ground, heading: number): { w: World; v: Vehicle } {
+  const { w, v } = worldOn(chassisId, ground, heading);
+  const bend = restBend(chassisId);
+  const trail = Array.from({ length: 9 }, (_, k) => ({ x: CENTRE.x + Math.cos(heading + k * 0.05) * k * 0.4, y: CENTRE.y + Math.sin(heading + k * 0.05) * k * 0.4, heading: heading + k * 0.05, bend }));
+  return { w, v: { ...v, trail } };
+}
+
+describe('the trail frames', () => {
+  for (const id of Object.keys(CHASSIS)) {
+    for (const name of ['diagonal', 'bumpy']) {
+      it(`stands every ${id} tire on ${name} ground in every frame of a trail`, () => {
+        const { w, v } = trailOn(id, TERRAINS[name], 0.8);
+        const frames = trailFrames(w, v, restWheels(id));
+        expect(frames).toHaveLength(60);
+        for (const frame of frames) for (const gap of tireDepths(w, id, frame)) expect(Math.abs(gap)).toBeLessThan(TOLERANCE);
+      });
+    }
+  }
+});
 
 describe('the rest frame', () => {
   for (const id of Object.keys(CHASSIS)) {
