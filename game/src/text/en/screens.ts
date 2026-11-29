@@ -269,6 +269,7 @@ export const SCREENS = {
   'map.square': m('{column}{row}', { column: 'text', row: 'text' }),
   'map.radio': 'Radio',
   'hint.waypoint': 'Drive with [W] [A] [S] [D].',
+  'hint.click.waypoint': 'Click the ground to drive there.',
   'hint.drive': '[Space] pauses and resumes.',
   'hint.autoStop': '[Space] to stop automatic travel.',
   'hint.stop': 'Click your truck to stop.',

@@ -1,4 +1,5 @@
 import type { Stick } from "../phys/drive";
+import { controlsSetting } from "../ui/camera-setting";
 
 const STICK_CODES = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
 
@@ -7,7 +8,7 @@ export class LiveKeys {
 
   constructor(private readonly listening: (e: KeyboardEvent) => boolean) {
     window.addEventListener("keydown", (e) => {
-      if (!STICK_CODES.has(e.code) || !this.listening(e)) return;
+      if (!this.steers(e) || !this.listening(e)) return;
       e.preventDefault();
       this.held.add(e.code);
     });
@@ -19,7 +20,12 @@ export class LiveKeys {
     return this.held.size > 0;
   }
 
-  stick(): Stick {
+  steers(e: KeyboardEvent): boolean {
+    return controlsSetting().mode() === "keys" && STICK_CODES.has(e.code);
+  }
+
+  stick(): Stick | null {
+    if (controlsSetting().mode() !== "keys") return null;
     return { throttle: this.held.has("KeyS") ? -1 : this.axis("KeyW", "KeyS"), steer: this.axis("KeyD", "KeyA") };
   }
 

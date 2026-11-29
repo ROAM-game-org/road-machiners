@@ -11,6 +11,7 @@ import { ObstacleViews } from './render/obstacles';
 import { addScatter } from './render/scatter';
 import { RenderScope, SightLimit } from './render/scope';
 import { ShadeView } from './render/shade';
+import { PathView } from './render/path';
 import { addShipDecks } from './render/ship-decks';
 import { spotShadowsFit } from './render/lightBudget';
 import { SiteLights } from './render/siteLights';
@@ -65,6 +66,7 @@ export type WorldViews = {
   obstacles: ObstacleViews;
   fog: FogView;
   shade: ShadeView;
+  path: PathView;
   streamer: CellStreamer;
   groundMaterial: THREE.MeshLambertMaterial;
 };
@@ -114,7 +116,7 @@ export function* worldViewPieces(world: World, host: WorldViewHost): Generator<s
   const streamer = new CellStreamer(scopes, (root) => shaders.prepare(root), () => performance.now(), PERF.stream.budgetMs);
   const reach = grayReach(world, playerVehicle(world));
   streamer.boot(playerVehicle(world).pos, reach, reach);
-  return { sightLimit, scopes, craters, siteLights, obstacles, fog, shade, streamer, groundMaterial };
+  return { sightLimit, scopes, craters, siteLights, obstacles, fog, shade, path: new PathView(world.terrain), streamer, groundMaterial };
 }
 
 export type NamedTexture = [name: string, texture: THREE.Texture];

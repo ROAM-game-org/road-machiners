@@ -105,8 +105,6 @@ import { LiveKeys } from "./live-keys";
 
 const PICK_PX = 30;
 
-const WASD_CODES: ReadonlySet<string> = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);
-
 const SPEED_SMOOTH_S = 0.25;
 
 const TURN_MS = (TURN_STEPS / PHYSICS.stepsPerSecond) * 1000;
@@ -176,12 +174,12 @@ export class Game {
   private readonly reveal = new CallReveal();
   private frames: Record<string, VehicleFrame> = {};
   private readonly liveKeys: LiveKeys;
+  private readonly path: WorldViews["path"];
   private spacePaused = false;
   private reloading = false;
   private liveRunning = false;
-  private lastClock: number;
+  private lastClock = 0;
   private playedMs = 0;
-  private lastDrive: { at: Vec; chassisId: string } | null = null;
   private strain: Strain = { from: 0, to: 0 };
   private radioLines: GameEvent[] = [];
   private lastCommand: World;
@@ -243,21 +241,20 @@ export class Game {
     this.gpu.onRestored(() => this.screens.inventory.render());
     this.world = live.world;
     this.lastCommand = this.world;
-    this.lastClock = this.live.turnClock();
     this.liveExplored = this.world.player.explored.slice();
     this.liveKeys = new LiveKeys((e) => !this.ignoresKey(e) && !this.modalOpen() && !this.death.isShown());
     this.saves = new GameSaves(run, (text) => this.hud.note(this.world, text, "bad", "attention"), (text) => this.hud.note(this.world, text, "dim", "info"), () => this.live.whenSynced());
     subscribeInputMode(() => this.refreshUi());
     installTips(uiRoot(), touchMode, [overlay]);
     this.scaler = new RenderScaler(this.renderer, () => this.fitView(), this.gpu);
-    this.follow = new TruckFollow(this.rig, new KeyPan((e) => this.ignoresKey(e) || WASD_CODES.has(e.code)), this.renderer.domElement);
+    this.follow = new TruckFollow(this.rig, new KeyPan((e) => this.ignoresKey(e) || this.liveKeys.steers(e)), this.renderer.domElement);
     this.scene.add(this.sky, this.sun, this.sun.target, this.pickRing.mesh);
 
-    ({ sightLimit: this.sightLimit, scopes: this.scopes, craters: this.craters, siteLights: this.siteLights, obstacles: this.obstacles, fog: this.fog, shade: this.shade, streamer: this.streamer } = views);
+    ({ sightLimit: this.sightLimit, scopes: this.scopes, craters: this.craters, siteLights: this.siteLights, obstacles: this.obstacles, fog: this.fog, shade: this.shade, path: this.path, streamer: this.streamer } = views);
     this.rescueAreas = new RescueAreaView(this.world.terrain);
     this.weather = new WeatherView(this.world);
     this.hoverArcs = new HoverArcsView(overlay, this.rig);
-    this.scene.add(this.ground, this.props, this.shade.mesh, this.weather.root, this.rescueAreas.root, this.weaponRange.root);
+    this.scene.add(this.ground, this.props, this.shade.mesh, this.weather.root, this.path.root, this.rescueAreas.root, this.weaponRange.root);
     this.shaders.drawWavesFrom(() => this.clouds.pulseWaves());
     this.scene.add(this.hoverArcs.root, this.contacts.root, this.clouds.root, this.utilityAim.root, this.soundRing.root, this.beaconPulse.root);
     this.markers = new VehicleMarkers(overlay, this.rig);
@@ -1170,6 +1167,7 @@ export class Game {
 
   private drawOverlays(): void {
     const hide = this.modalOpen();
+    this.path.show(false, this.world, hide);
     this.rescueAreas.show(this.world, { width: window.innerWidth, height: window.innerHeight });
     this.weaponRange.root.visible = false;
     this.hoverArcs.follow(this.world, this.inspected(), this.frames, hide);

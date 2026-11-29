@@ -188,6 +188,14 @@ const russian = await languageReadout();
 if (russian.lang !== 'ru' || !CYRILLIC.test(russian.menu) || !russian.hud.some((label) => CYRILLIC.test(label))) languageProblems.push(`Русский did not switch the menu and HUD: ${JSON.stringify(russian)}`);
 await checkNoStrayControl('in Russian');
 
+const driveByKeys = async () => {
+  if (!(await openOptionsByMouse())) return;
+  const keys = page.locator('#ui .options .controls-switch > :last-child');
+  await keys.click();
+  if ((await keys.getAttribute('aria-pressed')) !== 'true') languageProblems.push('The WASD keys choice in Options did not switch the controls');
+  await page.keyboard.press('Escape');
+};
+await driveByKeys();
 await page.keyboard.down('KeyW');
 for (let i = 0; i < turns; i++) {
   const steer = Math.sin(i * 0.9) > 0 ? 'KeyD' : 'KeyA';

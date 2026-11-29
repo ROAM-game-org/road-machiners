@@ -89,6 +89,46 @@ export function viewSetting(): ViewSetting {
   return activeView;
 }
 
+export const CONTROLS_KEY = "roam.controls";
+
+export type ControlsMode = "click" | "keys";
+
+export class ControlsSetting {
+  private current: ControlsMode;
+  private readonly subscribers = new Set<() => void>();
+
+  constructor(private readonly storage: SettingStore | null) {
+    this.current = storage?.getItem(CONTROLS_KEY) === "keys" ? "keys" : "click";
+  }
+
+  mode(): ControlsMode {
+    return this.current;
+  }
+
+  set(mode: ControlsMode): void {
+    if (mode === this.current) return;
+    this.current = mode;
+    this.storage?.setItem(CONTROLS_KEY, mode);
+    for (const fn of this.subscribers) fn();
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.subscribers.add(fn);
+    return () => this.subscribers.delete(fn);
+  }
+}
+
+let activeControls = new ControlsSetting(null);
+
+export function loadControlsSetting(storage: SettingStore): ControlsSetting {
+  activeControls = new ControlsSetting(storage);
+  return activeControls;
+}
+
+export function controlsSetting(): ControlsSetting {
+  return activeControls;
+}
+
 export const FOV_KEY = "roam.fov";
 
 export class FovSetting {

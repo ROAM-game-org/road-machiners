@@ -311,6 +311,7 @@ export const SCREENS: Translation<typeof EN> = {
   'map.square': '{column}{row}',
   'map.radio': 'Рация',
   'hint.waypoint': 'Езжайте на [W] [A] [S] [D].',
+  'hint.click.waypoint': 'Кликните по земле, чтобы ехать туда.',
   'hint.drive': '[Пробел] ставит на паузу и снимает с нее.',
   'hint.autoStop': '[Пробел], чтобы остановить автоматический путь.',
   'hint.stop': 'Кликните по своему грузовику, чтобы остановиться.',

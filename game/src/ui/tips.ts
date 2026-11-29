@@ -1,5 +1,6 @@
 
 import { touchMode } from "./input-mode";
+import { controlsSetting } from "./camera-setting";
 import { isKnockedOut } from "../sim/defeat";
 import { playerVehicle } from "../sim/damage";
 import { introStep } from "../sim/quests";
@@ -308,7 +309,7 @@ export class Tips {
     this.box.classList.toggle("opening-tip", tip.opening === true);
     this.box.replaceChildren(
       panelHead(t("hint.title"), { label: t("hint.closeThis"), onClose: () => this.close() }),
-      screen(screenLine(null, t(touchMode() ? `hint.touch.${tip.id}` : `hint.${tip.id}`)), screenLine("dim", t("hint.offInMenu"))),
+      screen(screenLine(null, t(tipKey(tip.id))), screenLine("dim", t("hint.offInMenu"))),
     );
     this.place();
   }
@@ -347,4 +348,10 @@ function anchorItem(w: World, id: TipId): string | null {
   const wanted = (kind: string, defId: string): boolean => (id === "patch" ? kind === "engine" : id === "install" && defId === "cage");
   const item = playerVehicle(w).items.find((it) => it.kind === "part" && wanted(partDef(it.part.defId).kind, it.part.defId));
   return item?.id ?? null;
+}
+
+export function tipKey(id: (typeof TIPS)[number]["id"]) {
+  if (touchMode()) return `hint.touch.${id}` as const;
+  if ((id === "wreck" || id === "waypoint") && controlsSetting().mode() === "click") return `hint.click.${id}` as const;
+  return `hint.${id}` as const;
 }

@@ -20,7 +20,8 @@ import type { World } from "../sim/types";
 import { TEST_MAP } from "../test/map";
 import { openingStep } from "../sim/opening";
 import { addState } from "../sim/states";
-import { clearTips, doneTips, readSeen, setTipsOff, tipsOff, tipToShow, TipTurns, type TipId } from "./tips";
+import { clearTips, doneTips, readSeen, setTipsOff, tipsOff, tipKey, tipToShow, TipTurns, type TipId } from "./tips";
+import { loadControlsSetting } from "./camera-setting";
 
 describe("driving tips", () => {
   it("teaches WASD until the truck moves, then Space as pause, then the zones", () => {
@@ -368,5 +369,19 @@ describe("tips switch", () => {
     setTipsOff(s, true);
     clearTips(s);
     expect([s.getItem("roam.tips"), s.getItem("roam.tipsOff")]).toEqual([null, null]);
+  });
+});
+
+describe("tip text", () => {
+  it("teaches a click to drive in click controls and WASD in key controls, and leaves other tips alone", () => {
+    const stored = new Map<string, string>();
+    const storage = { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v) };
+    const controls = loadControlsSetting(storage);
+    expect(tipKey("wreck")).toBe("hint.click.wreck");
+    expect(tipKey("waypoint")).toBe("hint.click.waypoint");
+    expect(tipKey("search")).toBe("hint.search");
+    controls.set("keys");
+    expect(tipKey("wreck")).toBe("hint.wreck");
+    controls.set("click");
   });
 });

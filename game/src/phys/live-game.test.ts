@@ -257,6 +257,20 @@ describe('LiveGame', () => {
     expect(live.world.vehicles[0].order).toBeNull();
   });
 
+  it('drives the player to a clicked spot with no stick at all, clears the order there and then stands still', () => {
+    const live = started(scene());
+    const start = { ...live.world.vehicles[0].pos };
+    const dest = { x: start.x + 20, y: start.y };
+    live.command((w) => update(w, (d) => void (d.vehicles[0].order = { kind: 'stopAt', dest })));
+    live.advance(12 * TURN_STEPS, null);
+    const me = live.world.vehicles[0];
+    expect(Math.hypot(me.pos.x - dest.x, me.pos.y - dest.y)).toBeLessThan(3);
+    expect(me.order).toBeNull();
+    const parked = { ...me.pos };
+    live.advance(2 * TURN_STEPS, null);
+    expect(Math.hypot(live.world.vehicles[0].pos.x - parked.x, live.world.vehicles[0].pos.y - parked.y)).toBeLessThan(0.2);
+  });
+
   it('sets the truck down at a spot a command moved it by less than a tile, as Get Unstuck does', () => {
     const live = started(scene());
     live.advance(20, null);

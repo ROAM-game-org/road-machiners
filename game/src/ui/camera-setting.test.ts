@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAMERA_KEY, CameraSetting, FOV_KEY, FovSetting, RENDER_SCALE_KEY, RenderScaleSetting, VIEW_KEY, ViewSetting, cameraSetting, followRenderScale, loadCameraSetting, loadRenderScaleSetting, loadViewSetting, renderScaleSetting, viewSetting } from "./camera-setting";
+import { CAMERA_KEY, CONTROLS_KEY, CameraSetting, ControlsSetting, controlsSetting, loadControlsSetting, FOV_KEY, FovSetting, RENDER_SCALE_KEY, RenderScaleSetting, VIEW_KEY, ViewSetting, cameraSetting, followRenderScale, loadCameraSetting, loadRenderScaleSetting, loadViewSetting, renderScaleSetting, viewSetting } from "./camera-setting";
 
 function store(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
@@ -146,5 +146,31 @@ describe("field of view setting", () => {
     expect(heard).toBe(1);
     expect(() => setting.set(52)).toThrow();
     expect(setting.degrees()).toBe(50);
+  });
+});
+
+describe("controls setting", () => {
+  it("is click with nothing stored or with a value it does not know", () => {
+    expect(new ControlsSetting(store()).mode()).toBe("click");
+    expect(new ControlsSetting(store({ [CONTROLS_KEY]: "stick" })).mode()).toBe("click");
+    expect(new ControlsSetting(store({ [CONTROLS_KEY]: "keys" })).mode()).toBe("keys");
+  });
+
+  it("stores the pick and tells subscribers until they leave", () => {
+    const saved = store();
+    const setting = new ControlsSetting(saved);
+    const seen: string[] = [];
+    const leave = setting.subscribe(() => seen.push(setting.mode()));
+    setting.set("keys");
+    setting.set("keys");
+    leave();
+    setting.set("click");
+    expect(saved.data.get(CONTROLS_KEY)).toBe("click");
+    expect(seen).toEqual(["keys"]);
+  });
+
+  it("makes the loaded setting the one the game reads", () => {
+    const loaded = loadControlsSetting(store({ [CONTROLS_KEY]: "keys" }));
+    expect(controlsSetting()).toBe(loaded);
   });
 });

@@ -61,7 +61,8 @@ Every truck that `followsTraffic()` in `src/sim/ai.ts` obeys these rules on a ro
 
 ## Player pedals
 
-- In live play W is the gas pedal and S the brake pedal. `stickStep` in `src/phys/drive.ts` drives the player's wheels directly, not through the NPC speed controller. Numbers live in `PHYSICS.pedals`.
+- Live play has two control modes, from `ControlsSetting` in `src/ui/camera-setting.ts` under `roam.controls`, picked in Options. In click mode, the default, `game.ts` sends no stick, so the player's truck drives only by its move order, like an NPC, and WASD pans the camera. A ground or map click sets the order, and `PathView` marks its spot. In keys mode `LiveKeys` sends the stick, and a held key drops the order.
+- In keys mode W is the gas pedal and S the brake pedal. `stickStep` in `src/phys/drive.ts` drives the player's wheels directly, not through the NPC speed controller. Numbers live in `PHYSICS.pedals`.
 - W gives the full engine force up to the top speed on that ground. With nothing held the truck coasts down at 2.5 m/s squared and parks under the stall speed, so it never cruises or rolls away. S brakes while the truck rolls forward and backs it up once it is under 0.5 m/s. W brakes a truck rolling backward the same way. S wins when both are held.
 - Steering turns in at 2.5 and back to center at 5 shares of full lock per second. `pedalSteerShare()` in `src/sim/stats.ts` cuts the lock with speed, to 0.35 at 30 m/s.
 
