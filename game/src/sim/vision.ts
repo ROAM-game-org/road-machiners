@@ -17,7 +17,7 @@ import { cloudsSeenBy, contactDifficulty, contactsOf } from './detect';
 import { litAt, nightLights } from './hazards';
 import { practice, skillEffect, vehicleHasPerk } from './progress';
 import { sightFactor } from './chassis-features';
-import { periscopeSight } from './utility';
+import { MAX_PERISCOPE_SIGHT, periscopeSight } from './utility';
 import { PERK_NUMBERS } from '../data/skills';
 
 function propsNear(world: World, a: Vec, b: Vec): Obstacle[] {
@@ -237,6 +237,7 @@ export function canVehicleSee(world: World, observer: Vehicle, position: Vec): b
   if (observer.id === world.player.vehicleId) return playerSees(world, position);
   const target = position;
   const apart = dist(observer.pos, target);
+  if (apart > TERRAIN.vision.radius * sightFactor(observer.chassisId) * MAX_PERISCOPE_SIGHT) return false;
   if (apart > TERRAIN.vision.radius * sightScale(world, observer)) return false;
   if (apart > sightRadius(world, observer, litAt(world, target))) return false;
   return isCheapMeeting(world, observer.pos, target) || inPlainView(world, observer.pos, target, propsNear(world, observer.pos, target), dustScreens(world));
