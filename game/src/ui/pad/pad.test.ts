@@ -10,6 +10,7 @@ import {
   padRole,
   PadTracker,
   RADIAL_ENTRIES,
+  isStrayClick,
   radialPick,
   radialRadii,
   radialSpot,
@@ -213,14 +214,26 @@ describe("pad bindings", () => {
     expect(padRole("lb", "world")).toBeNull();
   });
 
-  it("leaves the stick clicks off the camera, so a hard push mid-pan never recenters it", () => {
-    expect(padKeyOf("r3", "world")).toBeNull();
-    expect(RADIAL_ENTRIES.some((entry) => entry.code === "KeyF")).toBe(true);
+  it("centers on a click of the resting right stick, and ignores a click made mid-pan", () => {
+    expect(padKeyOf("r3", "world")?.code).toBe("KeyF");
+    expect(isStrayClick("r3", IDLE_FRAME)).toBe(false);
+    expect(isStrayClick("r3", { ...IDLE_FRAME, right: { x: 0.5, y: 0 } })).toBe(true);
+    expect(isStrayClick("l3", { ...IDLE_FRAME, right: { x: 0.5, y: 0 } })).toBe(false);
+  });
+
+  it("keeps off the radial dash what a button already does or the HUD no longer has", () => {
+    const codes = RADIAL_ENTRIES.map((entry) => entry.code);
+    for (const gone of ["KeyU", "KeyP", "BracketLeft", "BracketRight", "KeyC", "KeyF", "KeyV"]) expect(codes).not.toContain(gone);
+  });
+
+  it("reaches the horn, which has no button on the HUD, from the radial dash", () => {
+    expect(RADIAL_ENTRIES.some((entry) => entry.code === "KeyH")).toBe(true);
   });
 
   it("names a glyph only for keys a pad button sends", () => {
     expect(padGlyphFor("Space")).toBe("A");
-    expect(padGlyphFor("F")).toBeNull();
+    expect(padGlyphFor("F")).toBe("R3");
+    expect(padGlyphFor("H")).toBeNull();
     expect(padGlyphFor("Esc")).toBe("B");
     expect(padGlyphFor("E")).toBe("X");
     expect(padGlyphFor("C")).toBeNull();

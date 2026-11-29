@@ -11,6 +11,7 @@ import {
   padRole,
   PadTracker,
   RADIAL_ENTRIES,
+  isStrayClick,
   radialPick,
   readPads,
   sameControl,
@@ -285,8 +286,12 @@ export class PadInput {
     if (cycle) return this.cycleTrucks(cycle);
     const zoom = ZOOM[button];
     if (zoom) return this.zoom(zoom);
+    this.pressWorldKey(button);
+  }
+
+  private pressWorldKey(button: PadButton): void {
     const key = padKeyOf(button, "world");
-    if (key) pressKey(key);
+    if (key && !isStrayClick(button, this.tracker.frame())) pressKey(key);
   }
 
   private openMenu(): void {

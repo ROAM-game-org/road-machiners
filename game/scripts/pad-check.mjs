@@ -12,7 +12,7 @@ const out = arg('out', 'tmp/pad-check');
 const sizes = arg('sizes', '1280x720,1280x800,1920x1080').split(',').map((s) => s.split('x').map(Number));
 const BOOT_LIMIT_MS = 300000;
 const BUTTON = { a: 0, b: 1, x: 2, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, view: 8, menu: 9, l3: 10, r3: 11, up: 12, down: 13, left: 14, right: 15 };
-const LIGHTS_ON_RADIAL = [0.5, -0.87, 0, 0];
+const LIGHTS_ON_RADIAL = [0.71, -0.71, 0, 0];
 
 const FAKE_PAD = () => {
   const state = { buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })), axes: [0, 0, 0, 0] };
@@ -139,7 +139,22 @@ async function radialSwitchesLights(pad) {
   if ((await pad.world()).headlights === lights) pad.fail('the radial Lights entry did not switch the headlights');
 }
 
-const JOURNAL_ON_RADIAL = [-0.99, -0.1, 0, 0];
+const HORN_ON_RADIAL = [-0.71, -0.71, 0, 0];
+
+async function radialHonks(pad) {
+  await pad.setButton('y', true);
+  await pad.page.waitForTimeout(700);
+  await pad.setAxes(HORN_ON_RADIAL);
+  await pad.frames(2);
+  await pad.setButton('y', false);
+  await pad.frames(2);
+  await pad.setAxes([0, 0, 0, 0]);
+  await pad.frames(10);
+  const honked = await pad.page.evaluate(() => window.__ROAM__.state.events.some((e) => e.t === 'honk' && e.vehicle === window.__ROAM__.state.player.vehicleId));
+  if (!honked) pad.fail('picking Horn on the radial dash did not honk');
+}
+
+const JOURNAL_ON_RADIAL = [-0.97, 0.22, 0, 0];
 
 async function radialShowsJournal(pad) {
   await pad.setButton('y', true);
@@ -293,7 +308,7 @@ async function heldADragsAnItem(pad) {
   await pad.frames(3);
 }
 
-const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialShowsJournal, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
+const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialHonks, radialShowsJournal, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
 
 async function bClosesTipFirst(pad) {
   const tip = pad.page.locator('.panel.tip');

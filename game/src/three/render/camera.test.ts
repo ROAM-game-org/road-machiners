@@ -725,3 +725,24 @@ describe('camera projection after a step', () => {
     expect(placed.y).toBeCloseTo((1 - (v.y * 0.5 + 0.5)) * 720, 6);
   });
 });
+
+describe('camera drag', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const move = (type: string, pointerId: number, clientX: number, clientY: number) => Object.assign(new Event(type), { pointerId, clientX, clientY, button: 2 });
+
+  it('follows only the pointer that started the drag, so a second pointer hovering elsewhere never jumps the camera', () => {
+    const win = new EventTarget();
+    vi.stubGlobal('window', win);
+    const canvas = new EventTarget() as HTMLElement;
+    const rig = rigAt();
+    rig.tick(0);
+    const pan = vi.spyOn(rig, 'panBy');
+    new TruckFollow(rig, { pan: () => false } as unknown as KeyPan, canvas);
+    canvas.dispatchEvent(move('pointerdown', 72, 640, 360));
+    win.dispatchEvent(move('pointermove', 1, 100, 100));
+    win.dispatchEvent(move('pointerup', 1, 100, 100));
+    win.dispatchEvent(move('pointermove', 72, 650, 365));
+    expect(pan.mock.calls).toEqual([[10, 5]]);
+  });
+});

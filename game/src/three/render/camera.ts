@@ -236,16 +236,18 @@ export class TruckFollow {
     readonly keyPan: KeyPan,
     canvas: HTMLElement,
   ) {
-    let from: { x: number; y: number } | null = null;
+    let from: { id: number; x: number; y: number } | null = null;
     canvas.addEventListener("pointerdown", (e) => {
-      if (e.button === 2) from = { x: e.clientX, y: e.clientY };
+      if (e.button === 2) from = { id: e.pointerId, x: e.clientX, y: e.clientY };
     });
     window.addEventListener("pointermove", (e) => {
-      if (!from) return;
+      if (from?.id !== e.pointerId) return;
       this.pan(e.clientX - from.x, e.clientY - from.y);
-      from = { x: e.clientX, y: e.clientY };
+      from = { id: e.pointerId, x: e.clientX, y: e.clientY };
     });
-    window.addEventListener("pointerup", () => (from = null));
+    window.addEventListener("pointerup", (e) => {
+      if (from?.id === e.pointerId) from = null;
+    });
   }
 
   pan(dxPx: number, dyPx: number): void {

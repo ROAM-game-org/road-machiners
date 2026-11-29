@@ -101,7 +101,7 @@ const WORLD_KEYS: Partial<Record<PadButton, PadKey>> = {
   b: ESCAPE,
   x: { code: "KeyE", key: "e" },
   view: { code: "KeyM", key: "m" },
-  l3: { code: "KeyV", key: "v" },
+  r3: { code: "KeyF", key: "f" },
   lt: { code: "Digit0", key: "0" },
   left: { code: "ArrowLeft", key: "ArrowLeft" },
   right: { code: "ArrowRight", key: "ArrowRight" },
@@ -115,6 +115,10 @@ const SCREEN_KEYS: Partial<Record<PadButton, PadKey>> = {
 
 export function padKeyOf(button: PadButton, place: PadPlace): PadKey | null {
   return (place === "world" ? WORLD_KEYS : SCREEN_KEYS)[button] ?? null;
+}
+
+export function isStrayClick(button: PadButton, frame: PadFrame): boolean {
+  return button === "r3" && (frame.right.x !== 0 || frame.right.y !== 0);
 }
 
 export type PadRole = "click" | "turn";
@@ -134,7 +138,7 @@ const GLYPHS: Readonly<Record<string, string>> = {
   E: "X",
   I: "Y",
   M: "View",
-  V: "L3",
+  F: "R3",
   "0": "LT",
   Space: "A",
 };
@@ -150,15 +154,9 @@ export const RADIAL_ENTRIES: readonly RadialEntry[] = [
   { code: "KeyL", key: "l", label: "hud.lightsTitle" },
   { code: "KeyO", key: "o", label: "hud.overdrive" },
   { code: "KeyG", key: "g", label: "hud.coolKey" },
-  { code: "KeyU", key: "u", label: "hud.firstAid" },
-  { code: "KeyP", key: "p", label: "help.does.autoPatch" },
   { code: "KeyQ", key: "q", label: "help.does.autoFire" },
-  { code: "BracketLeft", key: "[", label: "turn.speed.slower" },
-  { code: "BracketRight", key: "]", label: "turn.speed.faster" },
-  { code: "KeyC", key: "c", label: "help.does.character" },
   { code: "KeyJ", key: "j", label: "help.does.journal" },
-  { code: "KeyV", key: "v", label: "help.does.camera" },
-  { code: "KeyF", key: "f", label: "help.does.center" },
+  { code: "KeyH", key: "h", label: "hud.horn" },
 ];
 
 export type Point = { x: number; y: number };
