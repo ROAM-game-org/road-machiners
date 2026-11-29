@@ -4,6 +4,11 @@ import { CONTROL_CUES, filesOf, SOUND_EVENTS, SOUNDS } from "../data/sounds";
 const onDisk = Object.keys(import.meta.glob("/public/sfx/*")).map((p) => p.split("/").pop()!);
 
 describe("sound catalog", () => {
+  it("ducks the mix for the level-up and discovery stings only, both on the ui bus", () => {
+    const ducking = Object.entries(SOUNDS).filter(([, c]) => c.ducksMix);
+    expect(ducking.map(([id]) => id).sort()).toEqual(["discover", "level-up"]);
+    for (const [, c] of ducking) expect(c.bus).toBe("ui");
+  });
   it("claims every file in public/sfx", () => {
     const claimed = Object.values(SOUNDS).flatMap((c) => c.files);
     expect([...claimed].sort()).toEqual([...onDisk].sort());
