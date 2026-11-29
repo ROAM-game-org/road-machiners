@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { launchChromium } from './gpu.mjs';
 import { playUrl } from './game-url.mjs';
+import { storeScreenFaults } from './layout-store.mjs';
 
 const url = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'http://localhost:5173';
 const SEED = 4242;
@@ -375,8 +376,8 @@ const openStartMenu = (page) => page.evaluate(async () => {
   const { chooseStart } = await import('/src/ui/save-screen.ts');
   const { SoundSettings } = await import('/src/ui/sound.ts');
   const sound = new SoundSettings({ setBusVolume: () => {}, setMuted: () => {} }, window.localStorage);
-  const saves = [{ slot: 'slot2', savedAt: 900, turn: 120, mode: 'roaming' }, { slot: 'auto', savedAt: 500, turn: 40, mode: 'chaosHighway' }];
-  void chooseStart(saves, { hasAutosave: () => true, requestBoot: () => {}, reload: () => {} }, sound);
+  const saves = [{ slot: 'slot2', run: null, savedAt: 900, turn: 120, mode: 'roaming' }, { slot: 'auto-run2', run: 'run2', savedAt: 500, turn: 40, mode: 'chaosHighway' }];
+  void chooseStart(saves, { requestBoot: () => {}, reload: () => {} }, sound);
 });
 
 const openStartOptions = async (page) => {
@@ -1169,14 +1170,14 @@ async function hostedColumnFaults(page) {
       const k = keys.getBoundingClientRect();
       if (c.top - k.bottom > 40 || c.top < k.bottom - 1 || c.left < k.left - 1 || c.left > k.right) faults.push('action costs are not right under the keys');
     }
-    for (const box of document.querySelectorAll('.truck-body .inv-side > *')) {
+    for (const box of document.querySelectorAll('.truck-body :is(.inv-side, .inv-store) > *')) {
       if (box.scrollHeight > box.clientHeight + 1) faults.push(`${name(box)} is shorter than its content`);
       const bottom = box.getBoundingClientRect().bottom;
       for (const row of box.querySelectorAll('.inv-chip, .inv-details, .inv-costs, .action-rows')) if (row.getBoundingClientRect().bottom > bottom + 1) faults.push(`${name(row)} draws below ${name(box)}`);
     }
     return faults;
   });
-  const nested = await nestedScrollFaults(page);
+  const nested = [...await nestedScrollFaults(page), ...await storeScreenFaults(page)];
   return [...found.map((text) => ({ kind: 'hosted-column', path: '', text, sizes: '' })), ...nested];
 }
 
@@ -1293,7 +1294,7 @@ const closeOutpost = async (page) => {
 
 const OUTPOST_STATES = Object.fromEntries(
   ['market', 'buyParts', 'sellParts', 'trucks', 'paint'].flatMap((tab) =>
-    ['truck', 'hauler'].map((truck) => [`outpost-${tab}-${truck}`, { setup: (page) => openOutpost(page, tab, truck), teardown: closeOutpost, viewports: ONE_WINDOW, check: nestedScrollFaults }]),
+    ['truck', 'hauler'].map((truck) => [`outpost-${tab}-${truck}`, { setup: (page) => openOutpost(page, tab, truck), teardown: closeOutpost, viewports: ONE_WINDOW, check: async (page) => [...await nestedScrollFaults(page), ...await storeScreenFaults(page)] }]),
   ),
 );
 

@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolve } from "../text/resolve";
+import { t } from "../text/msg";
 import { buildNote, controlsFor, entryEnabled, entryReason, type MenuEntry } from "./game-menu";
 import { openWebGL } from "../three/webgl";
 import { modeRulesOf } from "../sim/settings";
 
 describe("entryEnabled", () => {
   const states = [
-    { hasSave: false, expected: { new: true, save: true, unstuck: true, load: false, options: true, fullscreen: true, tips: true, help: true, report: true } },
-    { hasSave: true, expected: { new: true, save: true, unstuck: true, load: true, options: true, fullscreen: true, tips: true, help: true, report: true } },
+    { hasSave: false, expected: { mainMenu: true, save: true, unstuck: true, load: false, options: true, fullscreen: true, tips: true, help: true, report: true } },
+    { hasSave: true, expected: { mainMenu: true, save: true, unstuck: true, load: true, options: true, fullscreen: true, tips: true, help: true, report: true } },
   ];
   for (const { hasSave, expected } of states) {
     it(`saved ${hasSave}: nothing is locked by a playing turn`, () => {
@@ -37,6 +38,14 @@ describe("entryReason", () => {
   it("gives Save no reason, so a turn that plays never greys it", () => {
     expect(entryReason("save", true)).toBeNull();
     expect(entryReason("help", false)).toBeNull();
+  });
+});
+
+describe("Main menu", () => {
+  it("replaces New game as the first entry, and is on unless saves are held", () => {
+    expect(resolve(t("menu.mainMenu"), "en")).toBe("Main menu");
+    expect(entryReason("mainMenu", false)).toBeNull();
+    expect(resolve(entryReason("mainMenu", true, t("save.held"))!, "en")).toBe(resolve(t("save.held"), "en"));
   });
 });
 

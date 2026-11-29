@@ -3,7 +3,7 @@ import { keyPress } from "./control-sound";
 import { ESCAPE, keyTip } from "./input-mode";
 import type { GameModeId } from "../sim/types";
 import type { SlotId, SlotInfo } from "../three/save-slots";
-import { slotLabel } from "../three/save-slots";
+import { savedGroups, slotLabel } from "../three/save-slots";
 import { bindAttr } from "../text/language";
 import { date, t, type Msg } from "../text/msg";
 import { modeName } from "../text/names";
@@ -91,8 +91,8 @@ export class SaveList {
   }
 
   openLoad(infos: SlotInfo[], pick: (slot: SlotId) => void): void {
-    const rows = infos.map((info) => saveRow(info.slot, info, () => pick(info.slot)));
-    this.show(t("menu.load"), rows.length > 0 ? rows : [el("div", { class: "dim" }, t("save.none"))], []);
+    const runs = savedGroups(infos).map((group) => el("div", { class: "save-run" }, ...group.map((info) => saveRow(info.slot, info, () => pick(info.slot)))));
+    this.show(t("menu.load"), runs.length > 0 ? runs : [el("div", { class: "dim" }, t("save.none"))], []);
   }
 
   show(title: Msg, rows: HTMLElement[], foot: HTMLElement[]): void {
