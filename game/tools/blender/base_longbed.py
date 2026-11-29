@@ -14,7 +14,7 @@ and louvers by the cowl. The cab has rounded roof edges, a visor lip, a two-pane
 panes, three amber roof markers and mirrors on wire arms. The bed has grey ribbed steel sides and tailgate under a wooden board.
 Deviations from the photos: the wheels stay symmetric at 2.05 m off the center, the cowl sits 0.3 m back so the front wheel stays
 under the rear of the hood, the bed is a 3.95 m flatbed with low sides instead of the photo's tall grain body, the yellow corner
-marks are left out, and the tires are the tire rule's 0.61 m. The base draws the inner rear duals. The hood is cut open over the engine bay
+marks are left out, and the tires are the tire rule's 0.61 m. The game draws every tire, the inner rear duals by PHYSICS.bodies.longbed.dualStep, and the base draws none. The hood is cut open over the engine bay
 of the chassis.ts layout, rows 2 to 4 and columns 3 and 4, 1.35 m long and 0.9 m wide, with the cowl on its rear edge.
 Grid: 7 columns by 11 rows, stretched over the model by the projection. Half height 0.55 m, from PHYSICS.bodies.longbed.
 Wheels sit on rows 1 and 9, radius 0.61 m, half width 0.255 m, mount 0.35 m below the center, 1.08 m off the center line.
@@ -49,7 +49,7 @@ from parts_common_base import (  # noqa: E402
     level_sockets,
     round_arch,
 )
-from parts_common_core import PROUD, drawn_wheel  # noqa: E402
+from parts_common_core import PROUD  # noqa: E402
 
 SEED = 303
 COLORS = {**BASE_COLORS, "amber": 0xF2A22C, "chrome": 0xC4C9CC}  # PAL.semi.amber and PAL.semi.chrome
@@ -65,7 +65,8 @@ WHEEL_Z = 1.08  # PHYSICS.bodies.longbed.wheelZ
 HUB_Z = -0.35 - SUSPENSION_REST  # PHYSICS.bodies.longbed.wheelY
 WHEELS_X = [2.05, -2.05]
 DUAL_GAP = 0.05
-DUAL_Z = WHEEL_Z - 2 * WHEEL_HALF_W - DUAL_GAP
+DUAL_STEP = 2 * WHEEL_HALF_W + DUAL_GAP  # PHYSICS.bodies.longbed.dualStep: the game draws the inner dual this far inside the physics wheel
+DUAL_Z = WHEEL_Z - DUAL_STEP
 ARCH_R = WHEEL_R + ARCH_CLEARANCE
 ARCH_SIDES = round_sides(ARCH_R)
 
@@ -406,12 +407,6 @@ def underbody(kit: Kit) -> None:
         round_x(kit, f"taillight_{s}", TAIL_R, 0.04, BACK + 0.02, sign * (HALF_W - 0.3), -0.15, "red")
 
 
-def rear_duals(kit: Kit) -> None:
-    """The inner tires of the rear duals, beside the outer tire the game draws at the physics mount."""
-    for sign, s in ((1, "l"), (-1, "r")):
-        drawn_wheel(kit, f"dual_{s}", (WHEELS_X[1], sign * DUAL_Z, HUB_Z), WHEEL_R, 2 * WHEEL_HALF_W)
-
-
 HOUSE = [(BELT, COWL_X, CAB_BACK, CAB_HALF - 0.04, 0.28), (ROOF - 0.17, 1.62, CAB_BACK + 0.03, CAB_HALF - 0.14, 0.3)]
 
 
@@ -526,7 +521,7 @@ def check_size(kit: Kit) -> None:
 
 
 def check_wheels() -> None:
-    """Raises when a tire leaves the body width or the inner dual comes closer than DUAL_GAP to the outer one."""
+    """Raises when a tire leaves the body width or the game's inner dual, drawn at DUAL_STEP, would stand closer than DUAL_GAP to the outer one."""
     if WHEEL_Z + WHEEL_HALF_W > HALF_W:
         raise RuntimeError(f"the outer tire reaches {WHEEL_Z + WHEEL_HALF_W:.3f} m, past the body side at {HALF_W:.3f}")
     gap = WHEEL_Z - DUAL_Z - 2 * WHEEL_HALF_W
@@ -544,7 +539,6 @@ def main() -> None:
     lamps(kit)
     bumper(kit)
     underbody(kit)
-    rear_duals(kit)
     cab(kit)
     bed(kit)
     kit.socket("arch_front", (WHEELS_X[0], WHEEL_Z, HUB_Z))

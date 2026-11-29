@@ -18,6 +18,7 @@ export const PLAN_PAD = 0.5;
 
 export const TRUCK_LOOK = {
   wheelPush: 0.12,
+  ramGroundGap: 0.05,
   armorDepth: 0.12,
   armorDeepScale: 0.5,
   armorRise: 0.1,
@@ -38,6 +39,14 @@ export function drawnWheelPoints(b: Body, unit: number): DrawnWheel[] {
   const tandem = b.tandem;
   if (tandem === null) return own;
   return [...own, ...own.filter((m) => m.x < 0).map((m) => ({ ...m, x: m.x + tandem }))];
+}
+
+export type DrawnDual = { x: number; y: number; z: number; follows: number; beside: number };
+
+export function dualWheelPoints(b: Body, unit: number): DrawnDual[] {
+  const step = b.dualStep;
+  if (step === null) return [];
+  return drawnWheelPoints(b, unit).flatMap((m, beside) => (m.x < 0 ? [{ ...m, z: m.z - Math.sign(m.z) * (TRUCK_LOOK.wheelPush + step), beside }] : []));
 }
 
 const BASE_MODELS: Record<string, ModelName> = {

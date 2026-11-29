@@ -6,6 +6,7 @@ import { el, panel } from "./dom";
 import { LanguageSwitch } from "./language-switch";
 import { OptionSwitch } from "./option-switch";
 import { cameraSetting, RENDER_SCALES, renderScaleSetting, type CameraMode, type RenderScale } from "./camera-setting";
+import { graphicsRows, type GraphicsRows } from "./graphics-options";
 import { minimapSetting } from "./minimap-setting";
 import { damageNumbersSetting } from "./damage-numbers-setting";
 import { logViewSetting } from "./log-setting";
@@ -28,6 +29,7 @@ export class OptionsPanel {
   private logSwitch: OptionSwitch<LogView> | null = null;
   private cameraSwitch: OptionSwitch<CameraMode> | null = null;
   private renderScaleSwitch: OptionSwitch<RenderScale> | null = null;
+  private graphics: GraphicsRows | null = null;
   private soundView: SoundView | null = null;
   private closeKey: HTMLElement | null = null;
 
@@ -62,10 +64,11 @@ export class OptionsPanel {
     this.cameraSwitch = this.camera(cameraSection);
     const renderScaleSection = el("section", { class: "options-render-scale" }, el("h4", {}, t("options.renderScale")));
     this.renderScaleSwitch = this.renderScale(renderScaleSection);
+    this.graphics = graphicsRows();
     this.soundView = soundSection(this.sound);
     const soundBlock = el("section", { class: "options-sound" }, el("h4", {}, t("options.sound")), this.soundView.root);
     this.closeKey = el("button", { class: "close", onclick: () => this.dismiss() }, t("menu.close"));
-    root.append(el("h3", {}, t("options.title")), section, sizeSection, minimapSection, damageNumbersSection, logSection, cameraSection, renderScaleSection, soundBlock, this.closeKey);
+    root.append(el("h3", {}, t("options.title")), section, sizeSection, minimapSection, damageNumbersSection, logSection, cameraSection, renderScaleSection, ...this.graphics.sections, soundBlock, this.closeKey);
     this.root = root;
     window.addEventListener("keydown", this.onKey, true);
     root.querySelector<HTMLElement>('.option-switch > [aria-pressed="true"]')?.focus();
@@ -160,6 +163,8 @@ export class OptionsPanel {
     this.sizeSwitch?.dispose();
     this.sizeSwitch = null;
     this.disposeViewSwitches();
+    this.graphics?.dispose();
+    this.graphics = null;
     this.soundView?.dispose();
     this.soundView = null;
     window.removeEventListener("keydown", this.onKey, true);

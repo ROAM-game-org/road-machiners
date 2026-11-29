@@ -7,7 +7,7 @@ import { addVehicle, emptyWorld, settleStorms } from './testkit';
 import { sightRadius } from './vision';
 import { vehicleStats } from './stats';
 import type { WeatherEvent, World } from './types';
-import { advanceExposure, advanceWeather, isOvercast, makeWeather, stormDepth, stormShare, stormStrength, weatherAt, weatherOn } from './weather';
+import { advanceExposure, advanceWeather, fitLoadedWeather, weatherEnded, isOvercast, makeWeather, stormDepth, stormShare, stormStrength, weatherAt, weatherOn } from './weather';
 
 const FADE = WEATHER.sim.stormFadeTurns;
 type Storm = Extract<WeatherEvent, { kind: 'storm' }>;
@@ -399,5 +399,46 @@ describe('isOvercast', () => {
     expect(isOvercast(w)).toBe(false);
     w.weather = [{ id: 'o', kind: 'overcast', turnsLeft: 5 }];
     expect(isOvercast(w)).toBe(true);
+  });
+});
+
+describe('ended weather', () => {
+  it('agrees with the weather step at the turn boundary', () => {
+    const w = emptyWorld();
+    const live: WeatherEvent = { id: 'a', kind: 'overcast', turnsLeft: 1 };
+    const dead: WeatherEvent = { id: 'b', kind: 'overcast', turnsLeft: 0 };
+    expect(weatherEnded(live)).toBe(false);
+    expect(weatherEnded(dead)).toBe(true);
+    w.weather = [{ ...live, turnsLeft: 2 }];
+    advanceWeather(w);
+    expect(w.weather.every((e) => !weatherEnded(e))).toBe(true);
+  });
+
+  it('removes a storm in the step it ends, and readers then run clean', () => {
+    const w = emptyWorld();
+    addVehicle(w, 'scrapjaw', 'buggy', ['mg', 'stockEngine'], { x: 10, y: 10 });
+    stormOver(w, 'wx1', { x: 10, y: 10 }, 8, 1);
+    w.turn++;
+    advanceWeather(w);
+    expect(w.weather.some((e) => e.id === 'wx1')).toBe(false);
+    expect(w.events.filter((e) => e.t === 'weather' && e.outcome === 'ended')).toHaveLength(1);
+    expect(() => weatherAt(w, { x: 10, y: 10 })).not.toThrow();
+    expect(() => advanceExposure(w)).not.toThrow();
+  });
+
+  it('fits loaded weather without events and keeps live entries as they are', () => {
+    const w = emptyWorld();
+    w.turn = 10;
+    const keep = stormOver(w, 'k', { x: 5, y: 5 }, 4, 3);
+    const copy = JSON.parse(JSON.stringify(keep));
+    stormOver(w, 'dead', { x: 5, y: 5 }, 4, 0);
+    const future = stormOver(w, 'future', { x: 5, y: 5 }, 4, 3);
+    future.born = 14;
+    w.weather.push({ id: 'h', kind: 'heatwave', turnsLeft: 0 }, { id: 'o', kind: 'overcast', turnsLeft: -2 });
+    fitLoadedWeather(w);
+    expect(w.weather.map((e) => e.id)).toEqual(['k', 'future']);
+    expect(w.weather[0]).toEqual(copy);
+    expect(future.born).toBe(10);
+    expect(w.events).toEqual([]);
   });
 });

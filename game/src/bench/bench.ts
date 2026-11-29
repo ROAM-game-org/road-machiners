@@ -1,4 +1,4 @@
-import type { Camera, Material, Object3D, SpotLight } from 'three';
+import type { Camera, Object3D, SpotLight } from 'three';
 import { CONFIG, GAME_VERSION } from '../config';
 import { REGION, type TownDef } from '../data/region';
 import { DEFAULT_ZOOM } from '../data/view';
@@ -12,7 +12,8 @@ import { dist, type Vec } from '../sim/vec';
 import type { Game } from '../three/game';
 import type { Travel, TurnPreparation } from '../three/travel';
 import { BOOT_MEASURE } from '../ui/boot-progress';
-import { blurredElements, bufferVersions, changedBuffersSince, gameState, watchMixedMaterials, lampsOf, OVERLAY_FIELDS, Probe, systemRootsOf, type DrawReport } from './probe';
+import { graphics, type ChoiceSetting } from '../ui/graphics-settings';
+import { bufferVersions, changedBuffersSince, gameState, watchMixedMaterials, lampsOf, OVERLAY_FIELDS, Probe, systemRootsOf, type DrawReport } from './probe';
 import {
   boundOf, driveTurnGaps, passStats, poolFrames, savingOf, slowFrameSums, spreadOf, SYSTEMS, turnStats,
   type BenchReport, type BenchSystem, type FrameRecord, type SceneReport, type TurnStart,
@@ -424,17 +425,6 @@ function driveCheck(evidence: Evidence): Check {
   return { name: 'every timed pass built new terrain chunks', passed: builds.every((n) => n > 0), detail: `${builds.join(' and ')} terrain chunks built in the timed passes` };
 }
 
-function materialsOf(object: Object3D): Material[] {
-  const material = (object as { material?: Material | Material[] }).material;
-  return material ? [material].flat() : [];
-}
-
-function refreshMaterials(game: Game): void {
-  game.scene.traverse((object) => {
-    for (const material of materialsOf(object)) material.needsUpdate = true;
-  });
-}
-
 function pinHidden(object: Object3D): () => void {
   let wanted = object.visible;
   Object.defineProperty(object, 'visible', { configurable: true, get: () => false, set: (value: boolean) => void (wanted = value) });
@@ -453,18 +443,17 @@ function hideSystem(game: Game, system: BenchSystem): Toggle {
   return { name: system, system, apply: () => hidden(system === 'lights' ? lampsOf(game) : systemRootsOf(game)[system]) };
 }
 
-const SHADOW_OFF: (game: Game) => Toggle = (game) => ({
-  name: 'shadowMaps',
-  system: null,
-  apply: () => {
-    game.renderer.shadowMap.enabled = false;
-    refreshMaterials(game);
-    return () => {
-      game.renderer.shadowMap.enabled = true;
-      refreshMaterials(game);
-    };
-  },
-});
+function settingToggle<T extends string>(name: string, setting: ChoiceSetting<T>, value: T): Toggle {
+  return {
+    name,
+    system: null,
+    apply: () => {
+      const was = setting.value();
+      setting.set(value);
+      return () => setting.set(was);
+    },
+  };
+}
 
 const PIXEL_RATIO_ONE: (game: Game) => Toggle = (game) => ({
   name: 'pixelRatio1',
@@ -487,22 +476,10 @@ const INTERFACE_OFF: Toggle = {
   },
 };
 
-const BLUR_OFF: Toggle = {
-  name: 'interfaceBlur',
-  system: null,
-  apply: () => {
-    const blurred = blurredElements();
-    for (const node of blurred) node.style.backdropFilter = 'none';
-    return () => {
-      for (const node of blurred) node.style.removeProperty('backdrop-filter');
-    };
-  },
-};
-
 function togglesFor(game: Game, draws: DrawReport): Toggle[] {
   const drawn = (system: BenchSystem) => draws.bySystem[system].main.draws + draws.bySystem[system].shadow.draws > 0;
   const systems = SYSTEMS.filter((s) => s !== 'other' && (s === 'lights' ? lampsOf(game).length > 0 : drawn(s)));
-  return [...systems.map((s) => hideSystem(game, s)), SHADOW_OFF(game), PIXEL_RATIO_ONE(game), INTERFACE_OFF, BLUR_OFF];
+  return [...systems.map((s) => hideSystem(game, s)), settingToggle('shadowsLow', graphics().shadows, 'low'), settingToggle('shadowsOff', graphics().shadows, 'off'), PIXEL_RATIO_ONE(game), INTERFACE_OFF, settingToggle('blurOff', graphics().blur, 'off'), settingToggle('dustLight', graphics().dust, 'light'), settingToggle('cloudsLight', graphics().clouds, 'light'), settingToggle('antialiasOff', graphics().antialias, 'off')];
 }
 
 async function replayMedian(ctx: Ctx, spec: Spec, toggle: Toggle | null): Promise<number> {

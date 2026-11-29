@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CLIP_TOLERANCE } from '../../sim/body';
 import type { SideLetter } from '../../sim/grid';
+import { TRUCK_LOOK } from '../../render/partLooks';
 import { STEEPEST_LEAN } from './armorTop';
 import { bodyFace, FACE_COLUMN, type FaceProfile } from './gunStand';
 
@@ -27,11 +28,11 @@ export function placedBounds(at: Placement, box: THREE.Box3): THREE.Box3 {
   return box.clone().applyMatrix4(armorMatrix(at));
 }
 
-export function fitRamToBumper(at: Placement, box: THREE.Box3, body: THREE.Object3D, side: SideLetter, hubY: number): void {
+export function fitRamToBumper(at: Placement, box: THREE.Box3, body: THREE.Object3D, side: SideLetter, hubY: number, wheelRadius: number): void {
   if (SIDE_FACE[side].axis !== 'x') throw new Error(`Ram on side ${side}: rams mount only on the front and back`);
   const placed = placedBounds(at, box);
   const underside = new THREE.Box3().setFromObject(body).min.y;
-  const bottom = Math.max(underside, hubY - (placed.max.y - placed.min.y) / 2);
+  const bottom = Math.max(underside, hubY - (placed.max.y - placed.min.y) / 2, hubY - wheelRadius + TRUCK_LOOK.ramGroundGap);
   at.pos.y += bottom - placed.min.y;
   pullToBody(at, box, body, side);
 }

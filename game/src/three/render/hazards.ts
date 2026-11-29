@@ -17,6 +17,7 @@ import { liveNear, Particles, type ParticleLook } from './particles/particles';
 import { newWake, stepWake, WakeTracker, type WakeMover, type WakeState } from './particles/wake';
 import type { VehicleView } from './vehicle';
 import { TUNING } from './inkTuning';
+import { graphics, scaledBudget } from '../../ui/graphics-settings';
 
 const S = PHYSICS.metersPerTile;
 
@@ -298,9 +299,10 @@ class SmokeCloudsView {
     ageOut(this.views, shown, nowMs, SMOKE_LOOK.dissolve.ms);
     for (const c of shown.values()) (this.views.get(c.id) ?? this.makeView(world, views, c, madeThisTurn(clock, 'smoke', c.id), nowMs)).cloud = c;
     const { movers, dt } = this.views.size > 0 ? this.wake.update(positionsOf(views), nowMs) : { movers: [], dt: 0 };
-    const share = Math.floor(SMOKE_LOOK.cardBudget / Math.max(1, this.views.size));
+    const share = Math.max(1, Math.floor(scaledBudget(SMOKE_LOOK.cardBudget, graphics().dust.value()) / Math.max(1, this.views.size)));
     for (const view of this.views.values()) {
-      view.limit = Math.min(TUNING.fxInk.value >= INK_DUST_LAYER ? view.puffs.length : softPuffCount(view.cloud), share);
+      const wanted = TUNING.fxInk.value >= INK_DUST_LAYER ? view.puffs.length : softPuffCount(view.cloud);
+      view.limit = Math.min(scaledBudget(wanted, graphics().dust.value()), share);
       place(terrain, view, { nowMs, cutaway, movers, dt });
     }
     this.shells.update(nowMs);

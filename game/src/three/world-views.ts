@@ -13,6 +13,9 @@ import { RenderScope, SightLimit } from './render/scope';
 import { ShadeView } from './render/shade';
 import { addShipDecks } from './render/ship-decks';
 import { spotShadowsFit } from './render/lightBudget';
+import { graphics, spotShadowsOn, type ShadowQuality } from '../ui/graphics-settings';
+import { refreshLitMaterials } from './render/daylight';
+import { shadowRefreshOf } from './render/shadowRefresh';
 import { SiteLights } from './render/siteLights';
 import { addSites, HollowLamps } from './render/sites';
 import { CellStreamer } from './render/streamer';
@@ -39,11 +42,24 @@ export type SceneCore = {
   vehicleLights: VehicleLights;
 };
 
+function followShadowQuality(renderer: THREE.WebGLRenderer, scene: THREE.Scene, vehicleLights: VehicleLights): void {
+  const fit = spotShadowsFit(renderer.capabilities.maxVaryings);
+  const apply = (quality: ShadowQuality) => {
+    renderer.shadowMap.enabled = quality !== "off";
+    vehicleLights.setSpotShadows(spotShadowsOn(fit, quality));
+    refreshLitMaterials(scene);
+    shadowRefreshOf(scene).forget();
+  };
+  if (graphics().shadows.value() !== "full") apply(graphics().shadows.value());
+  graphics().shadows.subscribe(apply);
+}
+
 export function sceneCore(surface: WebGLSurface, gpu: GpuContext, view: HTMLElement): SceneCore {
   const renderer = new THREE.WebGLRenderer({ canvas: surface.canvas, context: surface.context, antialias: true, stencil: true });
   const scene = new THREE.Scene();
   const vehicleLights = new VehicleLights(scene, spotShadowsFit(renderer.capabilities.maxVaryings));
   refreshShadows(renderer, scene, gpu);
+  followShadowQuality(renderer, scene, vehicleLights);
   view.appendChild(renderer.domElement);
   renderer.domElement.classList.add('view');
   const rig = new CameraRig(renderer.domElement);

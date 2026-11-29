@@ -76,6 +76,9 @@ Every truck that `followsTraffic()` in `src/sim/ai.ts` obeys these rules on a ro
 
 - `brakeImpulse()` in `src/sim/steering.ts` gives each step's brake: the deceleration of the brake stat (`brakeDecel()`) times mass and ground grip, cut to what reaches the target speed. A full stop always gets the whole brake. `stopDistance()` gives the matching stopping distance, which the hauler adds to its gap before it waits, and the driver plans stops with `stopDecel`, which never exceeds `brakeDecel()`.
 - `rideOf()` in `src/sim/body.ts` gives the collider center's height over flat ground at rest.
+- `settledRideOf()` in `src/sim/body.ts` gives the same height for a parked truck, whose springs have sagged `PHYSICS.truck.settledSuspension` (0.25 m) from `suspensionRest`. `settle.test.ts` pins that sag for every chassis.
+- `restSeat()` in `src/phys/seat.ts` is the one rest pose: it seats each unit on the ground by its pitch and roll at `settledRideOf()`, and `restWheelLengths()` finds each wheel's length from the ground under its hub. `restFrame()` and `trailFrames()` in `src/phys/frames.ts` build on it, and `trailFrames()` seats a key frame every 10 and blends between them. `rest-seat.test.ts` stands every drawn tire on the ground within 3 cm. A tandem copy follows its paired wheel, so it gets 6 cm.
+- The render draws every tire. A base model has no tires and nothing of it reaches below the settled ground. `dualStep` and `tandem` give the inner duals and the module axle as copies of frame wheels.
 - Each look's `comHeight` puts the center of mass at a fixed height over the ground, as `comY` in the collider frame. A bigger tire lifts the body without lifting its weight.
 - `applyTerrainGrip()` in `src/phys/drive.ts` sets wheel side friction per step from the ground and `rearSideGrip`. The rear tires hold less than the front.
 - `levelInAir()` in `src/phys/air.ts` pulls an airborne, upright unit's pitch spin toward the slope of `heightAt()` under it, capped by `PHYSICS.truck.airLevel*`. It acts only when no wheel of the truck touches, and leaves roll, yaw and takeoff to physics.
@@ -169,7 +172,7 @@ Every taste is a cost and never a block, so components and reachability do not c
 - A far trip of the player longer than `REGION.navigation.farWindow` tiles plans the coarse corridor of the whole trip. It then searches cells only up to the corridor region one window ahead, with `routeAhead()`.
 - The kept route is `partial`. At its end the truck plans the next window instead of arriving.
 - The route steers around parked trucks, around moving trucks slower than its own top speed and around trucks heading at it, within a turn's drive. A faster truck heading away pulls clear, but an oncoming one does not, so two trucks meeting head on pass each other. It holds short of any other truck and breaks the breakable props it crosses.
-- Every turn, fast or not, samples the player's sight along the drive once in `physicsMove()`, every `LIVE_SIGHT_STEP` tiles and at the end pose. That one track marks the explored tiles and is the playback fog.
+- Every turn, fast or not, samples the player's sight along the drive once in `physicsMove()`, every `LIVE_SIGHT_STEP` tiles and at the end pose. That one track marks the explored tiles and is the playback fog. Each sight frame builds its disks and its prop list once, and the tiles and the seen props share them. `canVehicleSee()` for an NPC drops a target past the radius of the widest periscope before it reads the loadout.
 - A turn and every `update()` share `player.explored` with the world before them. The first new tile copies it through `ownExplored()` in `src/sim/explored.ts`, so every writer goes through that function.
 
 ## Cheap far rules

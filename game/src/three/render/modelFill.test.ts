@@ -25,6 +25,20 @@ function meshOf(material: THREE.Material): THREE.Mesh {
   return new THREE.Mesh(new THREE.BoxGeometry(), material);
 }
 
+describe('model fill shadeRest', () => {
+  it('leaves a truck material shaded as a truck and shades a new one as a prop', () => {
+    const fill = new ModelFill();
+    const truckMaterial = new THREE.MeshLambertMaterial();
+    const propMaterial = new THREE.MeshLambertMaterial();
+    const root = new THREE.Group().add(meshOf(truckMaterial));
+    fill.shadeTruck(root);
+    root.add(meshOf(propMaterial));
+    expect(() => fill.shadeRest(root)).not.toThrow();
+    expect(lambertShader(truckMaterial).fragmentShader).toContain('INK_LIGHT_FLOOR');
+    expect(lambertShader(propMaterial).fragmentShader).not.toContain('define INK_LIGHT_FLOOR');
+  });
+});
+
 describe('model fill truck floor', () => {
   it('defines the ink light floor only in truck programs and refuses a material used as both', () => {
     const truck = new THREE.MeshLambertMaterial();

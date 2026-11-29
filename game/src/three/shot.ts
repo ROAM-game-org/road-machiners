@@ -249,7 +249,7 @@ function render(renderer: THREE.WebGLRenderer, cell: Cell, frame: Frame, hour: n
     scene.add(ground);
   }
   const center = viewBox(cell.root, cell.view).getCenter(new THREE.Vector3()).applyMatrix4(lens(cell.view, new THREE.Vector3(), 1).matrixWorld);
-  MODEL_FILL.shadeTree(cell.root);
+  MODEL_FILL.shadeRest(cell.root);
   lightScene(sun, sky, center, daylightAt(turnAtHour(hour)));
   const camera = lens(cell.view, center, frame.half);
   if (cell.view.fill) scene.add(fillLight(camera));
