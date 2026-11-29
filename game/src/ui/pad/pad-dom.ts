@@ -26,6 +26,7 @@ const OPENING_CONTROLS = CONTROLS.split(", ")
 
 const TAB_SELECTOR = "[role=tab], [data-tab]";
 const CONTROL_TARGET_PX = 18;
+const SIDE_PANEL_GAP_PX = 40;
 
 function centreOf(rect: DOMRect): Point {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
@@ -122,6 +123,13 @@ export function landingTarget(targets: readonly PadTarget[]): PadTarget | null {
 
 export function openingTarget(targets: readonly PadTarget[]): PadTarget | null {
   return landingTarget(targets) ?? firstInTopScreen(targets);
+}
+
+export function besideSidePanel(): Point | null {
+  const side = document.querySelector<HTMLElement>(".journal-side");
+  if (!side || side.style.display === "none") return null;
+  const rect = side.getBoundingClientRect();
+  return { x: rect.left - SIDE_PANEL_GAP_PX, y: centreOf(rect).y };
 }
 
 export function storyOnTop(): boolean {

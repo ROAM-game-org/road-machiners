@@ -169,6 +169,7 @@ export type CursorMove = { stick: Stick; dtMs: number; pxPerS: number; slowNear:
 
 const CONE = Math.PI / 3;
 const SIDEWAYS_COST = 2;
+const STRAIGHT_TIE_BREAK = 0.001;
 
 export function nearestTarget(at: Point, targets: readonly PadTarget[], reachPx: number): PadTarget | null {
   let best: PadTarget | null = null;
@@ -244,7 +245,7 @@ function stepCost(source: Rect, target: Rect, direction: Point, cone: number): n
   const across = Math.abs((to.x - from.x) * direction.y - (to.y - from.y) * direction.x);
   const side = sideGap(source, target, direction);
   if (side > 0 && Math.atan2(across, ahead) > cone) return Infinity;
-  return Math.max(0, gap) + SIDEWAYS_COST * side;
+  return Math.max(0, gap) + SIDEWAYS_COST * side + STRAIGHT_TIE_BREAK * across;
 }
 
 function extent(rect: Rect, direction: Point): number {

@@ -157,6 +157,12 @@ describe("jumping between targets", () => {
     expect(targetToward(parts, [parts, cell, takeAll], { x: 0, y: 1 })?.key).toBe("takeAll");
   });
 
+  it("moves along its own row of a grid, not to the touching cell diagonally ahead", () => {
+    const cell = (key: string, x: number, y: number) => ({ ...target(key, x, y), rect: { left: x - 17, top: y - 17, right: x + 17, bottom: y + 17 } });
+    const cells = [cell("upper", 51, 17), cell("from", 17, 51), cell("ahead", 51, 51)];
+    expect(targetToward(cells[1]!, cells, { x: 1, y: 0 })?.key).toBe("ahead");
+  });
+
   it("finds nothing behind the last target", () => {
     expect(targetToward({ x: 0, y: 0 }, grid, { x: 0, y: -1 })).toBeNull();
   });

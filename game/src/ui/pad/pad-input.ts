@@ -1,6 +1,6 @@
 import { PAD } from "../../config";
 import { setPadMode } from "../input-mode";
-import { controlTargets, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, storyOnTop, screensNow, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, canScroll, pressKey, scrollAt, sendKey, stepTab, uncovered, zoomAt } from "./pad-dom";
+import { controlTargets, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, storyOnTop, screensNow, besideSidePanel, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, canScroll, pressKey, scrollAt, sendKey, stepTab, uncovered, zoomAt } from "./pad-dom";
 import {
   cycledTarget,
   framesActive,
@@ -62,6 +62,7 @@ export class PadInput {
   private entering = false;
   private screens: ScreenMark[] = [];
   private parked = false;
+  private sideShown = false;
   private waking = new Set<PadButton>();
   private clicking: PadButton | null = null;
   private turning: PadButton | null = null;
@@ -149,6 +150,19 @@ export class PadInput {
     const screens = screensNow();
     if (screens.length > this.screens.length && this.placeNow() === "world") this.entering = true;
     this.screens = screens;
+    this.followSidePanel();
+  }
+
+  private followSidePanel(): void {
+    const spot = besideSidePanel();
+    if (spot && !this.sideShown) this.visit(spot);
+    this.sideShown = spot !== null;
+  }
+
+  private visit(spot: Point): void {
+    this.stuck = null;
+    this.reticle.place(spot, false);
+    this.hover();
   }
 
   private targetsIn(place: PadPlace): PadTarget[] {

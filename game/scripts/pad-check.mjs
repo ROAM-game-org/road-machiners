@@ -139,6 +139,23 @@ async function radialSwitchesLights(pad) {
   if ((await pad.world()).headlights === lights) pad.fail('the radial Lights entry did not switch the headlights');
 }
 
+const JOURNAL_ON_RADIAL = [-0.99, -0.1, 0, 0];
+
+async function radialShowsJournal(pad) {
+  await pad.setButton('y', true);
+  await pad.page.waitForTimeout(700);
+  await pad.setAxes(JOURNAL_ON_RADIAL);
+  await pad.frames(2);
+  await pad.setButton('y', false);
+  await pad.frames(2);
+  await pad.setAxes([0, 0, 0, 0]);
+  await pad.frames(30);
+  await pad.shot('journal');
+  if (!(await pad.page.locator('.journal-screen').isVisible())) pad.fail('picking Journal on the radial dash showed no journal');
+  await pad.press('b');
+  await pad.frames(10);
+}
+
 async function yOpensInventory(pad) {
   await pad.press('y');
   await pad.frames(3);
@@ -258,7 +275,7 @@ async function heldADragsAnItem(pad) {
   await pad.frames(3);
 }
 
-const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
+const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialShowsJournal, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
 
 async function bClosesTipFirst(pad) {
   const tip = pad.page.locator('.panel.tip');
