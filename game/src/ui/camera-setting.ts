@@ -135,11 +135,13 @@ export function renderScaleSetting(): RenderScaleSetting {
   return activeScale;
 }
 
-export function followRenderScale(target: { setPixelRatio(ratio: number): void }, deviceRatio: () => number, refit: () => void): void {
+export function followRenderScale(target: { setPixelRatio(ratio: number): void }, deviceRatio: () => number, refit: () => void): () => void {
   const apply = () => target.setPixelRatio(activeScale.pixelRatio(deviceRatio()));
-  apply();
-  activeScale.subscribe(() => {
+  const reapply = () => {
     apply();
     refit();
-  });
+  };
+  apply();
+  activeScale.subscribe(reapply);
+  return reapply;
 }

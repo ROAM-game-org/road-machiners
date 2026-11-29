@@ -9,7 +9,7 @@ import { TurnFailure } from './travel';
 import { uiSize } from '../ui/ui-size';
 import type { FramePaceSummary, PaceSlice } from './frame-pace';
 
-export type GraphicsFacts = { renderer: string; drawn: { width: number; height: number }; renderScale: number; frames: FramePaceSummary; timeline: PaceSlice[] };
+export type GraphicsFacts = { renderer: string; drawn: { width: number; height: number }; renderScale: number; autoScale: number; frames: FramePaceSummary; timeline: PaceSlice[] };
 
 export type ReportContext = {
   build: string;

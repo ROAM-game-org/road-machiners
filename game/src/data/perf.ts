@@ -7,4 +7,5 @@ export const PERF = {
   stream: { budgetMs: 4, leadTiles: 32 },
   boot: { modelsAtOnce: 6 },
   routes: { idleSliceMs: 8, playSliceMs: 1 },
+  autoScale: { factors: [1, 0.85, 0.7, 0.5], windowMs: 1000, minFrames: 20, slowestFrameMs: 1000 / 60, gpuBoundShare: 0.75, raiseRoomShare: 0.6, holdMs: 30_000 },
 };

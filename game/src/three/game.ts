@@ -55,7 +55,7 @@ import type { RenderScope, SightLimit } from "./render/scope";
 import type { CellStreamer } from "./render/streamer";import type { SiteLights } from "./render/siteLights";
 import { sightAround, type FirstFrameHost, type SceneCore, type WorldViews } from "./world-views";
 import { drawingRenderer } from "./webgl";
-import { FramePace } from "./frame-pace";
+import { FramePace, RenderScaler } from "./frame-pace";
 import type { GraphicsFacts } from "./error-report";
 import { FRAME_REBUILDS, type RebuildBudget } from "./render/vehicle";
 import { TruckViews } from "./truck-views";
@@ -87,7 +87,7 @@ import type { CombatMusic } from "./combat-music";
 import type { MusicTracks } from "../audio/music-shelf";
 import { engineGlide, EngineStrain, musicPlaceAt, SoundDirector, SoundLoops, stingOf, PanelSounds, TurnCues, type Strain } from "./sound";
 import type { SoundPlayer } from "../audio/player";
-import { cameraSetting, followRenderScale, renderScaleSetting, viewSetting } from "../ui/camera-setting";
+import { cameraSetting, renderScaleSetting, viewSetting } from "../ui/camera-setting";
 import { isBrowserChord, uiRoot } from "../ui/dom";
 import { subscribeInputMode, touchMode } from "../ui/input-mode";
 import { installTips } from "../ui/touch-tip";
@@ -222,6 +222,7 @@ export class Game {
   private last = performance.now();
   private framesSeen = 0;
   readonly pace = new FramePace();
+  readonly scaler: RenderScaler;
 
   readonly hud: Hud;
   private minimap: Minimap | null = null;
@@ -242,13 +243,13 @@ export class Game {
     this.gpu.onRestored(() => this.screens.inventory.render());
     this.world = live.world;
     this.lastCommand = this.world;
-    this.lastClock = this.dayClock();
+    this.lastClock = this.live.turnClock();
     this.liveExplored = this.world.player.explored.slice();
     this.liveKeys = new LiveKeys((e) => !this.ignoresKey(e) && !this.modalOpen() && !this.death.isShown());
     this.saves = new GameSaves(run, (text) => this.hud.note(this.world, text, "bad", "attention"), (text) => this.hud.note(this.world, text, "dim", "info"), () => this.live.whenSynced());
     subscribeInputMode(() => this.refreshUi());
     installTips(uiRoot(), touchMode, [overlay]);
-    followRenderScale(this.renderer, () => window.devicePixelRatio, () => this.fitView());
+    this.scaler = new RenderScaler(this.renderer, () => this.fitView());
     this.follow = new TruckFollow(this.rig, new KeyPan((e) => this.ignoresKey(e) || WASD_CODES.has(e.code)), this.renderer.domElement);
     this.scene.add(this.sky, this.sun, this.sun.target, this.pickRing.mesh);
 
@@ -378,7 +379,7 @@ export class Game {
     const renderer = drawingRenderer();
     if (renderer === null) throw new Error('The game has no drawing renderer to report');
     const drawn = this.renderer.getDrawingBufferSize(new THREE.Vector2());
-    return { renderer, drawn: { width: drawn.x, height: drawn.y }, renderScale: renderScaleSetting().scale(), frames: this.pace.summary(), timeline: this.pace.timeline(performance.now()) };
+    return { renderer, drawn: { width: drawn.x, height: drawn.y }, renderScale: renderScaleSetting().scale(), autoScale: this.scaler.factor(), frames: this.pace.summary(), timeline: this.pace.timeline(performance.now()) };
   }
 
   get busy(): boolean { return false; }
@@ -908,10 +909,6 @@ export class Game {
     return this.screens.inventoryTime.holds() || this.screens.blockingOpen() || this.menu.isOpen() || this.isEditingControl() || document.hidden || this.gpu.lost();
   }
 
-  private dayClock(): number {
-    return this.live.turnClock();
-  }
-
   private tick(now: number): void {
     if (!import.meta.env.DEV) requestAnimationFrame((t) => this.tick(t));
     this.frame(now);
@@ -920,13 +917,14 @@ export class Game {
   }
 
   private drawFrame(): void {
-    this.shaders.render(this.timeHeld());
+    const held = this.timeHeld();
+    this.scaler.timed(() => this.shaders.render(held), held);
     this.hud.stepPortraits(!this.timePaused(), this.screens.inventory.isOpen());
   }
 
   startLive(): void {
     this.liveRunning = true;
-    this.lastClock = this.dayClock();
+    this.lastClock = this.live.turnClock();
   }
 
   private advanceLive(dt: number): number {
@@ -934,7 +932,7 @@ export class Game {
     const news = timed("live-frame", () => this.live.frame(dt, this.liveKeys.stick(), this.timePaused(), CONFIG.travelSpeeds[this.speedIndex]));
     this.world = this.live.world;
     if (news.worldChanged && news.boundaries === 0) this.panelsStale = true;
-    const clock = this.dayClock();
+    const clock = this.live.turnClock();
     const playMs = Math.max(0, clock - this.lastClock) * TURN_MS;
     this.lastClock = clock;
     this.playedMs += playMs;
@@ -991,7 +989,7 @@ export class Game {
   }
 
   private lightWorld(now: number, truck: V3, playMs: number, dt: number): void {
-    const clock = this.dayClock();
+    const clock = this.live.turnClock();
     const daylight = daylightAt(clock);
     lightScene(this.sun, this.sky, this.rig.focus(), daylight, this.rig.groundReach(), daylightAt(this.world.turn));
     this.scene.background = this.sightLimit.fadeTo(backdropAt(daylight));
@@ -1039,7 +1037,7 @@ export class Game {
   }
 
   private syncVehicles(playDt: number): void {
-    const glass = daylightAt(this.dayClock()).glass;
+    const glass = daylightAt(this.live.turnClock()).glass;
     const now = performance.now();
     this.radioLights.note(this.world, now, this.callShown());
     const hidden: Vehicle[] = [];
@@ -1055,7 +1053,7 @@ export class Game {
       if (!look) { hidden.push(v); continue; }
       const view = this.trucks.viewOf(v.id, this.dressOf(v), seen, this.world.player.paint);
       if (!view) continue;
-      view.lamps(vehicleLampsOn(this.world, v, this.dayClock()));
+      view.lamps(vehicleLampsOn(this.world, v, this.live.turnClock()));
       view.radio(this.radioLights.lit(v.id, now));
       view.outline(look === "dark");
       view.windows(glass);
@@ -1076,7 +1074,7 @@ export class Game {
 
   private lookOf(v: Vehicle, f: VehicleFrame, seen: boolean): "full" | "dark" | null {
     if (seen || this.lingers(v)) return "full";
-    return vehicleLampsOn(this.world, v, this.dayClock()) && this.sightLimit.reaches(f.pos) ? "dark" : null;
+    return vehicleLampsOn(this.world, v, this.live.turnClock()) && this.sightLimit.reaches(f.pos) ? "dark" : null;
   }
 
   private turretAim(vehicleId: string, orders: Vehicle["weaponOrders"], f: VehicleFrame, partId: string): number | null {
