@@ -1374,3 +1374,30 @@
 #ui.tight .town-split.banded .inv-wrap:has(> .inv-store) > .inv-truck {
   grid-area: 1 / 1;
 }
+
+#ui.compact:not(.narrow) .town-page:has(.ink-panel.wide) {
+  --ink-band-height: var(--ink-band-short);
+}
+
+#ui.compact:not(.narrow) .town-page .ink-scroll:has(> .ink-panel.wide) {
+  overflow: hidden;
+}
+
+#ui.compact:not(.narrow) .town-page .ink-scroll:has(> .ink-panel.wide) > .ink-head .qt-line {
+  display: none;
+}
+
+#ui.compact:not(.narrow) .town-page .town-split {
+  flex: 1;
+  min-height: 0;
+}
+
+#ui.compact:not(.narrow) .town-page .ink-head-line:has(> .town-services) {
+  flex-wrap: nowrap;
+}
+
+#ui.compact:not(.narrow) .town-page .ink-head-line > .town-services {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: flex-end;
+}

@@ -1,4 +1,5 @@
 
+import { widenShortCard } from "./card-room";
 import { keyPress } from './control-sound';
 import { ESCAPE, keyTip, RECENTER_KEY, touchMode } from "./input-mode";
 import { LOOK_OVER } from "../data/npcs";
@@ -291,7 +292,9 @@ export class Hud {
     const gap = parseFloat(token("--hud-gap"));
     const top = uiSize().layerRect(topRight()).bottom + gap;
     this.info.style.top = `${top}px`;
-    this.info.style.maxHeight = `${this.clearOfDock(this.floorOfInfo(), this.info) - top}px`;
+    const room = this.clearOfDock(this.floorOfInfo(), this.info) - top;
+    widenShortCard(this.info, room);
+    this.info.style.maxHeight = `${room}px`;
     this.coverUnder(uiSize().layerRect(this.info).bottom);
     this.placeSide();
     this.inspected.fitTo(this.inspectedDraw);

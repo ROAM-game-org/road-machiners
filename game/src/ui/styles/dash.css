@@ -1774,6 +1774,42 @@
   flex: none;
 }
 
+#ui .info.wide {
+  --hud-panel-w: calc(1.75 * var(--hud-panel-m));
+}
+
+#ui .info.wide > .info-content {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
+#ui .info.wide > .info-content > .hud-panel-head {
+  grid-column: 1 / -1;
+}
+
+#ui .info.wide .info-body {
+  display: contents;
+}
+
+#ui .info.wide .info-draw {
+  grid-area: 2 / 1 / 5 / 2;
+  min-height: 0;
+}
+
+#ui .info.wide > .info-content > .hud-screen {
+  grid-area: 2 / 2;
+}
+
+#ui .info.wide .info-column {
+  grid-area: 3 / 2;
+  align-self: start;
+}
+
+#ui .info.wide > .info-content > .hud-controls {
+  grid-area: 4 / 2;
+}
+
 #ui .info .info-zoom {
   right: var(--hud-screen-pad-x);
   bottom: var(--hud-screen-pad-y);

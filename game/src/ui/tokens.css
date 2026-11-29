@@ -438,6 +438,7 @@
   --art-band-height: 200px;
   --art-band-narrow-height: 72px;
   --ink-band-height: min(var(--art-band-height), calc(0.14 * var(--layer-h)));
+  --ink-band-short: 48px;
   --survey-picture-w: 96px;
   --quest-text-width: 680px;
   --quest-text-min: 620px;
