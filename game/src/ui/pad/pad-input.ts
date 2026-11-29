@@ -86,13 +86,14 @@ export class PadInput {
 
   private tick(now: number): void {
     this.step(now);
-    this.reticle.draw();
+    if (this.active) this.reticle.draw();
   }
 
   private step(now: number): void {
     const dt = Math.min(100, now - this.last);
     this.last = now;
     const frame = readPads(this.pads(), PAD);
+    if (!this.active && !framesActive(frame) && !framesActive(this.tracker.frame())) return;
     const edges = this.awake(this.tracker.step(frame, now));
     if (framesActive(frame)) this.enter(frame);
     if (!this.active) return;

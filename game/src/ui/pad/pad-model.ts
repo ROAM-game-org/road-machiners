@@ -45,6 +45,7 @@ function stronger(a: Stick, b: Stick): Stick {
 
 export function readPads(pads: readonly (ConnectedPad | null)[], limits: PadLimits): PadFrame {
   const frames = pads.filter((p): p is ConnectedPad => p !== null && p.connected && p.mapping === "standard").map((p) => readPad(p, limits));
+  if (frames.length === 1) return frames[0]!;
   return frames.reduce((all, f) => ({ down: new Set([...all.down, ...f.down]), left: stronger(all.left, f.left), right: stronger(all.right, f.right) }), IDLE_FRAME);
 }
 

@@ -1,5 +1,5 @@
 import { framePoints, groundPoint, type V3, type VehicleFrame } from '../phys/frames';
-import { atlasOf } from '../sim/atlas';
+import { atlasOf, type Atlas } from '../sim/atlas';
 import { isPlayerTruck, playerVehicle } from '../sim/damage';
 import type { Vehicle, World } from '../sim/types';
 import type { Vec } from '../sim/vec';
@@ -146,9 +146,19 @@ function onScreen(t: PadTarget, view: { width: number; height: number }): boolea
   return t.x >= 0 && t.y >= 0 && t.x <= view.width && t.y <= view.height;
 }
 
+const placesOf = new WeakMap<Atlas, readonly { id: string; pos: Vec }[]>();
+
+function placesIn(atlas: Atlas): readonly { id: string; pos: Vec }[] {
+  let places = placesOf.get(atlas);
+  if (!places) {
+    places = [...atlas.towns, ...atlas.locations.filter((l) => l.kind !== "territory")];
+    placesOf.set(atlas, places);
+  }
+  return places;
+}
+
 export function worldPadTargets(scene: PickScene, view: { width: number; height: number }): PadTarget[] {
-  const atlas = atlasOf(scene.world.terrain);
-  const places = [...atlas.towns, ...atlas.locations.filter((l) => l.kind !== "territory")];
+  const places = placesIn(atlasOf(scene.world.terrain));
   return [
     ...truckTargets(scene),
     ...places.flatMap((p) => groundTarget(scene, `place-${p.id}`, "place", p.pos)),
