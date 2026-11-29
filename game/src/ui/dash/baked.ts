@@ -292,6 +292,25 @@ export function pieceArt(file: string): string {
   return artSet(BAKED.pieces.desktop.scales, (s) => `hud/baked/pieces/desktop/${file}@${s}x.webp`);
 }
 
+export function pickScale(scales: readonly number[], ratio: number): number {
+  return scales.find((s) => s >= ratio) ?? scales[scales.length - 1];
+}
+
+async function decodeUrl(url: string): Promise<void> {
+  const img = new Image();
+  img.src = url;
+  try {
+    await img.decode();
+  } catch {
+    return;
+  }
+}
+
+export async function preloadPieceArt(files: readonly string[]): Promise<void> {
+  const scale = pickScale(BAKED.pieces.desktop.scales, window.devicePixelRatio || 1);
+  await Promise.all(files.map((file) => decodeUrl(new URL(publicUrl(`hud/baked/pieces/desktop/${file}@${scale}x.webp`), document.baseURI).href)));
+}
+
 export function pieceImage(file: string, className: string): HTMLImageElement {
   const meta = BAKED.pieces.desktop;
   const img = el("img", { class: `baked-piece ${className}`, draggable: "false", role: "presentation" }) as HTMLImageElement;
