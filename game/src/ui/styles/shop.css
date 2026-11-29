@@ -1339,9 +1339,6 @@
 #ui .screen-line:disabled:hover {
   background: none;
 }
-.town-truck > .truck-switch {
-  padding-top: 0;
-}
 @container (max-width: 440px) {
   .paint-tab {
     grid-template-columns: minmax(0, 1fr);
