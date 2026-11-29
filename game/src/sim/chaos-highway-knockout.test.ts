@@ -174,3 +174,23 @@ describe('a knocked-out Chaos Highway truck', () => {
     expect(w.player.state).toBe('dead');
   });
 });
+
+describe('a stranded group truck gives up', () => {
+  const strandings: [string, (w: World, v: Vehicle) => void][] = [
+    ['a destroyed engine', (_w, v) => { mountedParts(v, 'engine')[0].hp = 0; }],
+    ['a broken transmission', (_w, v) => { corePart(v, 'transmission').hp = 0; }],
+    ['an empty tank', (w, v) => { getResources(w, v).fuel = 0; }],
+  ];
+  it.each(strandings)('with %s and a whole cab', (_name, strand) => {
+    const w = chaosHighwayWorld();
+    const group = spawnGroup(w);
+    const [v] = trucksOf(w, group);
+    strand(w, v);
+    advanceChaosHighway(w);
+    expect(gaveUp(v)).toBe(true);
+    expect(isKnockedOut(v)).toBe(true);
+    expect(group.counted).toEqual([v.id]);
+    advanceChaosHighway(w);
+    expect(group.counted).toEqual([v.id]);
+  });
+});

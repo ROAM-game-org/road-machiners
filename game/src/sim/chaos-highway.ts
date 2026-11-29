@@ -10,7 +10,7 @@ import { footprint } from './rig';
 import { makeVehicle } from './factory';
 import { groupPrey } from './combat';
 import { holdAlong, stretchSpan } from './hunters';
-import { isDefeated } from './defeat';
+import { isDefeated, standDown } from './defeat';
 import { haulerOf, playerTrucks, playerVehicle } from './damage';
 import { acrossOf, alongOf, highwayMap, milestoneAt, outpostId, outpostSite, roadHeading, roadPoint, stretchStream, toRoad, windowShift } from './highway';
 import { betweenLevels, gatesShut, inYard, yardSpots, yardSpotsAt, type YardSpots } from './outpost-gates';
@@ -167,6 +167,7 @@ function factsOf(run: ChaosHighwayRun, milestone: number): OutpostFacts {
 export function advanceChaosHighway(world: World): void {
   const run = world.chaosHighway;
   if (!run || world.player.state !== 'active' || betweenLevels(world)) return;
+  giveUpStranded(world, run);
   countBeaten(world, run);
   retireWoken(world, run);
   huntConvoy(world, run);
@@ -189,6 +190,16 @@ function countBeaten(world: World, run: ChaosHighwayRun): void {
     if (!group || group.counted.includes(e.vehicle)) continue;
     group.counted.push(e.vehicle);
     group.wrecked++;
+  }
+}
+
+function giveUpStranded(world: World, run: ChaosHighwayRun): void {
+  for (const group of run.groups) {
+    for (const v of fighting(world, group).filter((x) => isStranded(world, x))) {
+      standDown(world, v, world.player.vehicleId);
+      group.counted.push(v.id);
+      group.wrecked++;
+    }
   }
 }
 
