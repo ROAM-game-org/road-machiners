@@ -722,7 +722,13 @@ const FLARE_FX = {
   maxStepMs: 100,
 };
 
-const HELD_FLARE_LIGHTS = 2;
+export const FLARE_LIGHTS = 2;
+
+function shine(light: THREE.PointLight, at: THREE.Vector3, strength: number, radius: number): void {
+  light.intensity = FLARE_LOOK.light.intensity * strength;
+  light.distance = radius * FLARE_LOOK.light.reach * S;
+  light.position.copy(at);
+}
 
 class FlaresView {
   readonly root = new THREE.Group();
@@ -741,7 +747,9 @@ class FlaresView {
 
   constructor() {
     this.root.add(this.flights.root);
+    for (let i = 0; i < FLARE_LIGHTS; i++) this.addLight();
   }
+
 
   draw(cards: FxCards): void {
     this.flights.draw(cards);
@@ -771,10 +779,9 @@ class FlaresView {
     const shown = new Map(world.flares.filter((f) => flareShown(world, f)).map((f) => [f.id, f]));
     ageOut(this.views, shown, nowMs, FLARE_LOOK.burnOutMs);
     for (const f of shown.values()) (this.views.get(f.id) ?? this.makeView(world, views, f, madeThisTurn(clock, 'flares', f.id), nowMs)).flare = f;
-    while (this.lights.length < Math.max(this.views.size, HELD_FLARE_LIGHTS)) this.addLight();
     this.lights.forEach((light) => (light.intensity = 0));
     const progress = clock ? clock.progress : 1;
-    [...this.views.values()].forEach((view, i) => this.place(terrain, view, this.lights[i], { nowMs, turn: world.turn, progress, dt }));
+    [...this.views.values()].forEach((view, i) => this.place(terrain, view, this.lights[i] ?? null, { nowMs, turn: world.turn, progress, dt }));
     this.flights.update(nowMs);
   }
 
@@ -797,7 +804,7 @@ class FlaresView {
     return view;
   }
 
-  private place(terrain: Terrain, view: FlareView, light: THREE.PointLight, at: { nowMs: number; turn: number; progress: number; dt: number }): void {
+  private place(terrain: Terrain, view: FlareView, light: THREE.PointLight | null, at: { nowMs: number; turn: number; progress: number; dt: number }): void {
     const f = view.flare;
     const lit = Math.min(1, Math.max(0, (at.nowMs - view.igniteMs) / FLARE_LOOK.igniteMs));
     const burst = lit > 0 ? 1 - Math.min(1, (at.nowMs - view.igniteMs) / FLARE_LOOK.burst.ms) : 0;
@@ -809,9 +816,7 @@ class FlaresView {
     view.at.set(f.pos.x * S, (heightAt(terrain, f.pos.x, f.pos.y) + FLARE_LOOK.height - sunk) * S, f.pos.y * S);
     view.shine = lit > 0 ? { bright, haloScale: halo.size + (wide.size - halo.size) * burst, haloAlpha: halo.opacity * bright + (1 - halo.opacity) * burst } : null;
     if (lit > 0) this.emit(view, bright, at.dt);
-    light.intensity = FLARE_LOOK.light.intensity * bright * (1 + burst);
-    light.distance = f.r * FLARE_LOOK.light.reach * S;
-    light.position.copy(view.at);
+    if (light) shine(light, view.at, bright * (1 + burst), f.r);
   }
 
   private emit(view: FlareView, bright: number, dt: number): void {
