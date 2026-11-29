@@ -8,10 +8,6 @@ export function holdGroundDetail(uniforms: Record<string, THREE.IUniform>, camer
   const detail = uniforms.drawnDetailPx;
   if (!detail) throw new Error("Ground uniforms have no drawnDetailPx to hold the detail level");
   detail.value = camera instanceof THREE.PerspectiveCamera ? lensDetailPx(camera, drawHeight) : orthoDetailPx(camera, drawWidth, drawHeight);
-  const toward = uniforms.drawnToward;
-  if (!toward) throw new Error("Ground uniforms have no drawnToward to turn the ground marks with the view");
-  detailBack.setFromMatrixColumn(camera.matrixWorld, 2);
-  (toward.value as THREE.Vector2).set(detailBack.x, detailBack.z).normalize();
 }
 
 function orthoDetailPx(camera: THREE.Camera, drawWidth: number, drawHeight: number): number {

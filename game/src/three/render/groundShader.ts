@@ -188,7 +188,7 @@ export function* drawnGroundPieces(newMask: () => PaintCanvas, t: Terrain, shelt
   const land = yield* landPieces(t, S);
   const worn = fields.highwayWear !== undefined;
   return {
-    uniforms: { ...fields, ...(landforms ? { groundLandforms: { value: landforms } } : {}), ...lookUniforms(), ...materialUniforms(), ...(worn ? wearLook() : {}), drawnDetailPx: { value: Number.NaN }, drawnToward: { value: new THREE.Vector2(TOWARD_CAMERA.x, TOWARD_CAMERA.y) } },
+    uniforms: { ...fields, ...(landforms ? { groundLandforms: { value: landforms } } : {}), ...lookUniforms(), ...materialUniforms(), ...(worn ? wearLook() : {}), drawnDetailPx: { value: Number.NaN } },
     land,
     header: `#define PAD_COUNT ${fields.padCenters.value.length}\n${worn ? "#define HIGHWAY_WEAR\n" : ""}${landforms ? "#define GROUND_LANDFORMS\n" : ""}${GROUND_DECLARATIONS}`,
     key: `|roads${worn ? "|wear" : ""}${landforms ? "|landforms" : ""}`, tilesFilled,
@@ -387,7 +387,7 @@ uniform float drawnSurroundBlend;
 uniform float drawnFarMarks;
 uniform float drawnEdgeShadowAmount;
 uniform float drawnEdgeShadowWidth;
-uniform float drawnDetailPx; uniform vec2 drawnToward;
+uniform float drawnDetailPx; const vec2 drawnMarkFacing = vec2(${TOWARD_CAMERA.x.toFixed(6)}, ${TOWARD_CAMERA.y.toFixed(6)});
 uniform vec3 drawnBroadTint;
 uniform vec3 drawnFarTint;
 uniform float drawnEdgeWobble;
@@ -719,7 +719,7 @@ vec2 drawnWarpAt(float wave, float fineShare, vec2 at) {
   return (broad + fine * fineShare * ${DRAWN_FINE_WAVE_SHARE.toFixed(2)} + meander * ${MEANDER_AMOUNT.toFixed(1)}) * 1.4 * drawnEdgeWobble * wave * facetSide;
 }
 vec2 drawnViewFrame(vec2 p) {
-  return vec2(dot(p, vec2(-drawnToward.y, drawnToward.x)), dot(p, drawnToward));
+  return vec2(dot(p, vec2(-drawnMarkFacing.y, drawnMarkFacing.x)), dot(p, drawnMarkFacing));
 }
 float drawnPepperNoise(vec2 at, float px) {
   float mid = (valueNoise(at / 0.6 + 43.0) - 0.5) * 0.3 * (1.0 - smoothstep(0.12, 0.22, px));
@@ -832,7 +832,7 @@ float drawnBlade(vec2 f, vec2 root, float lean, float bend, float tall) {
   return min(drawnSegment(f, root, mid), drawnSegment(f, mid, tip));
 }
 vec2 drawnFromViewFrame(vec2 q) {
-  return q.x * vec2(-drawnToward.y, drawnToward.x) + q.y * drawnToward;
+  return q.x * vec2(-drawnMarkFacing.y, drawnMarkFacing.x) + q.y * drawnMarkFacing;
 }
 int drawnMarkAt(vec2 at, out float edgeMeters) {
   vec2 tile = at / facetSide;
