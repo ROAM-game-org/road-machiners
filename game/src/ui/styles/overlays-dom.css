@@ -78,7 +78,7 @@
   top: 0;
   will-change: translate;
   transform: translate(-50%, -50%);
-  font: bold var(--hud-text-l) var(--font-hud);
+  font: bold var(--text-body) var(--font-hud);
   color: var(--hud-hot);
   text-shadow: 0 1px 0 var(--hud-glass-edge);
   pointer-events: none;
