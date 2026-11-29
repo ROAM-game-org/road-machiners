@@ -61,6 +61,7 @@ export class PadInput {
   private entering = false;
   private screens: ScreenMark[] = [];
   private parked = false;
+  private steered = false;
   private sideShown = false;
   private waking = new Set<PadButton>();
   private clicking: PadButton | null = null;
@@ -368,6 +369,7 @@ export class PadInput {
     const { left } = frame;
     if (left.x === 0 && left.y === 0) return this.rest();
     if (this.parked) return;
+    this.steered = true;
     this.stuck = null;
     this.relanding = false;
     const at = this.reticle.where();
@@ -379,14 +381,21 @@ export class PadInput {
   }
 
   private rest(): void {
+    const letGo = this.steered;
     this.parked = false;
-    this.settle();
+    this.steered = false;
+    if (this.stuck !== null || this.relanding || this.press.pressing()) return;
+    if (letGo) return this.settle();
+    this.hoverInWorld();
   }
 
   private settle(): void {
-    if (this.stuck !== null || this.relanding || this.press.pressing()) return;
     const near = snapTarget(this.reticle.where(), this.targets, this.place, PAD.snapPx);
     if (near) return this.moveTo(near);
+    this.hoverInWorld();
+  }
+
+  private hoverInWorld(): void {
     if (this.place === "world") this.hover();
   }
 

@@ -156,6 +156,24 @@ async function radialShowsJournal(pad) {
   await pad.frames(10);
 }
 
+const PAN_LEFT = [0, 0, -0.6, 0];
+
+async function driftingTargetsLeaveTheReticle(pad) {
+  const { width, height } = pad.size;
+  await pad.steerTo(width / 2 + 170, height / 2);
+  const rested = await pad.reticle();
+  await pad.setAxes(PAN_LEFT);
+  for (let i = 0; i < 40; i++) {
+    await pad.frames(2);
+    const now = await pad.reticle();
+    if (Math.hypot(now.x - rested.x, now.y - rested.y) > 1) {
+      pad.fail('a target panned under the resting reticle pulled it away');
+      break;
+    }
+  }
+  await pad.setAxes([0, 0, 0, 0]);
+}
+
 async function yOpensInventory(pad) {
   await pad.press('y');
   await pad.frames(3);
@@ -275,7 +293,7 @@ async function heldADragsAnItem(pad) {
   await pad.frames(3);
 }
 
-const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialShowsJournal, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
+const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialShowsJournal, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
 
 async function bClosesTipFirst(pad) {
   const tip = pad.page.locator('.panel.tip');
