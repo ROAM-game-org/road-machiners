@@ -1,5 +1,6 @@
 import { CHASSIS } from '../data/chassis';
 import { NPCS } from '../data/npcs';
+import { wearAlong } from '../sim/wear';
 import { waveGear } from '../sim/chaos-highway';
 import { truckMoney } from '../sim/chaos-highway-director';
 import { dropGearSource, gearKey, generateNpcLoadout, openGear, useGearSource, type GearAsk, type GearSource, type NpcLoadout } from '../sim/npc-loadout';
@@ -15,10 +16,10 @@ import { hasTimedFire, scheduleChangedOrder, settledSavedSecond, type TimedRecor
 import { isOnRope } from '../sim/tow';
 import type { GameEvent, Vehicle, World } from '../sim/types';
 import { dist, type Vec } from '../sim/vec';
-import { closeTurn, LIVE_SPREAD, openLiveSecond, playerCanAct, type OpenedTurn } from '../sim/world';
+import { closeTurn, LIVE_SPREAD, openLiveSecond, playerCanAct, settleWrecksNow, type OpenedTurn } from '../sim/world';
 import type { Crash } from './contacts';
 import { buildDrive, freeDrive, placeMoved, type Break, type Drive, type Stick, type TurnResult } from './drive';
-import { blendFrames, TURN_STEPS, type VehicleFrame } from './frames';
+import { blendFrames, toMap, TURN_STEPS, type VehicleFrame } from './frames';
 import { LiveRun } from './live-run';
 import { applyCrashes, applyTurn, diffObstacles, exploreAlongTrail, exploreSight, LIVE_SIGHT_STEP, sameData, sightAlong, warmRadii, type LiveSight, type ObstacleSync, type TurnState } from './turn';
 import { inQuestLanguage } from '../sim/quests';
@@ -43,7 +44,7 @@ export type LiveStepNews = {
   steps: number;
 };
 
-type OpenSecond = { opened: OpenedTurn; step: number; planners: Map<number, string[]>; far: Map<number, string[]>; farByCombat: boolean; recordsSeen: number; destroyedSeen: Set<string>; crashesSeen: number; crashesApplied: number; breaksSeen: number; eventsSeen: number };
+type OpenSecond = { opened: OpenedTurn; step: number; planners: Map<number, string[]>; far: Map<number, string[]>; farByCombat: boolean; recordsSeen: number; destroyedSeen: Set<string>; crashesSeen: number; crashesApplied: number; breaksSeen: number; eventsSeen: number; eventsSettled: number };
 
 export class LiveGame {
   private readonly drive: Drive;
@@ -172,6 +173,7 @@ export class LiveGame {
       crashesApplied: 0,
       breaksSeen: 0,
       eventsSeen: w.events.length,
+      eventsSettled: w.events.length,
     };
     return this.open;
   }
@@ -182,7 +184,8 @@ export class LiveGame {
     const playerId = this.w.player.vehicleId;
     const hand = this.handOf(stick);
     timed('live-physics', () => this.run.step((id) => (id === playerId ? hand : null)));
-    this.applyNewCrashes(second);
+    timed('live-wear', () => this.wearStep(second));
+    if (this.applyNewCrashes(second) || this.w.combat.pendingWrecks.length > 0) this.settleWrecks(second);
     this.collect(second, news);
     timed('live-sight', () => this.sample(news));
     second.step++;
@@ -253,11 +256,29 @@ export class LiveGame {
     advanceFar(this.w, v);
   }
 
-  private applyNewCrashes(second: OpenSecond): void {
+  private applyNewCrashes(second: OpenSecond): boolean {
     const fresh = this.run.windowContacts().crashes.slice(second.crashesApplied);
-    if (fresh.length === 0) return;
+    if (fresh.length === 0) return false;
     applyCrashes(this.w, fresh.filter((c) => this.bothHere(c)));
     second.crashesApplied += fresh.length;
+    return true;
+  }
+
+  private wearStep(second: OpenSecond): void {
+    for (const c of this.run.cars) {
+      const { previous, latest } = this.run.stepFrames(c.v.id);
+      wearAlong(this.w, c.v, [toMap(previous.pos), toMap(latest.pos)]);
+      second.opened.worn.add(c.v.id);
+    }
+  }
+
+  private settleWrecks(second: OpenSecond): void {
+    const w = this.w;
+    const fresh = w.events.slice(second.eventsSettled).filter((e) => e.t !== 'shot');
+    second.eventsSettled = w.events.length;
+    const trucks = w.vehicles.length;
+    timed('live-wrecks', () => settleWrecksNow(w, second.opened, fresh));
+    if (w.vehicles.length !== trucks) this.run.adopt(w);
   }
 
   private here(id: string): boolean {

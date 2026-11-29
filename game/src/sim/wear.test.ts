@@ -10,7 +10,7 @@ import { isStranded } from './stats';
 import { addState } from './states';
 import { tileAt } from './terrain';
 import type { PartInstance, Vehicle, World } from './types';
-import { applyWear, carryHp, damagePart, isJunk, maxHp, rebuildJunk, restorePart, wornDef } from './wear';
+import { applyWear, wearAlong, carryHp, damagePart, isJunk, maxHp, rebuildJunk, restorePart, wornDef } from './wear';
 
 function drive(v: Vehicle, len: number): void {
   v.trail = [
@@ -47,6 +47,42 @@ describe('wear', () => {
     const before = totalHp(me);
     applyWear(w);
     expect(totalHp(me)).toBeLessThan(before);
+  });
+
+  it('skips a truck that live play already wore step by step this second', () => {
+    const w = emptyWorld();
+    const me = w.vehicles[0];
+    drive(me, 1000);
+    const before = totalHp(me);
+    applyWear(w, new Set([me.id]));
+    expect(totalHp(me)).toBe(before);
+  });
+
+  it('wears a path walked in many short pieces about as much as the same path in one piece', () => {
+    let whole = 0;
+    let pieces = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const a = emptyWorld();
+      a.rngState = seed;
+      drive(a.vehicles[0], 200);
+      const startA = totalHp(a.vehicles[0]);
+      wearAlong(a, a.vehicles[0], a.vehicles[0].trail);
+      whole += startA - totalHp(a.vehicles[0]);
+      const b = emptyWorld();
+      b.rngState = seed;
+      drive(b.vehicles[0], 200);
+      const trail = b.vehicles[0].trail;
+      const startB = totalHp(b.vehicles[0]);
+      const steps = 600;
+      for (let i = 0; i < steps; i++) {
+        const at = (k: number) => ({ x: trail[0].x + ((trail.at(-1)!.x - trail[0].x) * k) / steps, y: trail[0].y + ((trail.at(-1)!.y - trail[0].y) * k) / steps });
+        wearAlong(b, b.vehicles[0], [at(i), at(i + 1)]);
+      }
+      pieces += startB - totalHp(b.vehicles[0]);
+    }
+    expect(whole).toBeGreaterThan(0);
+    expect(pieces / whole).toBeGreaterThan(0.75);
+    expect(pieces / whole).toBeLessThan(1.33);
   });
 
   it('wears scree more than road over many seeds', () => {

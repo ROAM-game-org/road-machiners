@@ -28,7 +28,7 @@ import type { BakedMap } from './terrain';
 import { planNpcOrders, settleMeetings } from './ai';
 import { assignUtilityOrders } from './npc-utility';
 import { applyGodMode, freezeDriving, freezeFire } from './cheats';
-import { assignAutoOrders, dropMagazine, huntGaps, isHostile, noteEngagements, resolveDestroyed, settleAims } from './combat';
+import { assignAutoOrders, dropMagazine, huntGaps, isHostile, noteEngagements, resolveDestroyed, resolveDestroyedIn, settleAims } from './combat';
 import { cutLine } from './harpoon';
 import { advanceKnockout, advanceNpcKnockouts, checkDeath, checkKnockout, isKnockedOut } from './defeat';
 import { advanceIntro, greetAtWell, wakeInTown } from './intro';
@@ -46,7 +46,7 @@ import { fadeCraters } from './craters';
 import { timed } from '../perf';
 import { noteHurt, resolveNpcActivities } from './npc-activities';
 import { watchStalls } from './npc-watchdog';
-import { advanceStates } from './states';
+import { advanceStates, settleStates } from './states';
 import { forgetOld } from './memory';
 import { lapseEncounter } from './encounters';
 import { checkBeacon, dropStrandedTowers, followTower, isTowed, playerTow } from './tow';
@@ -54,7 +54,7 @@ import { endCallIfOut, raiseCalls } from './dialogue';
 import { advancePatches } from './patch';
 import { advanceAid, readyAid } from './aid';
 import { readyHandover } from './parcel';
-import type { GridItem, MoveOrder, Obstacle, PartInstance, Refusal, Rot, UtilityOrder, Vehicle, WeaponOrder, World, WorldSetup, XpSource } from './types';
+import type { GameEvent, GridItem, MoveOrder, Obstacle, PartInstance, Refusal, Rot, UtilityOrder, Vehicle, WeaponOrder, World, WorldSetup, XpSource } from './types';
 import { defaultSetup, modeMap, modeRules, modeRulesOf, parseSetup, repairSetup } from './settings';
 import { QUESTS, openRoadScene, type CarriedQuestVars } from './quests';
 import { repairQuests, type SavedRevisions } from './quest-repair';
@@ -407,7 +407,7 @@ export function endTurn(
 
 export const LIVE_SPREAD: readonly ((w: World) => void)[] = [advanceEngineHeat, advanceDust, clearPiles, renewSalvage, renewRelics, fadeCraters, consumeSupplies, healPlayer, leakFuel, driftStanding, discoverSites, spawnNpcs, advanceSunward, advanceShops, advanceProduction];
 
-export type OpenedTurn = { troubleBefore: ReturnType<typeof troubleOf>; gaps: ReturnType<typeof huntGaps>; combatStart: number; spread: boolean };
+export type OpenedTurn = { troubleBefore: ReturnType<typeof troubleOf>; gaps: ReturnType<typeof huntGaps>; combatStart: number; spread: boolean; settled: Set<GameEvent>; worn: Set<string> };
 
 export function endTurnInPlace(
   world: World,
@@ -450,7 +450,19 @@ function openSecond(w: World, planNpcs: (w: World) => void, spread: boolean): Op
   settleAims(w);
   const combatStart = w.combat.now;
   beginTimedCombat(w, w.combat, PHYSICS.turnSeconds * 1000);
-  return { troubleBefore, gaps, combatStart, spread };
+  return { troubleBefore, gaps, combatStart, spread, settled: new Set(), worn: new Set() };
+}
+
+export function settleWrecksNow(w: World, opened: OpenedTurn, fresh: readonly GameEvent[]): void {
+  applyGodMode(w);
+  checkDeath(w);
+  checkKnockout(w, fresh);
+  finishWrecks(w, w.combat);
+  resolveDestroyedIn(w, fresh);
+  settleCrews(w);
+  dropStrandedTowers(w);
+  settleStates(w);
+  for (const event of fresh) opened.settled.add(event);
 }
 
 export function closeTurn(w: World, opened: OpenedTurn): void {
@@ -463,7 +475,7 @@ export function closeTurn(w: World, opened: OpenedTurn): void {
   if (!shopNear(w)) w.player.townPatched = false;
   followTower(w);
   caltropHits(w);
-  applyWear(w);
+  applyWear(w, opened.worn);
   spillDeadCells(w);
   run(advanceEngineHeat);
   run(advanceDust);
@@ -490,7 +502,7 @@ export function closeTurn(w: World, opened: OpenedTurn): void {
   run(leakFuel);
   fitAllStores(w);
   applyGodMode(w);
-  const landedShots = new Set<World['events'][number]>(w.combat.records.flatMap(record => record.event ? [record.event] : []));
+  const landedShots = new Set<GameEvent>([...w.combat.records.flatMap(record => record.event ? [record.event] : []), ...opened.settled]);
   finishWrecks(w, w.combat);
   resolveDestroyed(w, landedShots);
   settleCrews(w);

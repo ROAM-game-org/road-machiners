@@ -11,16 +11,16 @@ import { chance, randRange } from './rng';
 import { tileAt } from './terrain';
 import { isTowed } from './tow';
 import type { PartInstance, Vehicle, World } from './types';
-import { dist } from './vec';
+import { dist, type Vec } from './vec';
 import { weatherOn } from './weather';
 
-export function applyWear(world: World): void {
-  for (const v of world.vehicles) wearVehicle(world, v);
+export function applyWear(world: World, wornAlready: ReadonlySet<string> = new Set()): void {
+  for (const v of world.vehicles) if (!wornAlready.has(v.id)) wearAlong(world, v, v.trail);
   practiceRoughGround(world);
 }
 
-function wearVehicle(world: World, v: Vehicle): void {
-  const { distance, terrainWear } = trailWear(world, v);
+export function wearAlong(world: World, v: Vehicle, path: readonly Vec[]): void {
+  const { distance, terrainWear } = pathWear(world, path);
   if (distance <= 0) return;
   const speedFactor = 1 + WEAR.speedWeight * v.speed;
   const weatherWear = weatherOn(world, v).wear;
@@ -77,18 +77,17 @@ export function tendParts(v: Vehicle): void {
   for (const part of mountedParts(v)) if (!isJunk(part)) restorePart(part, maxHp(part));
 }
 
-function trailWear(world: World, v: Vehicle): { distance: number; terrainWear: number } {
+function pathWear(world: World, path: readonly Vec[]): { distance: number; terrainWear: number } {
   let distance = 0;
   let weighted = 0;
-  for (const { len, type } of trailSegments(world, v)) {
+  for (const { len, type } of segmentsOf(world, path)) {
     distance += len;
     weighted += len * TERRAIN_TYPES[type].wear;
   }
   return { distance, terrainWear: distance > 0 ? weighted / distance : 0 };
 }
 
-function trailSegments(world: World, v: Vehicle): { len: number; type: TerrainTypeId }[] {
-  const trail = v.trail;
+function segmentsOf(world: World, trail: readonly Vec[]): { len: number; type: TerrainTypeId }[] {
   const out: { len: number; type: TerrainTypeId }[] = [];
   for (let i = 1; i < trail.length; i++) {
     const len = dist(trail[i - 1], trail[i]);
@@ -111,7 +110,7 @@ function practiceRoughGround(world: World): void {
   if (isTowed(world)) return;
   let tiles = 0;
   let weighted = 0;
-  for (const { len, type } of trailSegments(world, playerVehicle(world))) {
+  for (const { len, type } of segmentsOf(world, playerVehicle(world).trail)) {
     const rough = roughness(type);
     tiles += len;
     weighted += len * rough;

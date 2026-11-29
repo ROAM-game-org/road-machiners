@@ -957,7 +957,10 @@ function towPair(world: World, a: Vehicle, b: Vehicle): boolean {
 }
 
 export function resolveDestroyed(world: World, settled: ReadonlySet<GameEvent> = new Set()): void {
-  const events = world.events.filter(event => !settled.has(event));
+  resolveDestroyedIn(world, world.events.filter(event => !settled.has(event)));
+}
+
+export function resolveDestroyedIn(world: World, events: readonly GameEvent[]): void {
   const shot = damagedByShots(events);
   for (const v of world.vehicles.filter((x) => x.faction !== "player")) {
     const fate = npcFate(world, v, shot, cabDamageThisTurn(world, v, events));

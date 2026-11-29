@@ -17,6 +17,7 @@ import { wreckVehicle } from '../sim/combat';
 import { initPhysics } from './drive';
 import { TURN_STEPS } from './frames';
 import { NPCS } from '../data/npcs';
+import { WEAR } from '../data/wear';
 import { gearKey, generateNpcLoadout, openGear } from '../sim/npc-loadout';
 import { applyWorldPatch, streamedWorld, bodyOf, GearPool, LiveGame, LiveWorker, rollGear, worldPatch, type LiveReply, type LiveRequest, type LiveStepEntry } from './live-game';
 
@@ -95,6 +96,36 @@ describe('LiveGame', () => {
     expect(steps).toEqual(Array.from({ length: Math.ceil(15 / interval) }, (_, i) => Math.round(i * interval)));
   });
 
+  it('removes a truck shot dead mid-second on the step of the hit, drops its body and ends a feud against it there', () => {
+    const w = emptyWorld();
+    const shooter = addVehicle(w, 'player', 'hauler', ['stockEngine', 'cannon'], { x: 38, y: 24 });
+    const victim = addVehicle(w, 'independent', 'jeep', ['stockEngine'], { x: 38, y: 30 });
+    const rival = addVehicle(w, 'independent', 'jeep', ['stockEngine'], { x: 60, y: 60 });
+    w.vehicles = [shooter, victim, rival];
+    w.player.vehicleId = shooter.id;
+    getResources(w, victim).health = 0;
+    const feud = addState(w, 'feud', rival.id, victim.id, { kind: 'feud', robbery: false });
+    const gun = vehicleStats(w, shooter).weapons[0];
+    shooter.heading = Math.PI / 2 - (gun.facing * Math.PI) / 180;
+    refreshVision(w);
+    const live = started(w);
+    live.advance(20, null);
+    live.command((x) => update(x, (d) => void (d.vehicles[0].weaponOrders = { [gun.part.id]: { targetId: victim.id, aim: 'body' } })));
+    for (let step = 21; step < TURN_STEPS; step++) {
+      const news = live.advance(1, null);
+      const hit = news.records.some((r) => r.kind === 'impact' && r.event?.target === victim.id);
+      if (!hit) continue;
+      expect(news.closed).toEqual([]);
+      expect(live.world.vehicles.some((v) => v.id === victim.id)).toBe(false);
+      expect(Object.keys(live.latestFrames())).not.toContain(victim.id);
+      expect(live.world.states.some((x) => x.id === feud.id)).toBe(false);
+      expect(news.events.some((e) => e.t === 'stateEnded' && e.state.id === feud.id && e.ending === 'fulfilled')).toBe(true);
+      expect(live.advance(TURN_STEPS, null).closed).toHaveLength(1);
+      return;
+    }
+    throw new Error('The shot never landed before the second closed');
+  });
+
   it('damages both trucks on the step they crash, before the second closes', () => {
     const w = scene();
     const [me, other] = w.vehicles;
@@ -114,6 +145,48 @@ describe('LiveGame', () => {
       return;
     }
     throw new Error('The trucks never crashed');
+  });
+
+  it('wrecks a truck that a crash kills on the step of the crash, and drops its body there', () => {
+    const w = scene();
+    const [me, other] = w.vehicles;
+    me.heading = 0;
+    other.pos = { x: me.pos.x + 6, y: me.pos.y };
+    other.order = null;
+    other.speed = 0;
+    const live = started(w);
+    live.advance(2 * TURN_STEPS + 1, GAS);
+    live.command((x) => update(x, (d) => void (getResources(d, d.vehicles.find((v) => v.id === other.id)!).health = 0)));
+    for (let step = 2 * TURN_STEPS + 2; step < 3 * TURN_STEPS; step++) {
+      const news = live.advance(1, GAS);
+      if (news.crashes.length === 0) continue;
+      expect(news.closed).toEqual([]);
+      expect(live.world.vehicles.some((v) => v.id === other.id)).toBe(false);
+      expect(Object.keys(live.latestFrames())).not.toContain(other.id);
+      expect(news.events.some((e) => e.t === 'destroyed' && e.vehicle === other.id)).toBe(true);
+      return;
+    }
+    throw new Error('The trucks never crashed within the third second');
+  });
+
+  it('wears a driving truck on the step it drives, before the second closes', () => {
+    const odds = WEAR.chancePerTile;
+    WEAR.chancePerTile = 1e6;
+    try {
+      const w = scene();
+      w.vehicles[1].order = null;
+      const live = started(w);
+      const me = () => live.world.vehicles[0];
+      const start = partHp(me());
+      let wornAt: number | null = null;
+      for (let step = 1; step < TURN_STEPS && wornAt === null; step++) {
+        live.advance(1, GAS);
+        if (partHp(me()) < start) wornAt = step;
+      }
+      expect(wornAt).not.toBeNull();
+    } finally {
+      WEAR.chancePerTile = odds;
+    }
   });
 
   it('spawns new trucks at their own step of the second, apart from the rule tick at its end', () => {
