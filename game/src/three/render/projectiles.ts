@@ -31,8 +31,6 @@ export type ProjectileSpec = {
   land?: 'blast' | 'flame';
 };
 
-export type TrailKind = 'smoke';
-
 export function roundSpec(spec: ProjectileSpec, k: number): ProjectileSpec {
   return spec.pellets && k > 0 ? { ...spec, casing: null } : spec;
 }
@@ -230,7 +228,7 @@ export class Projectiles {
   private dir = new THREE.Vector3();
   private launched = 0;
 
-  constructor(private scene: THREE.Scene, private trailAt: (p: V3, kind: TrailKind) => void, private jets: JetSink) {}
+  constructor(private scene: THREE.Scene, private trailAt: (p: V3) => void, private jets: JetSink) {}
 
   launch(l: Launch): void {
     const obj = this.kit.build(l.spec);
@@ -332,7 +330,7 @@ export class Projectiles {
     f.obj.position.copy(this.at);
     f.obj.quaternion.setFromUnitVectors(X_AXIS, this.dir);
     if (f.spec.look === 'tracer') f.obj.scale.x = Math.min(f.spec.length, this.at.distanceTo(f.from));
-    if (f.spec.look === 'missile') this.trail(f, dt, MISSILE.smokePerSecond, 'smoke');
+    if (f.spec.look === 'missile') this.trail(f, dt, MISSILE.smokePerSecond);
     if (f.rope) f.rope.set(f.from, this.at, f.from.distanceTo(this.at), f.ground);
   }
 
@@ -343,10 +341,10 @@ export class Projectiles {
     return out.addScaledVector(f.side, swing);
   }
 
-  private trail(f: Flight, dt: number, perSecond: number, kind: TrailKind): void {
+  private trail(f: Flight, dt: number, perSecond: number): void {
     for (let n = Math.floor(perSecond * dt + Math.random()); n > 0; n--) {
       const back = this.at.clone().addScaledVector(this.dir, -f.spec.length * (0.8 + Math.random() * 0.4));
-      this.trailAt({ x: back.x, y: back.y, z: back.z }, kind);
+      this.trailAt({ x: back.x, y: back.y, z: back.z });
     }
   }
 }

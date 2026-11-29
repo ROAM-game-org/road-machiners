@@ -41,15 +41,13 @@ export class FlameJets implements JetSink {
   }
 
   private streamFor(j: JetFrame): Stream | null {
-    const target = new THREE.Vector3(j.to.x, j.to.y, j.to.z);
     const current = this.streams.get(j.stream);
+    if (current && j.seq < current.seq) return null;
+    if (current && j.seq === current.seq) return current;
+    const target = new THREE.Vector3(j.to.x, j.to.y, j.to.z);
     if (!current) return this.begin(j, target, target);
-    if (j.seq < current.seq) return null;
-    if (j.seq > current.seq) {
-      this.eased(current);
-      return this.begin(j, this.aim.clone(), target);
-    }
-    return current;
+    this.eased(current);
+    return this.begin(j, this.aim.clone(), target);
   }
 
   private begin(j: JetFrame, from: THREE.Vector3, to: THREE.Vector3): Stream {
@@ -69,9 +67,10 @@ export class FlameJets implements JetSink {
     const lift = (look.gravity * look.life) / 2;
     for (let n = Math.floor(JET.perSecond * dt + Math.random()); n > 0; n--) {
       const ahead = Math.random() * dt;
-      const jitter = () => (Math.random() * 2 - 1) * JET.cone;
       const at = { x: this.origin.x + reach.x * ahead, y: this.origin.y + reach.y * ahead, z: this.origin.z + reach.z * ahead };
-      this.glow.spawn(at, { x: reach.x + jitter(), y: reach.y + lift + jitter(), z: reach.z + jitter() }, look, 0.8 + Math.random() * 0.4);
+      const spread = JET.cone * 2;
+      const vel = { x: reach.x + (Math.random() - 0.5) * spread, y: reach.y + lift + (Math.random() - 0.5) * spread, z: reach.z + (Math.random() - 0.5) * spread };
+      this.glow.spawn(at, vel, look, 0.8 + Math.random() * 0.4);
     }
   }
 }
