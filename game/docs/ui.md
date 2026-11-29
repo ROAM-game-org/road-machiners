@@ -477,7 +477,7 @@ Use a shared piece before writing a new rule. A screen may add its own layout to
 - `.panel-title` is the heading of a small HUD panel. A dialog uses a plain `h3`.
 - A text button has one of three heights: `--btn-h-s` 24px, `--btn-h-m` 32px and `--btn-h-l` 44px. A plain `button` is medium. `.btn-s` makes a small one for rows, cards, table cells and small panels. `.btn-l` makes a large one for a screen's main choice. `.btn-danger` marks a hostile action with the red cap. `.on` marks a toggle that is on with the lit cap pressed down. Each height has its key edge, `--btn-key-edge-s`, `-m` and `-l`, and the padding gives that edge back, so a key keeps the width of the flat button it replaced.
 - Only `components.css` sets a button's height, padding or type size. A screen file places a button and sets its width. The small group of buttons that size themselves are tiles and drawn hardware, and the list is in `components.css`. A new button joins a size, and the guard test fails when a screen file sizes one.
-- `.tabs` is a row of medium tab buttons, and `.tabs.sub` the small row inside a tab.
+- `.tabs` is a row of medium tab buttons, and `.tabs.sub` the small row inside a tab. An icon in a tab key is `--icon-m`.
 - `.row` is a list line on a screen, separated from the next by space, with no line under it. `.tile` is a boxed list item edged in its `--tone`.
 - `.rank-pips` is a row of small pips that fill from the left for a level out of a few: a skill rank.
 - `.spent` is a list row whose own action is done: dimmed, no hover, a `.tag` with one past-tense word (Sold, Bought, Swapped, Taken, Delivered, Paid, Settled) where the button was. It is a clone of the row as last drawn, so it never reads the game state.
