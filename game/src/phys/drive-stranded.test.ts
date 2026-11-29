@@ -19,6 +19,8 @@ import { getUnstuck, unstuckBlock } from '../sim/unstuck';
 import { addState } from '../sim/states';
 import { inCombat } from '../sim/combat';
 import { KICK_SEEN, me, ordered, play } from '../test/drive-kit';
+import { corePart, mountedParts } from '../sim/grid';
+import { vehicleStats } from '../sim/stats';
 
 beforeAll(async () => {
   await initPhysics();
@@ -444,6 +446,50 @@ describe('a truck an emitter pulse shut down', () => {
     freeDrive(d);
 
     expect(me(w).speed).toBeLessThan(0.1);
+  });
+});
+
+describe('a truck with no order above what it can drive now', () => {
+  function rolling(setup: (w: World) => void): World {
+    const w = emptyWorld();
+    me(w).speed = 2.8;
+    setup(w);
+    return w;
+  }
+
+  function crawlAfter(w0: World): World {
+    const { w, d } = play(w0, 3);
+    freeDrive(d);
+    return w;
+  }
+
+  it('slows to the pushed crawl once its engine breaks', () => {
+    const w = crawlAfter(rolling((w) => mountedParts(me(w), 'engine').forEach((p) => (p.hp = 0))));
+
+    expect(me(w).speed).toBeLessThanOrEqual(RULES.limpSpeed + 0.3);
+  });
+
+  it('slows to the crawl with a broken transmission', () => {
+    const w = crawlAfter(rolling((w) => (corePart(me(w), 'transmission').hp = 0)));
+
+    expect(me(w).speed).toBeLessThanOrEqual(RULES.limpSpeed + 0.3);
+  });
+
+  it('slows to the crawl on an empty tank and burns no fuel', () => {
+    const w = crawlAfter(rolling((w) => (w.player.fuel = 0)));
+
+    expect(me(w).speed).toBeLessThanOrEqual(RULES.limpSpeed + 0.3);
+    expect(w.player.fuel).toBe(0);
+  });
+
+  it('keeps cruising at a speed it can drive', () => {
+    const w0 = emptyWorld();
+    const start = vehicleStats(w0, me(w0)).maxSpeed * 0.6;
+    me(w0).speed = start;
+    const { w, d } = play(w0, 2);
+    freeDrive(d);
+
+    expect(Math.abs(me(w).speed - start)).toBeLessThan(0.3);
   });
 });
 

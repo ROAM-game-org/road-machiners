@@ -73,7 +73,7 @@ describe('impact geometry', () => {
     const target = world.vehicles[0];
     target.speed = 2;
     const attacker = addVehicle(world, 'scrapjaw', 'scout', ['mg', 'stockEngine', 'ram'], { x: 30, y: 30 });
-    attacker.speed = 7;
+    attacker.speed = 6;
     attacker.order = null;
     const drive = buildDrive(world);
     const result = simulateTurn(drive, world);
@@ -84,7 +84,7 @@ describe('impact geometry', () => {
       const rear = crash.a === target.id ? crash.contact.a : crash.contact.b;
       expect(front?.side).toBe('front');
       expect(rear?.side).toBe('rear');
-      expect(crash.impact).toBeCloseTo((7 - 2) * PHYSICS.metersPerTile, 0);
+      expect(crash.impact).toBeCloseTo((6 - 2) * PHYSICS.metersPerTile, 0);
       expect(structuredClone(crash)).toEqual(crash);
     } finally {
       freeDrive(result.next);
