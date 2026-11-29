@@ -14,6 +14,7 @@ import { groundAt, groundSurface, heightAt, type Terrain } from "../sim/terrain"
 import type { Crater, Obstacle, Pose, Vehicle, World } from "../sim/types";
 import { angleDiff, type Vec } from "../sim/vec";
 import { wheelMounts } from "./body";
+import { restSeat, restWheelLengths, type Seat } from "./seat";
 
 export type V3 = { x: number; y: number; z: number };
 export type Quat = { x: number; y: number; z: number; w: number };
@@ -171,15 +172,16 @@ export type UnitWheels = { front: WheelFrame[]; rear: WheelFrame[] | null };
 type Roll = { mounts: { x: number; z: number }[]; radius: number; spin: number[]; prev: Vec[] };
 
 export function restFrame(w: World, v: Vehicle): VehicleFrame {
-  const poses = unitPoses(v);
+  const seats = restSeat(w, v, unitPoses(v));
   const wheels = restWheels(v.chassisId);
-  const frame: VehicleFrame = { pos: posePoint(w, v, poses[0]), rot: headingQuat(v.heading), acc: { x: 0, y: 0, z: 0 }, wheels: wheels.front };
-  if (poses[1] && wheels.rear) frame.rear = { pos: posePoint(w, v, poses[1]), rot: headingQuat(poses[1].heading), wheels: wheels.rear };
+  const frame: VehicleFrame = { pos: seats[0].pos, rot: seats[0].rot, acc: { x: 0, y: 0, z: 0 }, wheels: seatedWheels(w, v.chassisId, 0, seats[0], wheels.front) };
+  if (seats[1] && wheels.rear) frame.rear = { pos: seats[1].pos, rot: seats[1].rot, wheels: seatedWheels(w, v.chassisId, 1, seats[1], wheels.rear) };
   return frame;
 }
 
-function posePoint(w: World, v: Vehicle, pose: UnitPose): V3 {
-  return { x: pose.pos.x * S, y: rideHeightAt(w, v, pose), z: pose.pos.y * S };
+function seatedWheels(w: World, chassisId: string, unit: number, seat: Seat, flat: WheelFrame[]): WheelFrame[] {
+  const lengths = restWheelLengths(w, unitBody(chassisId, unit), unit, seat);
+  return flat.map((wheel, n) => ({ ...wheel, suspension: lengths[n] }));
 }
 
 function restUnitWheels(chassisId: string, unit: number): WheelFrame[] {
