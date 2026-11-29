@@ -38,6 +38,11 @@ export class CardGesture {
     return wasDragging;
   }
 
+  cancel(): void {
+    this.fingers.clear();
+    this.dragging = false;
+  }
+
   private drag(finger: Finger, x: number, y: number): boolean {
     if (!this.dragging && Math.hypot(x - finger.startX, y - finger.startY) <= TOUCH.slopPx) return false;
     const fromX = this.dragging ? finger.x : finger.startX;
