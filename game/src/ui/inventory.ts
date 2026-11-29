@@ -1,5 +1,6 @@
 
 import { keyPress } from "./control-sound";
+import { filteredStock, stockFilterChips, storageFilterAfter, storageOrder, type StockFilter } from "./garage-tabs";
 import { runCommand } from "./run-command";
 import { chassisDef } from "../data/chassis";
 import { partDef } from "../data/parts";
@@ -142,6 +143,9 @@ export class InventoryView {
   private root: HTMLElement = el("div", { class: "inv-view" });
   private inspection = el("div", { class: "inv-inspection" });
   private keys = el("div", { class: "inv-keys" });
+  private storageKeys = el("div", { class: "inv-storage-keys" });
+  private storageFilter: StockFilter = "all";
+  private storageSeen = new Set<string>();
   private costs = el("div", { class: "inv-costs" });
   private lootKeys = el("div", { class: "inv-keys loot" });
   private selectedItem: string | null = null;
@@ -291,6 +295,7 @@ export class InventoryView {
     this.drawPreview(grid, me);
     const error = this.error ? el("div", { class: "bad" }, this.error) : el("div");
     if (!this.loot) this.lootKeys.replaceChildren();
+    this.fillStorageKeys(w);
     this.root.replaceChildren(this.head ? this.benchEl(w, this.head, grid, error) : this.hostedEl(w, grid, error));
     return this.root;
   }
@@ -308,6 +313,32 @@ export class InventoryView {
 
   get keysEl(): HTMLElement {
     return this.keys;
+  }
+
+  get storageKeysEl(): HTMLElement {
+    return this.storageKeys;
+  }
+
+  private fillStorageKeys(w: World): void {
+    const filter = this.settledStorageFilter(w);
+    const shown = !this.head && !this.loot && this.hasStore(w);
+    this.storageKeys.replaceChildren(
+      ...(shown
+        ? [stockFilterChips(w.player.storage, filter, (f) => this.pickStorageFilter(f), (kind) => t("inv.storageFilterEmpty", { kind }))]
+        : []),
+    );
+  }
+
+  private settledStorageFilter(w: World): StockFilter {
+    const parts = w.player.storage;
+    this.storageFilter = storageFilterAfter(parts, this.storageFilter, this.storageSeen);
+    this.storageSeen = new Set(parts.map((p) => p.id));
+    return this.storageFilter;
+  }
+
+  private pickStorageFilter(f: StockFilter): void {
+    this.storageFilter = f;
+    this.onChange();
   }
 
   private benchEl(w: World, head: BenchHead, grid: HTMLElement, error: HTMLElement): HTMLElement {
@@ -600,7 +631,7 @@ export class InventoryView {
   }
 
   private storageEl(w: World): HTMLElement {
-    const chips = w.player.storage.map((p) => {
+    const chips = filteredStock(storageOrder(w.player.storage), this.storageFilter).map((p) => {
       const chip = el(
         "div",
         { class: "inv-chip", "data-hold": "", style: toneStyle(p.defId) },

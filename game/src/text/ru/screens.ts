@@ -554,6 +554,7 @@ export const SCREENS: Translation<typeof EN> = {
   'inv.weldBlocked': 'Сварка ({reason})',
   'inv.weld': 'Сварка {turns} х.',
   'inv.storage': 'Гараж',
+  'inv.storageFilterEmpty': 'Нет в гараже: {kind}',
   'inv.storageEmpty': 'Бросьте сюда детали, чтобы оставить их в гараже.',
   'inv.storedCrates': 'Ящики здесь',
   'inv.storedFill': '{n}/{cap}',

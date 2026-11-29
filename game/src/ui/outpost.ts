@@ -105,7 +105,7 @@ export class OutpostScreen {
     this.inventory.showTruck(id ?? null);
     const mine = truckFor(w, id);
     const truckBody = el("div", { class: "truck-body" }, this.inventory.render());
-    const truck = el("div", { class: "town-truck" }, el("div", { class: "town-band" }, this.truckSwitch(w), this.inventory.keysEl), truckBody);
+    const truck = el("div", { class: "town-truck" }, el("div", { class: "town-band" }, this.truckSwitch(w), this.inventory.keysEl, this.inventory.storageKeysEl), truckBody);
     const shop = el(
       "div",
       { class: "town-shop" },

@@ -513,6 +513,7 @@ export const SCREENS = {
   'inv.weldBlocked': m('Weld ({reason})', { reason: 'text' }),
   'inv.weld': m('Weld {turns}t', { turns: 'int' }),
   'inv.storage': 'Garage storage',
+  'inv.storageFilterEmpty': m('Nothing stored: {kind}', { kind: 'text' }),
   'inv.storageEmpty': 'Drop parts here to store them.',
   'inv.storedCrates': 'Crates here',
   'inv.storedFill': m('{n}/{cap}', { n: 'int', cap: 'int' }),
