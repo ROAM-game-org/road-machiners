@@ -3,7 +3,7 @@ import { startKit } from '../data/start';
 import { defaultSetup } from '../sim/settings';
 import { haulerOf, playerVehicle } from '../sim/damage';
 import { advanceChaosHighway, betweenLevels, driveOn } from '../sim/chaos-highway';
-import { gaveUp, giveUpNpc } from '../sim/defeat';
+import { gaveUp, knockOutNpc } from '../sim/defeat';
 import { gatesShut } from '../sim/outpost-gates';
 import { highwayHash } from '../sim/highway';
 import { chaosHighwayWorld, parkInYard } from '../sim/testkit';
@@ -69,16 +69,16 @@ describe('a saved world by mode', () => {
     expect(loaded.chaosHighway?.groups[0]).toEqual(world.chaosHighway!.groups[0]);
   });
 
-  it('gives back a group truck that gave up as gave up, and awards nothing on load', () => {
+  it('gives back a knocked-out group truck as knocked out, and awards nothing on load', () => {
     const world = chaosHighwayWorld(21);
     world.chaosHighway!.groups[0].at = 0;
     advanceChaosHighway(world);
     const quitter = world.vehicles.find((v) => world.chaosHighway!.groups[0].vehicles.includes(v.id))!;
-    giveUpNpc(world, quitter);
+    knockOutNpc(world, quitter);
 
     const loaded = loadWorld(saved(world), 'auto', TEST_MAP)!;
 
-    expect(gaveUp(loaded.vehicles.find((v) => v.id === quitter.id)!)).toBe(true);
+    expect(gaveUp(loaded.vehicles.find((v) => v.id === quitter.id)!)).toBe(false);
     expect(loaded).toEqual({ ...world, events: [], removed: [], combat: { ...newTimedCombat(), now: world.combat.now, flights: world.combat.flights } });
   });
 

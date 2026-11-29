@@ -10,7 +10,7 @@ import { footprint } from './rig';
 import { makeVehicle } from './factory';
 import { groupPrey } from './combat';
 import { holdAlong, stretchSpan } from './hunters';
-import { isDefeated, giveUpNpc } from './defeat';
+import { isDefeated } from './defeat';
 import { haulerOf, playerTrucks, playerVehicle } from './damage';
 import { acrossOf, alongOf, highwayMap, milestoneAt, outpostId, outpostSite, roadHeading, roadPoint, stretchStream, toRoad, windowShift } from './highway';
 import { betweenLevels, gatesShut, inYard, yardSpots, yardSpotsAt, type YardSpots } from './outpost-gates';
@@ -167,7 +167,6 @@ function factsOf(run: ChaosHighwayRun, milestone: number): OutpostFacts {
 export function advanceChaosHighway(world: World): void {
   const run = world.chaosHighway;
   if (!run || world.player.state !== 'active' || betweenLevels(world)) return;
-  breakHurt(world, run);
   countBeaten(world, run);
   retireWoken(world, run);
   huntConvoy(world, run);
@@ -191,19 +190,6 @@ function countBeaten(world: World, run: ChaosHighwayRun): void {
     group.counted.push(e.vehicle);
     group.wrecked++;
   }
-}
-
-function breakHurt(world: World, run: ChaosHighwayRun): void {
-  for (const group of run.groups) {
-    for (const v of fighting(world, group)) if (hurtShare(v) >= CHAOS_HIGHWAY.nerve) giveUpNpc(world, v);
-  }
-}
-
-export function hurtShare(v: Vehicle): number {
-  const parts = mountedParts(v);
-  const full = parts.reduce((sum, part) => sum + maxHp(part), 0);
-  const now = parts.reduce((sum, part) => sum + part.hp, 0);
-  return full > 0 ? 1 - now / full : 0;
 }
 
 function retireWoken(world: World, run: ChaosHighwayRun): void {

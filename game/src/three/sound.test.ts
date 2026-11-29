@@ -122,9 +122,9 @@ describe("scoreEventOf", () => {
     expect(scoreEventOf({ t: "collision", a: "n", b: "m", impact: 3, hitsA: [], hitsB: [] }, "p")).toBeNull();
   });
   it("answers the player's knockouts and wrecks, and nobody else's", () => {
-    expect(scoreEventOf({ t: "npcKnockout", vehicle: "n", by: "p", gaveUp: false }, "p")?.kind).toBe("knockout");
+    expect(scoreEventOf({ t: "npcKnockout", vehicle: "n", by: "p" }, "p")?.kind).toBe("knockout");
     expect(scoreEventOf({ t: "destroyed", vehicle: "n", by: "p" }, "p")?.kind).toBe("knockout");
-    expect(scoreEventOf({ t: "npcKnockout", vehicle: "n", by: "m", gaveUp: false }, "p")).toBeNull();
+    expect(scoreEventOf({ t: "npcKnockout", vehicle: "n", by: "m" }, "p")).toBeNull();
   });
 });
 

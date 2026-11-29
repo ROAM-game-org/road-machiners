@@ -596,7 +596,7 @@ export type GameEvent =
   | { t: 'partDisabled'; vehicle: string; part: string }
   | { t: 'cargoSpilled'; vehicle: string; part: string; pile: string | null; units: number }
   | { t: 'destroyed'; vehicle: string; by: string }
-  | { t: 'npcKnockout'; vehicle: string; by: string; gaveUp: boolean }
+  | { t: 'npcKnockout'; vehicle: string; by: string }
   | { t: 'npcWake'; vehicle: string; gaveUp: boolean }
   | { t: 'arrived'; vehicle: string }
   | { t: 'followEnded'; vehicle: string; why: 'gone' | 'lost' | 'downed' | 'hostile' }
