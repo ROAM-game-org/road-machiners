@@ -5,7 +5,7 @@ import { corePart, itemCells, mountedItems } from '../../sim/grid';
 import type { GridItem, Vehicle } from '../../sim/types';
 import { maxHp } from '../../sim/wear';
 import { EXHAUST_VENT } from '../../data/chassis';
-import { partDef } from '../../data/parts';
+import { isShield, partDef } from '../../data/parts';
 import { startRadius } from './particles/emissions';
 
 export const HURT_CAB = 0.35;
@@ -60,7 +60,8 @@ function sourceAt(v: Vehicle, item: PartItem, damage: number): SmokeSource {
 
 function smokeOf(v: Vehicle, item: PartItem, cabId: string): SmokeSource | null {
   const { part } = item;
-  if (partDef(part.defId).kind === 'engine') return null;
+  const def = partDef(part.defId);
+  if (def.kind === 'engine' || isShield(def)) return null;
   if (part.id === cabId) return part.hp < maxHp(part) * HURT_CAB ? sourceAt(v, item, 1 - part.hp / maxHp(part)) : null;
   return part.hp === 0 ? sourceAt(v, item, 1) : null;
 }

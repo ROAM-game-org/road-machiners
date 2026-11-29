@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { TERRAIN_TYPES } from '../../data/terrain';
 import { restFrame, type V3, type VehicleFrame } from '../../phys/frames';
 import { hulkBoxes, unitBody, unitsOf } from '../../sim/body';
-import { makeVehicle } from '../../sim/factory';
+import { makePart, makeVehicle, newId } from '../../sim/factory';
 import { PARTS } from '../../data/parts';
-import { corePart, mountedItems, mountedParts } from '../../sim/grid';
+import { corePart, gridOf, MOUNT_CELLS, mountedItems, mountedParts, mountSpots } from '../../sim/grid';
 import { editableTerrain, emptyWorld } from '../../sim/testkit';
 import type { Vehicle, World } from '../../sim/types';
 import { TruckFx, type TruckFxSink } from './fx';
@@ -102,6 +102,18 @@ describe('TruckFx starting points', () => {
       }
     }
     for (const kind of ['smoke', 'exhaust', 'steam', 'douse', 'haze']) expect(seen.has(kind), kind).toBe(true);
+  });
+
+  it('puffs no smoke from a truck whose only broken parts are armor plates', () => {
+    const w = sandWorld();
+    const engine = Object.values(PARTS).find((d) => d.kind === 'engine' && d.w <= 3 && d.h <= 3)!;
+    const v = makeVehicle(w, { faction: 'player', chassisId: 'semi', parts: [{ defId: engine.id, wear: 0 }], spares: [], cargo: {}, pos: { x: 40, y: 40 }, heading: 0, brain: null });
+    w.player.vehicleId = v.id;
+    const probe = { id: 'i-probe', x: 0, y: 0, rot: 0 as const, kind: 'part' as const, part: makePart(w, 'steelPlate', 0) };
+    const spots = mountSpots(gridOf(v), v.items, probe, MOUNT_CELLS.armor);
+    expect(spots.length).toBeGreaterThan(0);
+    for (const spot of spots) v.items.push({ id: newId(w, 'i'), kind: 'part', x: spot.x, y: spot.y, rot: spot.rot, part: { ...makePart(w, 'steelPlate', 0), hp: 0 } });
+    expect(standing(w, v).filter((s) => s.kind === 'smoke')).toEqual([]);
   });
 
   it('starts the dust haze behind the last unit', () => {

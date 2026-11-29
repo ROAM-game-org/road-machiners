@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { restFrame, type VehicleFrame } from '../../phys/frames';
 import { CHASSIS, EXHAUST_VENT } from '../../data/chassis';
 import { cellRect, hulkBoxes, isRig, unitBody, unitsOf } from '../../sim/body';
-import { PARTS } from '../../data/parts';
+import { isShield, PARTS, partDef } from '../../data/parts';
 import { bareVehicle, makePart, makeVehicle, newId } from '../../sim/factory';
 import { baseGrid, corePart, gridOf, isMounted, itemCells, mountedItems, mountedParts, MOUNT_CELLS, mountSpots } from '../../sim/grid';
 import { defaultSetup } from '../../sim/settings';
@@ -53,13 +53,14 @@ describe('smoke sources', () => {
     }
   });
 
-  it('smokes a broken armor plate on the tractor rows where the model has no surface', () => {
+  it('gives no smoke to broken armor plates on the tractor rows where the model has no surface', () => {
     const v = truck('tractor');
     const plate = makePart(world, 'steelPlate', 0);
     const probe: GridItem = { id: 'i-probe', x: 0, y: 0, rot: 0, kind: 'part', part: plate };
     const spots = mountSpots(gridOf(v), v.items, probe, MOUNT_CELLS.armor);
     spots.forEach((spot, n) => v.items.push({ id: `i-plate-${n}`, x: spot.x, y: spot.y, rot: spot.rot, kind: 'part', part: { ...makePart(world, 'steelPlate', 0), hp: 0 } }));
-    expect(smokeSources(v).length).toBeGreaterThanOrEqual(spots.length);
+    expect(spots.length).toBeGreaterThan(0);
+    expect(smokeSources(v)).toEqual([]);
   });
 
   it('adds the cab when it is under 35 percent', () => {
@@ -196,21 +197,41 @@ describe('starting points clear the drawn body', () => {
   });
 });
 
-describe('smoke sources on armor plates', () => {
-  it.each(Object.keys(CHASSIS))('puts a source over every broken armor plate of the %s', (id) => {
+describe('no smoke over broken shields', () => {
+  const shields = Object.values(PARTS).filter(isShield);
+  const plate = shields.find((d) => d.kind === 'armor' && d.w === 1 && d.h === 1);
+  const mountedSomewhere = new Set<string>();
+
+  function brokenSpots(v: Vehicle, defId: string, limit: number): GridItem[] {
+    const probe: GridItem = { id: 'i-probe', x: 0, y: 0, rot: 0, kind: 'part', part: makePart(world, defId, 0) };
+    const spots = mountSpots(gridOf(v), v.items, probe, MOUNT_CELLS[partDef(defId).kind as keyof typeof MOUNT_CELLS]);
+    return spots.slice(0, limit).map((spot) => ({ id: newId(world, 'i'), kind: 'part', x: spot.x, y: spot.y, rot: spot.rot, part: { ...makePart(world, defId, 0), hp: 0 } }));
+  }
+
+  it.each(Object.keys(CHASSIS))('gives the %s no source for any broken shield', (id) => {
     const v = truck(id);
-    const grid = baseGrid(id);
-    const plate = Object.values(PARTS).find((d) => d.kind === 'armor' && d.w === 1 && d.h === 1);
-    if (!plate) throw new Error('No 1x1 armor plate');
-    const plates: GridItem[] = [];
-    for (let y = 0; y < grid.h; y++) for (let x = 0; x < grid.w; x++) {
-      const item: GridItem = { id: newId(world, 'i'), kind: 'part', x, y, rot: 0, part: makePart(world, plate.id, 0) };
-      if (isMounted(id, item)) plates.push(item);
+    for (const def of shields) {
+      const added = brokenSpots(v, def.id, 1);
+      if (added.length > 0) mountedSomewhere.add(def.id);
+      v.items.push(...added);
     }
-    expect(plates.length).toBeGreaterThan(0);
-    for (const item of plates) if (item.kind === 'part') item.part.hp = 0;
-    v.items.push(...plates);
-    expect(smokeSources(v).length).toBeGreaterThanOrEqual(plates.length);
+    v.items.push(...brokenSpots(v, plate!.id, Infinity));
+    expect(mountedItems(v).filter((it) => it.part.hp === 0).length).toBeGreaterThan(0);
+    expect(smokeSources(v)).toEqual([]);
+  });
+
+  it('mounted every shield def on at least one chassis', () => {
+    expect([...mountedSomewhere].sort()).toEqual(shields.map((d) => d.id).sort());
+  });
+
+  it('keeps the source of a broken working part beside broken shields', () => {
+    const v = truck('scout');
+    const [gun] = others(v, 0, 1);
+    gun.hp = 0;
+    const alone = smokeSources(v);
+    v.items.push(...brokenSpots(v, plate!.id, Infinity));
+    expect(alone).toHaveLength(1);
+    expect(smokeSources(v)).toEqual(alone);
   });
 });
 
