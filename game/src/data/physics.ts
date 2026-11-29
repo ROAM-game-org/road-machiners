@@ -12,7 +12,6 @@ export const PHYSICS = {
     suspensionRest: 0.4,
     suspensionTravel: 0.3,
     suspensionStiffness: 30,
-    suspensionSagShare: 0.8991,
     suspensionCompression: 4,
     suspensionRelaxation: 5,
     maxSuspensionForce: 100000,

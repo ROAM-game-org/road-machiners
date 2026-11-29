@@ -10,7 +10,6 @@ import { buildDrive, freeDrive, initPhysics, type Drive } from './drive';
 import { physicsMove } from './turn';
 import type { VehicleFrame } from './frames';
 import { budget } from '../test/budget';
-import { groundSpeed, vehicleStats } from '../sim/stats';
 import { me, ordered, play, playYielding } from '../test/drive-kit';
 
 beforeAll(async () => {
@@ -35,16 +34,17 @@ describe('physics turns on slippery ground', () => {
       roadSkill0 = road.w;
       freeDrive(road.d);
       w.player.ranks.driving = 5;
-      mudSkill5 = w;
+      const skilled = await playYielding(setMoveOrder(w, order), 3);
+      mudSkill5 = skilled.w;
+      freeDrive(skilled.d);
     }, budget(120_000));
 
     it('mud covers less ground than road at the same order', () => {
       expect(me(mudSkill0).pos.x - 30).toBeLessThan(me(roadSkill0).pos.x - 30);
     });
 
-    it('a player at driving rank 5 keeps more of the mud grip than at rank 0', () => {
-      const mud = TERRAIN_TYPES.mud.speed;
-      expect(groundSpeed(vehicleStats(mudSkill5, me(mudSkill5)), mud)).toBeGreaterThan(groundSpeed(vehicleStats(mudSkill0, me(mudSkill0)), mud));
+    it('a player at driving rank 5 covers more mud than at rank 0', () => {
+      expect(me(mudSkill5).pos.x).toBeGreaterThan(me(mudSkill0).pos.x);
     });
   });
 
