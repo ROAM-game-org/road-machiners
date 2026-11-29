@@ -9,7 +9,7 @@ import { mountPart, plannedTruck } from "../sim/inventory";
 import { takeFromTruck } from "../sim/salvage";
 import { refreshVision } from "../sim/vision";
 import { resolve } from "../text/resolve";
-import { cellAt, chooseLayout, drawnLayer, GridScale, iconBox, iconTurn, type FitRoom, type GridMetrics, LAYERS_PER_BAND, gridMetrics, gridSize, stackedLayout, truckArea, itemLabel, itemName, rectOf, refitMarks, removalMarks, takenMarks, workMarkOf } from "./inventory-draw";
+import { cellAt, chooseLayout, drawnLayer, GridScale, keysCoverGrid, lowered, iconBox, iconTurn, type FitRoom, type GridMetrics, LAYERS_PER_BAND, gridMetrics, gridSize, stackedLayout, truckArea, itemLabel, itemName, rectOf, refitMarks, removalMarks, takenMarks, workMarkOf } from "./inventory-draw";
 import { turnsToTry } from "./inventory-moves";
 import { cellCenter, cellSteps } from "../sim/body";
 import { backgroundNeeds, garageLooks, ownNeed, pivotPx, shownNeed, type GarageLook } from "./garage-draw";
@@ -287,6 +287,47 @@ describe("the grid scale fit", () => {
     scale.apply("a", { columns: 3, cargoBeside: false, pxPerMeter: 20, spareCellPx: 20 }, { columns: 1, cargoBeside: false, pxPerMeter: 10, spareCellPx: 10 });
     expect(scale.measure(truck, true).pxPerMeter).toBe(20);
     expect(scale.measure(truck, false).pxPerMeter).toBe(10);
+  });
+});
+
+describe("the grid magnified on its screen", () => {
+  const w = emptyWorld();
+  const truck = addVehicle(w, "scrapjaw", "buggy", ["mg", "stockEngine", "scrapSheet"], { x: 30, y: 30 });
+  const layout = { columns: 3, cargoBeside: false, pxPerMeter: 20, spareCellPx: 20 };
+
+  it("doubles the own grid's cells and keeps the other grid's", () => {
+    const scale = new GridScale();
+    scale.apply("a", layout, layout);
+    const fit = scale.measure(truck, true);
+    const big = scale.measure(truck, true, 2);
+    expect(big.pxPerMeter).toBe(fit.pxPerMeter * 2);
+    expect(big.spareCell).toBe(fit.spareCell * 2);
+    expect(scale.measure(truck, false, 2).pxPerMeter).toBe(fit.pxPerMeter);
+  });
+
+  it("finds the cell drawn under a point at every magnification", () => {
+    const scale = new GridScale();
+    scale.apply("a", layout, null);
+    for (const magnify of [1, 2, 3.5]) {
+      const m = scale.measure(truck, true, magnify);
+      const box = rectOf(m, 1, 1, 1, 1);
+      expect(cellAt(m, box.left + box.width / 2, box.top + box.height / 2)).toEqual({ x: 1, y: 1 });
+    }
+  });
+
+  it("keeps the fit across a magnify change", () => {
+    const scale = new GridScale();
+    scale.apply("a", layout, null);
+    scale.measure(truck, true, 1);
+    scale.measure(truck, true, 3);
+    expect(scale.holds("a")).toBe(true);
+  });
+
+  it("finds keys that cover the grid and room that clears them", () => {
+    const grid = { left: 0, top: 0, width: 100, height: 200 };
+    expect(keysCoverGrid(grid, { left: 80, top: 180, width: 40, height: 40 })).toBe(true);
+    expect(keysCoverGrid(grid, { left: 120, top: 180, width: 40, height: 40 })).toBe(false);
+    expect(lowered([{ columns: 1, width: 300, height: 400 }], 50)[0].height).toBe(350);
   });
 });
 

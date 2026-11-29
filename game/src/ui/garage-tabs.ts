@@ -3,7 +3,7 @@ import { partDef, type PartKind } from "../data/parts";
 import { playerVehicle } from "../sim/damage";
 import { mountCellsOf } from "../sim/grid";
 import { tradedSpares } from "../sim/inventory";
-import { isRelic } from "../sim/wear";
+import { isRelic, maxHp } from "../sim/wear";
 import type { PartInstance, Vehicle, World } from "../sim/types";
 import { t, type Msg } from "../text/msg";
 import { compareBase, createIcon, type IconName } from "./cards";
@@ -29,6 +29,8 @@ export function kindFilter(kind: PartKind): Exclude<StockFilter, "all"> {
 
 export const STOCK_FILTERS: StockFilter[] = ["all", "weapon", "engine", "armor", "cargo", "scanner", "store", "utility"];
 
+export const FILTER_ORDER = STOCK_FILTERS.filter((f): f is Exclude<StockFilter, "all"> => f !== "all");
+
 export const FILTER_ICON: Record<Exclude<StockFilter, "all">, IconName> = {
   engine: "engine",
   armor: "armor",
@@ -49,21 +51,49 @@ export function filteredStock(stock: PartInstance[], f: StockFilter): PartInstan
   return f === "all" ? stock : stock.filter((p) => kindFilter(partDef(p.defId).kind) === f);
 }
 
-export function stockFilterChips(stock: PartInstance[], current: StockFilter, pick: (f: StockFilter) => void): HTMLElement {
-  return el("div", { class: "tabs sub" }, ...STOCK_FILTERS.map((f) => stockFilterChip(f, stockCount(stock, f) === 0, current === f, pick)));
+export function storageOrder(parts: readonly PartInstance[]): PartInstance[] {
+  const rank = (p: PartInstance) => FILTER_ORDER.indexOf(kindFilter(partDef(p.defId).kind));
+  const condition = (p: PartInstance) => p.hp / maxHp(p);
+  return [...parts].sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      partDef(a.defId).tier - partDef(b.defId).tier ||
+      a.defId.localeCompare(b.defId) ||
+      a.wear - b.wear ||
+      condition(b) - condition(a) ||
+      a.id.localeCompare(b.id),
+  );
+}
+
+export function storageFilterAfter(parts: readonly PartInstance[], current: StockFilter, before: ReadonlySet<string>): StockFilter {
+  if (current === "all") return "all";
+  const matching = filteredStock([...parts], current);
+  const joinedOutside = parts.some((p) => !before.has(p.id) && !matching.includes(p));
+  return matching.length === 0 || joinedOutside ? "all" : current;
+}
+
+export const shopFilterEmpty = (kind: Msg): Msg => t("trade.filterEmpty", { kind });
+
+export function stockFilterChips(
+  stock: PartInstance[],
+  current: StockFilter,
+  pick: (f: StockFilter) => void,
+  emptyReason: (kind: Msg) => Msg = shopFilterEmpty,
+): HTMLElement {
+  return el("div", { class: "tabs sub" }, ...STOCK_FILTERS.map((f) => stockFilterChip(f, stockCount(stock, f) === 0, current === f, pick, emptyReason)));
 }
 
 export function garageHead(tabs: HTMLElement[], filters: HTMLElement | undefined): HTMLElement[] {
   return [el("div", { class: "tabs" }, ...tabs), filters ?? el("div", { class: "tabs sub" })];
 }
 
-function stockFilterChip(f: StockFilter, none: boolean, on: boolean, pick: (f: StockFilter) => void): HTMLElement {
+function stockFilterChip(f: StockFilter, none: boolean, on: boolean, pick: (f: StockFilter) => void, emptyReason: (kind: Msg) => Msg): HTMLElement {
   const empty = none && f !== "all";
   return el(
     "button",
     {
       class: on ? "on" : "",
-      title: empty ? t("trade.filterEmpty", { kind: t(`trade.filter.${f}`) }) : t(`trade.filter.${f}`),
+      title: empty ? emptyReason(t(`trade.filter.${f}`)) : t(`trade.filter.${f}`),
       "aria-disabled": empty ? "true" : undefined,
       onclick: () => {
         if (!empty) pick(f);

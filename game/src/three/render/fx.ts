@@ -17,7 +17,7 @@ import { smokeAt, smokeSources, ventsOf, type SmokeSource, type TruckVents } fro
 import type { CameraRig } from './camera';
 import { tirePoints, Ruts } from './ruts';
 import type { GroundAt } from './lines';
-import { Casings, Projectiles, type Muzzle, type ProjectileSpec, type RoundPlan, type ShotCues, type TrailKind } from './projectiles';
+import { Casings, Projectiles, type Muzzle, type ProjectileSpec, type RoundPlan, type ShotCues } from './projectiles';
 import { CONFIG } from '../../config';
 import { TUNING } from './inkTuning';
 import { CARD_CLOCK, CARD_ORDER, CardBatch, batchesOf, createCardShapes, GLOW_IN_LIT, openCardFrame, type FxCards } from './particles/cards';
@@ -26,13 +26,14 @@ import { ChunkBatch } from './particles/chunks';
 import { liveNear, Particles, type ParticleLook } from './particles/particles';
 import { Blasts, MUZZLE_FLASH, type BlastGround } from './particles/blasts';
 import { Emissions } from './particles/emissions';
+import { FlameJets } from './flameJet';
 import { moveTo } from '../../ui/dom';
 import { layerPointOf } from '../../ui/ui-size';
 import { overlayMaterial } from './overlay-material';
 
 const MAX_TEXTS = 24;
 const RISE_METERS = 1.5;
-const LABEL_ROW_PX = 22;
+const LABEL_ROW_PX = 15;
 
 const FLASH = {
   life: MUZZLE_FLASH.star,
@@ -158,6 +159,11 @@ export function sprayLook(spray: SprayCloud, ground: TerrainType, colors: number
   return { life: spray.life, size: spray.size, colors, alpha: { ...spray.alpha, peak: spray.alpha.peak * Math.min(1, fill) }, drag: spray.drag, gravity: spray.gravity, streak: 0, form: fill < 1 ? 'cloud' : 'clump' };
 }
 
+export function landingKind(spec: ProjectileSpec, blastRadius: number): 'flame' | 'blast' | 'impact' {
+  if (spec.land === 'flame') return 'flame';
+  return blastRadius > 0 ? 'blast' : 'impact';
+}
+
 export type CardLights = { sun: THREE.DirectionalLight; sky: THREE.HemisphereLight };
 
 export class Fx3D {
@@ -194,7 +200,7 @@ export class Fx3D {
     this.flashes = new MuzzleFlashes(scene);
     this.casings = new Casings(scene);
     this.ruts = new Ruts(scene);
-    this.projectiles = new Projectiles(scene, (p, kind) => this.trail(p, kind));
+    this.projectiles = new Projectiles(scene, (p) => this.emissions.missile(p), new FlameJets(this.glowParticles));
     for (let i = 0; i < MAX_TEXTS; i++) {
       const el = document.createElement('div');
       el.className = 'float-text';
@@ -203,31 +209,35 @@ export class Fx3D {
     }
   }
 
-  shot(spec: ProjectileSpec, muzzle: () => Muzzle, plan: RoundPlan, blastRadius: number, cues: ShotCues, ground: GroundAt, turn: number): void {
+  shot(spec: ProjectileSpec, muzzle: () => Muzzle, plan: RoundPlan, blastRadius: number, cues: ShotCues, ground: GroundAt, turn: number, stream: string): void {
     const onFire = (m: Muzzle) => {
-      this.flashes.show(m, spec.flash);
-      this.casings.eject(m, spec.casing, turn);
-      this.blasts.muzzle(m.pos, m.dir, spec.flash);
+      if (spec.look !== 'jet') {
+        this.flashes.show(m, spec.flash);
+        this.casings.eject(m, spec.casing, turn);
+        this.blasts.muzzle(m.pos, m.dir, spec.flash);
+      }
       cues.fired(m);
     };
     const onLand = () => {
-      if (plan.impact !== 'none' && !plan.impactRecorded) this.landing(plan, blastRadius, spec.look === 'shell');
+      if (plan.impact !== 'none' && !plan.impactRecorded) this.landing(plan, spec, blastRadius);
       cues.landed();
     };
-    this.projectiles.launch({ spec, muzzle, plan, onFire, onLand, ground });
+    this.projectiles.launch({ spec, muzzle, plan, onFire, onLand, ground, stream });
   }
 
   clearShots(): void {
     this.projectiles.clearFlights();
   }
 
-  projectileImpact(plan: RoundPlan, blastRadius: number, big: boolean): void {
-    this.landing(plan, blastRadius, big);
+  projectileImpact(plan: RoundPlan, spec: ProjectileSpec, blastRadius: number): void {
+    this.landing(plan, spec, blastRadius);
   }
 
-  private landing(plan: RoundPlan, blastRadius: number, big: boolean): void {
-    if (blastRadius > 0) this.blast(plan.land, blastRadius);
-    else this.impact(plan, big);
+  private landing(plan: RoundPlan, spec: ProjectileSpec, blastRadius: number): void {
+    const kind = landingKind(spec, blastRadius);
+    if (kind === 'flame') this.fireBurst(plan.land);
+    else if (kind === 'blast') this.blast(plan.land, blastRadius);
+    else this.impact(plan, spec.look === 'shell');
   }
 
   private impact(plan: RoundPlan, big: boolean): void {
@@ -254,11 +264,6 @@ export class Fx3D {
 
   fireBurst(p: V3): void {
     this.blasts.fireBurst(p);
-  }
-
-  private trail(p: V3, kind: TrailKind): void {
-    if (kind === 'smoke') this.emissions.missile(p);
-    else this.emissions.flamer(p);
   }
 
   later(delayMs: number, run: () => void): void {

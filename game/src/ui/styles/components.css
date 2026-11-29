@@ -629,3 +629,24 @@
   -webkit-mask-image: repeating-linear-gradient(to bottom, var(--hud-crt-over-lit) 0 var(--crt-row), var(--hud-crt-over-scan) var(--crt-row) calc(2 * var(--crt-row)));
   mask-image: repeating-linear-gradient(to bottom, var(--hud-crt-over-lit) 0 var(--crt-row), var(--hud-crt-over-scan) var(--crt-row) calc(2 * var(--crt-row)));
 }
+
+#ui .screen-zoom {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: var(--z-hud);
+  display: flex;
+  gap: var(--space-2);
+}
+
+#ui .screen-zoom > .screen-btn {
+  width: var(--btn-h-s);
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+#ui .screen-zoom .icon {
+  width: var(--icon-s);
+  height: var(--icon-s);
+}

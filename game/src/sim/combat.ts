@@ -201,6 +201,31 @@ function mps(tilesPerTurn: number): number {
   return (tilesPerTurn * M) / PHYSICS.turnSeconds;
 }
 
+export function velocityOf(v: Pick<Vehicle, 'speed' | 'heading'>): Vec {
+  return { x: mps(v.speed) * Math.cos(v.heading), y: mps(v.speed) * Math.sin(v.heading) };
+}
+
+export function leadPoint(from: Vec, target: Pick<Vehicle, 'pos' | 'speed' | 'heading'>, speedMps: number): Vec {
+  const finite = [from.x, from.y, target.pos.x, target.pos.y, target.speed, target.heading, speedMps].every(Number.isFinite);
+  if (!finite || speedMps <= 0) throw new Error('leadPoint needs finite positions and a positive round speed');
+  const v = velocityOf(target);
+  const d = { x: (target.pos.x - from.x) * M, y: (target.pos.y - from.y) * M };
+  const t = interceptTime(d, v, speedMps) ?? Math.hypot(d.x, d.y) / speedMps;
+  return { x: target.pos.x + (v.x * t) / M, y: target.pos.y + (v.y * t) / M };
+}
+
+function interceptTime(d: Vec, v: Vec, s: number): number | null {
+  const a = v.x * v.x + v.y * v.y - s * s;
+  const b = 2 * (d.x * v.x + d.y * v.y);
+  const c = d.x * d.x + d.y * d.y;
+  if (Math.abs(a) < 1e-9) return b < 0 ? -c / b : null;
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return null;
+  const root = Math.sqrt(disc);
+  const times = [(-b - root) / (2 * a), (-b + root) / (2 * a)].filter((t) => t > 0);
+  return times.length ? Math.min(...times) : null;
+}
+
 function across(shooter: Vehicle, target: Vehicle): Vec {
   const b = bearing(shooter.pos, target.pos);
   return { x: -Math.sin(b), y: Math.cos(b) };
@@ -495,10 +520,9 @@ function strayReach(c: Reach, candidates: { value: Vehicle; weight: number }[]):
 function spreadCauses(world: World, shooter: Vehicle, shot: WeaponDef, target: Vehicle): HitOdds["causes"] {
   const weapon = shot.spread * DEG;
   const n = across(shooter, target);
-  const rel = {
-    x: mps(target.speed) * Math.cos(target.heading) - mps(shooter.speed) * Math.cos(shooter.heading),
-    y: mps(target.speed) * Math.sin(target.heading) - mps(shooter.speed) * Math.sin(shooter.heading),
-  };
+  const targetV = velocityOf(target);
+  const shooterV = velocityOf(shooter);
+  const rel = { x: targetV.x - shooterV.x, y: targetV.y - shooterV.y };
   const steady = vehicleHasPerk(world, shooter, "steadyAim");
   const base = {
     weapon,
