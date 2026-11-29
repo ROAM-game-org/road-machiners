@@ -4,7 +4,7 @@ import { PHYSICS } from '../../data/physics';
 import { CHASE_VIEW, DEFAULT_ZOOM, TURNING_VIEW, VIEW } from '../../data/view';
 import type { V3 } from '../../phys/frames';
 import { angleDiff, type Vec } from '../../sim/vec';
-import type { ViewMode } from '../../ui/camera-setting';
+import { fovSetting, type ViewMode } from '../../ui/camera-setting';
 
 const S = PHYSICS.metersPerTile;
 export const VIEW_METERS = 72;
@@ -23,7 +23,7 @@ const COS_ELEVATION = Math.sqrt(1 - SIN_ELEVATION * SIN_ELEVATION);
 
 export class CameraRig {
   readonly ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 2000);
-  readonly lens = new THREE.PerspectiveCamera(CHASE_VIEW.fovDeg, 1, CHASE_VIEW.nearMeters, CHASE_VIEW.farMeters);
+  readonly lens = new THREE.PerspectiveCamera(fovSetting().degrees(), 1, CHASE_VIEW.nearMeters, CHASE_VIEW.farMeters);
   private chasing = false;
   private chaseYaw = OPENING_YAW;
   private center = new THREE.Vector3();
@@ -252,10 +252,19 @@ export class CameraRig {
     this.ortho.lookAt(this.center);
   }
 
+  private chaseDistance(): number {
+    const fov = fovSetting().degrees();
+    if (this.lens.fov !== fov) {
+      this.lens.fov = fov;
+      this.lens.updateProjectionMatrix();
+    }
+    return CHASE_VIEW.framingMeters / Math.tan((fov * Math.PI) / 360);
+  }
+
   private tickChase(dtMs: number): void {
     if (this.target) this.center.lerp(new THREE.Vector3(this.target.x, this.target.y, this.target.z), 1 - Math.exp(-dtMs / FOLLOW_TAU_MS));
     this.chase.copy(this.center);
-    const distance = CHASE_VIEW.distanceMeters / this.zoom;
+    const distance = this.chaseDistance() / this.zoom;
     const pitch = (CHASE_VIEW.pitchDeg * Math.PI) / 180;
     const back = distance * Math.cos(pitch);
     const aim = new THREE.Vector3(this.center.x, this.center.y + CHASE_VIEW.aimHeightMeters, this.center.z);

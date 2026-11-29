@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAMERA_KEY, CameraSetting, RENDER_SCALE_KEY, RenderScaleSetting, VIEW_KEY, ViewSetting, cameraSetting, followRenderScale, loadCameraSetting, loadRenderScaleSetting, loadViewSetting, renderScaleSetting, viewSetting } from "./camera-setting";
+import { CAMERA_KEY, CameraSetting, FOV_KEY, FovSetting, RENDER_SCALE_KEY, RenderScaleSetting, VIEW_KEY, ViewSetting, cameraSetting, followRenderScale, loadCameraSetting, loadRenderScaleSetting, loadViewSetting, renderScaleSetting, viewSetting } from "./camera-setting";
 
 function store(initial: Record<string, string> = {}) {
   const data = new Map(Object.entries(initial));
@@ -129,5 +129,22 @@ describe("render scale setting", () => {
     renderScaleSetting().set(0.75);
     expect(ratios).toEqual([2, 1.5]);
     expect(refits).toBe(1);
+  });
+});
+
+describe("field of view setting", () => {
+  it("loads a stored step, falls back to the default for anything else, and saves and announces a new step", () => {
+    expect(new FovSetting(store({ [FOV_KEY]: "45" })).degrees()).toBe(45);
+    expect(new FovSetting(store({ [FOV_KEY]: "47" })).degrees()).toBe(35);
+    expect(new FovSetting(store({ [FOV_KEY]: "90" })).degrees()).toBe(35);
+    const saved = store();
+    const setting = new FovSetting(saved);
+    let heard = 0;
+    setting.subscribe(() => heard++);
+    setting.set(50);
+    expect(saved.data.get(FOV_KEY)).toBe("50");
+    expect(heard).toBe(1);
+    expect(() => setting.set(52)).toThrow();
+    expect(setting.degrees()).toBe(50);
   });
 });

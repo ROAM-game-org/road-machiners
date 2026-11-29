@@ -5,12 +5,13 @@ import { keyPress } from "./control-sound";
 import { el, panel } from "./dom";
 import { LanguageSwitch } from "./language-switch";
 import { OptionSwitch } from "./option-switch";
-import { cameraSetting, RENDER_SCALES, renderScaleSetting, viewSetting, type CameraMode, type RenderScale, type ViewMode } from "./camera-setting";
+import { cameraSetting, fovSetting, RENDER_SCALES, renderScaleSetting, viewSetting, type CameraMode, type RenderScale, type ViewMode } from "./camera-setting";
+import { CHASE_VIEW } from "../data/view";
 import { minimapSetting } from "./minimap-setting";
 import { damageNumbersSetting } from "./damage-numbers-setting";
 import { logViewSetting } from "./log-setting";
 import type { LogView } from "./log";
-import { soundSection, type SoundSettings, type SoundView } from "./sound";
+import { knobControl, soundSection, type SoundSettings, type SoundView } from "./sound";
 import { UI_SIZES, uiSize } from "./ui-size";
 
 export class OptionsPanel {
@@ -63,12 +64,13 @@ export class OptionsPanel {
     this.cameraSwitch = this.camera(cameraSection);
     const viewSection = el("section", { class: "options-view" }, el("h4", {}, t("options.view")));
     this.viewSwitch = this.view(viewSection);
+    const fovSection = el("section", { class: "options-fov" }, fovKnob().root);
     const renderScaleSection = el("section", { class: "options-render-scale" }, el("h4", {}, t("options.renderScale")));
     this.renderScaleSwitch = this.renderScale(renderScaleSection);
     this.soundView = soundSection(this.sound);
     const soundBlock = el("section", { class: "options-sound" }, el("h4", {}, t("options.sound")), this.soundView.root);
     this.closeKey = el("button", { class: "close", onclick: () => this.dismiss() }, t("menu.close"));
-    root.append(el("h3", {}, t("options.title")), section, sizeSection, el("div", { class: "options-pair" }, minimapSection, damageNumbersSection), logSection, viewSection, cameraSection, renderScaleSection, soundBlock, this.closeKey);
+    root.append(el("h3", {}, t("options.title")), section, sizeSection, el("div", { class: "options-pair" }, minimapSection, damageNumbersSection), logSection, viewSection, fovSection, cameraSection, renderScaleSection, soundBlock, this.closeKey);
     this.root = root;
     window.addEventListener("keydown", this.onKey, true);
     root.querySelector<HTMLElement>('.option-switch > [aria-pressed="true"]')?.focus();
@@ -204,4 +206,24 @@ export class OptionsPanel {
     this.close();
     this.onClose?.();
   }
+}
+
+function fovKnob(): { root: HTMLElement; draw: () => void } {
+  const setting = fovSetting();
+  const { minDeg, maxDeg, stepDeg, defaultDeg } = CHASE_VIEW.fov;
+  const share = (degrees: number) => (degrees - minDeg) / (maxDeg - minDeg);
+  const count = (maxDeg - minDeg) / stepDeg;
+  const knob = knobControl({
+    label: t("options.fov"),
+    aria: t("options.fov"),
+    count,
+    mark: share(defaultDeg),
+    value: () => share(setting.degrees()),
+    text: () => t("setting.degrees", { n: setting.degrees() }),
+    set: (next) => {
+      setting.set(minDeg + Math.round(next * count) * stepDeg);
+      knob.draw();
+    },
+  });
+  return knob;
 }

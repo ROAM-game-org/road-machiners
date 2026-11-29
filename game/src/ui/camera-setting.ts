@@ -1,3 +1,4 @@
+import { CHASE_VIEW } from "../data/view";
 export const CAMERA_KEY = "roam.camera";
 
 export type CameraMode = "auto" | "centered";
@@ -86,6 +87,51 @@ export function loadViewSetting(storage: SettingStore): ViewSetting {
 
 export function viewSetting(): ViewSetting {
   return activeView;
+}
+
+export const FOV_KEY = "roam.fov";
+
+export class FovSetting {
+  private current: number;
+  private readonly subscribers = new Set<() => void>();
+
+  constructor(private readonly storage: SettingStore | null) {
+    const stored = Number(storage?.getItem(FOV_KEY) ?? NaN);
+    this.current = isFovStep(stored) ? stored : CHASE_VIEW.fov.defaultDeg;
+  }
+
+  degrees(): number {
+    return this.current;
+  }
+
+  set(degrees: number): void {
+    if (!isFovStep(degrees)) throw new Error(`Field of view ${degrees} is not a step from ${CHASE_VIEW.fov.minDeg} to ${CHASE_VIEW.fov.maxDeg}`);
+    if (degrees === this.current) return;
+    this.current = degrees;
+    this.storage?.setItem(FOV_KEY, String(degrees));
+    for (const fn of this.subscribers) fn();
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.subscribers.add(fn);
+    return () => this.subscribers.delete(fn);
+  }
+}
+
+function isFovStep(degrees: number): boolean {
+  const { minDeg, maxDeg, stepDeg } = CHASE_VIEW.fov;
+  return Number.isInteger((degrees - minDeg) / stepDeg) && degrees >= minDeg && degrees <= maxDeg;
+}
+
+let activeFov = new FovSetting(null);
+
+export function loadFovSetting(storage: SettingStore): FovSetting {
+  activeFov = new FovSetting(storage);
+  return activeFov;
+}
+
+export function fovSetting(): FovSetting {
+  return activeFov;
 }
 
 export const RENDER_SCALE_KEY = "roam.renderScale";
