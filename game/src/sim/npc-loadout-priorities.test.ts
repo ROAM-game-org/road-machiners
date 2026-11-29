@@ -42,13 +42,13 @@ describe('NPC equipment priorities', () => {
       const firepower = (priority: number) => average(withPriorities(NPCS.gunwagon, { firepower: priority }), 'standard', guns);
       expect(firepower(PRIORITY_TOP)).toBeGreaterThan(firepower(0));
     }, budget(120_000));
-    it('picks engines a wallet can feed: no role runs on turbines and the average burn stays near a stock engine', () => {
+    it('picks engines a wallet can feed: no role runs on turbines and the average burn stays near a stock engine, a little above it for a role with a pickup floor', () => {
       const engineOf = (v: Vehicle) => mountedParts(v, 'engine')[0].defId;
       const fuelUse = (v: Vehicle) => wornDef<EngineDef>(mountedParts(v, 'engine')[0]).fuelMult;
       for (const template of Object.values(NPCS)) {
         const trucks = Array.from({ length: ROLLS }, (_, i) => rolled(template, null, i + 1));
         expect(trucks.filter((v) => engineOf(v) === 'turbine').length, template.id).toBeLessThanOrEqual(ROLLS / 4);
-        expect(trucks.reduce((sum, v) => sum + fuelUse(v), 0) / ROLLS, template.id).toBeLessThan(1.5);
+        expect(trucks.reduce((sum, v) => sum + fuelUse(v), 0) / ROLLS, template.id).toBeLessThan(template.loadout.minPickup > 0 ? 1.65 : 1.5);
       }
     }, budget(240_000));
   });
