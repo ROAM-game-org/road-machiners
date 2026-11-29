@@ -27,7 +27,6 @@ export class SoundPlayer {
   play(id: string, at: Placement, delayMs: number, selection?: SoundSelection): void {
     const cue = this.cue(id);
     if (cue.loop) throw new Error(`Sound ${id} is a loop; use loop()`);
-    if (cue.ducksMix && cue.bus !== "ui") throw new Error(`Sound ${id} ducks the mix, so it must be on the ui bus`);
     const ctx = this.mixer.ctx;
     const buf = selection ? this.getBuffer(id, cue, selection.file) : this.variant(id, cue);
     if (!buf) return;
