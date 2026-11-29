@@ -17,6 +17,7 @@ import { playerVehicle } from '../sim/damage';
 import { advanceFar, isNear, settleWoken } from '../sim/far';
 import { setThinning } from '../sim/fidelity';
 import { applyContactCrash, applyGroundCrash, applyLanding } from '../sim/crash-contact';
+import type { Crash } from './contacts';
 import { tearLine } from '../sim/harpoon';
 import { breakProp } from '../sim/salvage';
 import { isOnRope } from '../sim/tow';
@@ -431,13 +432,13 @@ export function applyTurn(w: World, r: TurnResult): void {
     const frames = r.frames[v.id];
     if (frames) applyDriven(w, r, v, frames);
   }
-  applyCrashes(w, r);
+  applyCrashes(w, r.crashes);
   applyLandings(w, r);
   for (const t of r.tears) tearLine(w, t.line);
 }
 
-function applyCrashes(w: World, r: TurnResult): void {
-  for (const c of r.crashes) {
+export function applyCrashes(w: World, crashes: readonly Crash[]): void {
+  for (const c of crashes) {
     const a = w.vehicles.find((v) => v.id === c.a);
     if (!a) throw new Error(`Crash with unknown vehicle ${c.a}`);
     if (c.b === GROUND) applyGroundCrash(w, a, c.b, toTilesPerTurn(c.impact), c.contact.a);

@@ -1,10 +1,11 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { addVehicle, emptyWorld } from '../sim/testkit';
+import { addVehicle, emptyWorld, partHp } from '../sim/testkit';
 import type { World } from '../sim/types';
 import { getResources } from '../sim/resources';
 import { isStranded, vehicleStats } from '../sim/stats';
 import { corePart, mountedParts } from '../sim/grid';
 import { addState } from '../sim/states';
+import { refreshVision } from '../sim/vision';
 import { update } from '../sim/world';
 import { give } from '../sim/cheats';
 import { initPhysics } from './drive';
@@ -47,6 +48,47 @@ describe('LiveGame', () => {
     const closed = [0, 1, 2].map(() => live.advance(TURN_STEPS, GAS).closed.length);
     expect(closed).toEqual([1, 1, 1]);
     expect(live.world.turn).toBe(turn + 3);
+  });
+
+  it('fires a weapon order given mid-second within that second, and a target switch after the shot waits for the next second', () => {
+    const w = emptyWorld();
+    const shooter = addVehicle(w, 'player', 'hauler', ['stockEngine', 'cannon'], { x: 38, y: 24 });
+    const victim = addVehicle(w, 'independent', 'jeep', ['stockEngine'], { x: 38, y: 30 });
+    w.vehicles = [shooter, victim];
+    w.player.vehicleId = shooter.id;
+    const gun = vehicleStats(w, shooter).weapons[0];
+    shooter.heading = Math.PI / 2 - (gun.facing * Math.PI) / 180;
+    refreshVision(w);
+    const live = started(w);
+    const launches = (news: ReturnType<LiveGame['advance']>) => news.records.filter((r) => r.kind === 'launch' && r.flight?.shooterId === shooter.id).length;
+    live.advance(20, null);
+    live.command((x) => update(x, (d) => void (d.vehicles[0].weaponOrders = { [gun.part.id]: { targetId: victim.id, aim: 'body' } })));
+    const fired = launches(live.advance(TURN_STEPS - 21, null));
+    live.command((x) => update(x, (d) => void (d.vehicles[0].weaponOrders = { [gun.part.id]: { targetId: victim.id, aim: 'engine' } })));
+    const after = launches(live.advance(1, null));
+    expect(fired).toBe(gun.def.rounds);
+    expect(after).toBe(0);
+  });
+
+  it('damages both trucks on the step they crash, before the second closes', () => {
+    const w = scene();
+    const [me, other] = w.vehicles;
+    me.heading = 0;
+    other.pos = { x: me.pos.x + 6, y: me.pos.y };
+    other.order = null;
+    other.speed = 0;
+    const live = started(w);
+    const hp = () => live.world.vehicles.map(partHp);
+    const start = hp();
+    for (let step = 1; step < 3 * TURN_STEPS; step++) {
+      const news = live.advance(1, GAS);
+      if (news.crashes.length === 0) continue;
+      expect(news.closed).toEqual([]);
+      expect(news.events.some((e) => e.t === 'collision')).toBe(true);
+      expect(hp().every((now, i) => now < start[i])).toBe(true);
+      return;
+    }
+    throw new Error('The trucks never crashed');
   });
 
   it('moves the truck body with a mid-second teleport, so the next tick keeps the new spot', () => {

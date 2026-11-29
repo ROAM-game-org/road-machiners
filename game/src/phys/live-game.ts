@@ -11,7 +11,7 @@ import { campWarmSteps } from '../sim/camp-warm';
 import { buildCellsAround, prepareRouteTerrain, WARM_RING } from '../sim/nav/layer';
 import { warmRoutes } from '../sim/path';
 import { record, timed } from '../perf';
-import { hasTimedFire, settledSavedSecond, type TimedRecord } from '../sim/timed-combat';
+import { hasTimedFire, scheduleChangedOrder, settledSavedSecond, type TimedRecord } from '../sim/timed-combat';
 import { isOnRope } from '../sim/tow';
 import type { GameEvent, Vehicle, World } from '../sim/types';
 import { dist, type Vec } from '../sim/vec';
@@ -20,7 +20,7 @@ import type { Crash } from './contacts';
 import { buildDrive, freeDrive, placeMoved, type Break, type Drive, type Stick, type TurnResult } from './drive';
 import { blendFrames, TURN_STEPS, type VehicleFrame } from './frames';
 import { LiveRun } from './live-run';
-import { applyTurn, diffObstacles, exploreAlongTrail, exploreSight, LIVE_SIGHT_STEP, sameData, sightAlong, warmRadii, type LiveSight, type ObstacleSync, type TurnState } from './turn';
+import { applyCrashes, applyTurn, diffObstacles, exploreAlongTrail, exploreSight, LIVE_SIGHT_STEP, sameData, sightAlong, warmRadii, type LiveSight, type ObstacleSync, type TurnState } from './turn';
 import { inQuestLanguage } from '../sim/quests';
 import { PERF } from '../data/perf';
 import { PHYSICS } from '../data/physics';
@@ -42,7 +42,7 @@ export type LiveStepNews = {
   steps: number;
 };
 
-type OpenSecond = { opened: OpenedTurn; step: number; planners: Map<number, string[]>; far: Map<number, string[]>; farByCombat: boolean; recordsSeen: number; destroyedSeen: Set<string>; crashesSeen: number; breaksSeen: number; eventsSeen: number };
+type OpenSecond = { opened: OpenedTurn; step: number; planners: Map<number, string[]>; far: Map<number, string[]>; farByCombat: boolean; recordsSeen: number; destroyedSeen: Set<string>; crashesSeen: number; crashesApplied: number; breaksSeen: number; eventsSeen: number };
 
 export class LiveGame {
   private readonly drive: Drive;
@@ -116,6 +116,7 @@ export class LiveGame {
     this.run.adopt(next);
     placeMoved(this.drive, next, movedBy(before, next));
     this.replanOrdered(before, next);
+    this.fireChangedOrders(before, next);
     if (this.open) this.open.eventsSeen = next.events.length;
     return next;
   }
@@ -167,6 +168,7 @@ export class LiveGame {
       recordsSeen: 0,
       destroyedSeen: new Set(),
       crashesSeen: 0,
+      crashesApplied: 0,
       breaksSeen: 0,
       eventsSeen: w.events.length,
     };
@@ -178,6 +180,7 @@ export class LiveGame {
     const playerId = this.w.player.vehicleId;
     const hand = this.handOf(stick);
     timed('live-physics', () => this.run.step((id) => (id === playerId ? hand : null)));
+    this.applyNewCrashes(second);
     this.collect(second, news);
     timed('live-sight', () => this.sample(news));
     second.step++;
@@ -189,6 +192,16 @@ export class LiveGame {
     const was = new Map(before.vehicles.map((v) => [v.id, v.order]));
     const driven = new Set(this.run.cars.map((c) => c.v.id));
     for (const v of next.vehicles) if (driven.has(v.id) && !sameData(was.get(v.id), v.order)) this.run.replan(v.id);
+  }
+
+  private fireChangedOrders(before: World, next: World): void {
+    if (this.open === null) return;
+    const was = new Map(before.vehicles.map((v) => [v.id, v.weaponOrders]));
+    for (const v of next.vehicles) {
+      const old = was.get(v.id) ?? {};
+      const weapons = new Set([...Object.keys(old), ...Object.keys(v.weaponOrders)]);
+      for (const id of weapons) if (!sameData(old[id], v.weaponOrders[id])) scheduleChangedOrder(next, next.combat, v, id, PHYSICS.turnSeconds * 1000);
+    }
   }
 
   private handOf(stick: Stick | null): Stick | null {
@@ -233,6 +246,13 @@ export class LiveGame {
     advanceFar(this.w, v);
   }
 
+  private applyNewCrashes(second: OpenSecond): void {
+    const fresh = this.run.windowContacts().crashes.slice(second.crashesApplied);
+    if (fresh.length === 0) return;
+    applyCrashes(this.w, fresh);
+    second.crashesApplied += fresh.length;
+  }
+
   private collect(second: OpenSecond, news: LiveStepNews): void {
     news.events.push(...this.w.events.slice(second.eventsSeen));
     second.eventsSeen = this.w.events.length;
@@ -264,7 +284,7 @@ export class LiveGame {
   private closeSecond(second: OpenSecond, news: LiveStepNews): LiveSecondClosed {
     const w = this.w;
     const result = this.run.takeSecond();
-    applyTurn(w, result);
+    applyTurn(w, { ...result, crashes: result.crashes.slice(second.crashesApplied) });
     if (this.drive.bodies[w.player.vehicleId] === undefined) exploreAlongTrail(w);
     closeTurn(w, second.opened);
     this.collect(second, news);
