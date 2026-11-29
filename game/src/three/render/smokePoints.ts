@@ -60,7 +60,8 @@ function sourceAt(v: Vehicle, item: PartItem, damage: number): SmokeSource {
 
 function smokeOf(v: Vehicle, item: PartItem, cabId: string): SmokeSource | null {
   const { part } = item;
-  if (partDef(part.defId).kind === 'engine') return null;
+  const def = partDef(part.defId);
+  if (def.kind === 'engine' || def.kind === 'armor') return null;
   if (part.id === cabId) return part.hp < maxHp(part) * HURT_CAB ? sourceAt(v, item, 1 - part.hp / maxHp(part)) : null;
   return part.hp === 0 ? sourceAt(v, item, 1) : null;
 }

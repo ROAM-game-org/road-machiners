@@ -166,6 +166,7 @@ export class TownScreen {
   open(): void {
     const shopId = shopAt(this.host.world());
     if (shopId) this.host.apply(enterTown(this.host.world()));
+    this.inventory.resetZoom();
     this.root.style.display = "";
     this.error = null;
     this.paintPlan = null;
@@ -280,7 +281,7 @@ export class TownScreen {
 
   private drawPage(w: World, shopId: string, page: TownPage): void {
     const truckBody = el("div", { class: "truck-body" }, this.inventory.render());
-    const truck = page === "garage" || page === "market" ? el("div", { class: "town-truck" }, el("div", { class: "town-band" }, this.inventory.keysEl), truckBody) : null;
+    const truck = page === "garage" || page === "market" ? el("div", { class: "town-truck" }, el("div", { class: "town-band" }, this.inventory.keysEl, this.inventory.storageKeysEl), truckBody) : null;
     this.choices = page === null ? this.frontChoices(w, shopId) : this.sectionChoices(shopId, page);
     this.root.replaceChildren(
       this.bandOf(w, this.artKey(shopId)),
@@ -835,6 +836,7 @@ export class TruckTradeScreen {
   openWith(npcId: string): boolean {
     if (!canTradeWith(this.host.world(), npcId)) return false;
     this.npcId = npcId;
+    this.inventory.resetZoom();
     this.root.style.display = "";
     this.error = null;
     this.fresh();
@@ -863,7 +865,7 @@ export class TruckTradeScreen {
     const npc = w.vehicles.find((v) => v.id === this.npcId);
     if (!npc) throw new Error(`Trade partner ${this.npcId} is gone`);
     const truckBody = el("div", { class: "truck-body" }, this.inventory.render());
-    const truck = el("div", { class: "town-truck" }, el("div", { class: "town-band" }, this.inventory.keysEl), truckBody);
+    const truck = el("div", { class: "town-truck" }, el("div", { class: "town-band" }, this.inventory.keysEl, this.inventory.storageKeysEl), truckBody);
     const shop = el("div", { class: "town-shop" }, el("div", { class: "town-band" }, el("div", { class: "tabs" }, ...this.tabButtons())), el("div", { class: "shop-body screen-block" }, this.tabBody(w, npc)));
     this.root.replaceChildren(
       el("button", { class: "close", title: keyTip(t("trade.leave"), ESCAPE.key), onclick: () => this.close() }, t("trade.leave")),

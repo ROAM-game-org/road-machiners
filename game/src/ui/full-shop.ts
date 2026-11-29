@@ -13,12 +13,10 @@ import { devEl as el, panel } from "./dom";
 import type { UiHost } from "./host";
 import { InventoryView } from "./inventory";
 import { truckChips } from "./chip";
-import { filterIcon, kindFilter, STOCK_FILTERS, type StockFilter } from "./garage-tabs";
-
-const KIND_ORDER = STOCK_FILTERS.filter((f): f is Exclude<StockFilter, "all"> => f !== "all");
+import { FILTER_ORDER, filterIcon, kindFilter, STOCK_FILTERS, type StockFilter } from "./garage-tabs";
 
 function shopParts(): PartDef[] {
-  const rank = (d: PartDef) => KIND_ORDER.indexOf(kindFilter(d.kind));
+  const rank = (d: PartDef) => FILTER_ORDER.indexOf(kindFilter(d.kind));
   return Object.values(PARTS)
     .filter((d) => d.kind !== "core" && d.kind !== "relic")
     .sort((a, b) => rank(a) - rank(b) || a.tier - b.tier || a.id.localeCompare(b.id));
@@ -49,6 +47,7 @@ export class FullShopScreen {
 
   open(): void {
     this.root.style.display = "";
+    this.inventory.resetZoom();
     this.error = "";
     this.render();
   }

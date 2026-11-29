@@ -225,11 +225,51 @@ const LOADOUT_STATS = loadoutSlot((l: Loadout): LoadoutStats => {
   };
 });
 
+type HeldStats = { state: StatsState; drive: DriveStats; full: VehicleStats | null };
+type StatsState = Pick<Vehicle, 'chassisId' | 'items' | 'stormExposure' | 'stalledUntil' | 'shutDown' | 'brain'>;
+type SteadyStats = { world: World; turn: number; held: Map<string, HeldStats> };
+
+let steady: SteadyStats | null = null;
+
+export function withSteadyStats<T>(world: World, fn: () => T): T {
+  if (steady) return fn();
+  steady = { world, turn: world.turn, held: new Map() };
+  try {
+    return fn();
+  } finally {
+    steady = null;
+  }
+}
+
+function sameState(a: StatsState, v: Vehicle): boolean {
+  return a.chassisId === v.chassisId && a.items === v.items && a.stormExposure === v.stormExposure && a.stalledUntil === v.stalledUntil && a.shutDown === v.shutDown && a.brain === v.brain;
+}
+
+function statsState({ chassisId, items, stormExposure, stalledUntil, shutDown, brain }: Vehicle): StatsState {
+  return { chassisId, items, stormExposure, stalledUntil, shutDown, brain };
+}
+
+function heldStats(world: World, v: Vehicle): HeldStats | null {
+  if (steady === null || steady.world !== world) return null;
+  if (steady.turn !== world.turn) throw new Error(`Steady stats of turn ${steady.turn} were read on turn ${world.turn}`);
+  const held = steady.held.get(v.id);
+  if (held && sameState(held.state, v)) return held;
+  const fresh = { state: statsState(v), drive: Object.freeze(freshDriveStats(world, v)), full: null };
+  steady.held.set(v.id, fresh);
+  return fresh;
+}
+
 export function vehicleStats(world: World, v: Vehicle): VehicleStats {
+  const held = heldStats(world, v);
+  if (held) return (held.full ??= Object.freeze({ ...held.drive, weapons: loadoutFact(v, LOADOUT_STATS).weapons }));
   return { ...driveStats(world, v), weapons: loadoutFact(v, LOADOUT_STATS).weapons };
 }
 
 export function driveStats(world: World, v: Vehicle): DriveStats {
+  return heldStats(world, v)?.drive ?? freshDriveStats(world, v);
+}
+
+function freshDriveStats(world: World, v: Vehicle): DriveStats {
   const ch = chassisDef(v.chassisId);
   const facts = loadoutFact(v, LOADOUT_STATS);
   const { mass, load, brokenWheels } = facts;
@@ -278,8 +318,29 @@ function driveOf(world: World, v: Vehicle, facts: LoadoutStats, s: DriveShares):
   const e = facts.engine;
   if (!e || facts.gunCapacity === null) throw new Error(`${v.id} has a working engine but no engine def`);
   const boost = inOverdrive(world, v) ? RULES.overdriveBoost : 1;
-  const accel = (ch.accel + e.accelBonus) * s.force * accelFactor(v.chassisId) * RULES.accelScale * gunDragOf(facts.gunDraw, facts.gunCapacity) * boost;
+  const accel = engineAccel(v, e, s.force, gunDragOf(facts.gunDraw, facts.gunCapacity)) * boost;
   return { maxSpeed, accel, fuelMult: e.fuelMult };
+}
+
+function engineAccel(v: Vehicle, engine: EngineDef, force: number, drag: number): number {
+  return (chassisDef(v.chassisId).accel + engine.accelBonus) * force * accelFactor(v.chassisId) * RULES.accelScale * drag;
+}
+
+export function enginePickup(v: Vehicle): number {
+  const engine = mountedParts(v, 'engine')[0];
+  if (!engine) return 0;
+  const e = wornDef<EngineDef>(engine);
+  const force = chassisDef(v.chassisId).handlingMass / loadoutFact(v, LOADOUT_STATS).loadMass;
+  return engineAccel(v, e, force, gunDrag(v, gunCapacityOf(v, e))) / chassisDef(v.chassisId).accel;
+}
+
+export function pickupRoom(v: Vehicle, floor: number): number {
+  if (floor <= 0 || !mountedParts(v, 'engine')[0]) return Infinity;
+  return (loadMass(v) * enginePickup(v)) / floor - loadMass(v);
+}
+
+export function meetsPickupFloor(v: Vehicle, floor: number): boolean {
+  return pickupRoom(v, floor) >= 0;
 }
 
 export function plainMaxSpeed(world: World, v: Vehicle): number {
