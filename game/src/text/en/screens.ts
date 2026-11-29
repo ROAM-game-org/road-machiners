@@ -251,7 +251,6 @@ export const SCREENS = {
   'readout.kgShort': m('{n} kg', { n: 'int' }),
   'readout.celsius': m('{n} °C', { n: 'int' }),
   'units.kg': m('{n} kg', { n: 'int' }),
-  'ui.rotatePhone': 'Turn your phone sideways to play.',
   'ui.key': m('[{key}]', { key: 'name' }),
   'map.unknownSite': '???',
   'map.north': 'N',
