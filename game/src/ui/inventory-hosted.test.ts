@@ -17,13 +17,21 @@ function garageWorld(stored: number): World {
   return w;
 }
 
-function hostedView(w: World, selected: string | null): FakeNode {
+function viewOf(w: World, selected: string | null): InventoryView {
   stubDom();
   const host = { world: () => w, apply: () => {}, announce: () => {}, searchStock: () => {}, menuOpen: () => false, getTurnPhase: () => null } as never;
   const view = new InventoryView(host, () => {}, true);
   (view as unknown as { selectedItem: string | null }).selectedItem = selected;
-  return view.render() as unknown as FakeNode;
+  return view;
 }
+
+function hostedView(w: World, selected: string | null): FakeNode {
+  return viewOf(w, selected).render() as unknown as FakeNode;
+}
+
+const chipNames = (root: FakeNode) => named(named(root, "inv-store")[0], "inv-chip").length;
+const keyOf = (view: InventoryView, index: number) => (view.storageKeysEl as unknown as FakeNode).all((n) => n.tag === "button")[index];
+const ARMOR_KEY = 3;
 
 const named = (root: FakeNode, cls: string) => root.all((n) => n.className.split(" ").includes(cls));
 
@@ -61,5 +69,35 @@ describe("the hosted inventory at a garage", () => {
     const w = garageWorld(2);
     playerVehicle(w).pos = { x: 5, y: 5 };
     expect(named(hostedView(w, null), "inv-store")).toHaveLength(0);
+  });
+
+  it("narrows the storage list with a filter key and lists like parts together", () => {
+    const w = garageWorld(0);
+    w.player.storage.push(makePart(w, "cage", 0), makePart(w, "mg", 0), makePart(w, "cage", 2), makePart(w, "stockEngine", 0));
+    const view = viewOf(w, null);
+    const root = view.render() as unknown as FakeNode;
+    expect(chipNames(root)).toBe(4);
+    keyOf(view, ARMOR_KEY).listeners.get("click")!();
+    expect(chipNames(view.render() as unknown as FakeNode)).toBe(2);
+    expect(w.player.storage.map((p) => p.defId)).toEqual(["cage", "mg", "cage", "stockEngine"]);
+  });
+
+  it("goes back to All when a part outside the filter joins storage", () => {
+    const w = garageWorld(0);
+    w.player.storage.push(makePart(w, "cage", 0), makePart(w, "stockEngine", 0));
+    const view = viewOf(w, null);
+    view.render();
+    keyOf(view, ARMOR_KEY).listeners.get("click")!();
+    expect(chipNames(view.render() as unknown as FakeNode)).toBe(1);
+    w.player.storage.push(makePart(w, "mg", 0));
+    expect(chipNames(view.render() as unknown as FakeNode)).toBe(3);
+  });
+
+  it("draws no filter keys away from a garage", () => {
+    const w = garageWorld(2);
+    playerVehicle(w).pos = { x: 5, y: 5 };
+    const view = viewOf(w, null);
+    view.render();
+    expect((view.storageKeysEl as unknown as FakeNode).children).toHaveLength(0);
   });
 });

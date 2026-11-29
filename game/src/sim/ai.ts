@@ -13,7 +13,7 @@ import { randRange } from "./rng";
 import { isFree } from "./spawn";
 import { parkedVehicles } from "./steering";
 import { fieldBlockers } from "./hazards";
-import { driveStats, isStranded, vehicleRadius, vehicleStats, type MountedWeapon } from "./stats";
+import { driveStats, isStranded, vehicleRadius, vehicleStats, withSteadyStats, type MountedWeapon } from "./stats";
 import { waitsForFollowers } from "./company-wait";
 import { followPace, getHitchedTowIds, isOnRope, postOf, ropeClientOf } from "./tow";
 import { ramImpact, ramValue } from "./crash-contact";
@@ -224,6 +224,10 @@ export function leadOf(target: Vehicle): Vec {
 }
 
 export function fightPoint(world: World, v: Vehicle, target: Vehicle, clearance: number, post: Vec | null = null): Vec {
+  return withSteadyStats(world, () => bestFightPoint(world, v, target, clearance, post));
+}
+
+function bestFightPoint(world: World, v: Vehicle, target: Vehicle, clearance: number, post: Vec | null): Vec {
   const lead = leadOf(target);
   const turn = circleTurn(world, v);
   const reach = longestRange(world, v) - RULES.arriveRadius;

@@ -546,7 +546,7 @@ function planTurn(w: World, v: Vehicle, full: VehicleStats, body: RAPIER.RigidBo
     clearance: null,
     room: null,
   };
-  if (!order) return { ...base, dest: null, route: null, target: set === undefined ? idleTarget(speed) : toMps(engine ? set : speed), stopAt: false };
+  if (!order) return { ...base, dest: null, route: null, target: noOrderTarget(speed, s.maxSpeed, engine, set), stopAt: false };
   if (order.kind === 'brake' || yieldsToTraffic(w, v)) return { ...base, dest: null, route: null, target: 0, stopAt: false };
   const blockers = routeBlockers(w, v);
   mem.route = v.direct ? null : followRoute(w, v, order.dest, s.radius, blockers, mem.route);
@@ -572,8 +572,8 @@ function isFrozenNpc(w: World, v: Vehicle): boolean {
   return w.player.frozen && v.brain !== null && v.id !== w.player.vehicleId;
 }
 
-function idleTarget(speed: number): number {
-  return speed <= RULES.parkedSpeed ? 0 : toMps(speed);
+function noOrderTarget(speed: number, top: number, engine: boolean, set: number | undefined): number {
+  return set === undefined && speed <= RULES.parkedSpeed ? 0 : toMps(engine ? Math.min(set ?? speed, top) : speed);
 }
 
 function groundUnder(terrain: Terrain, body: RAPIER.RigidBody) {
