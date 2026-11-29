@@ -75,6 +75,7 @@ Every truck that `followsTraffic()` in `src/sim/ai.ts` obeys these rules on a ro
 
 - `brakeImpulse()` in `src/sim/steering.ts` gives each step's brake: the deceleration of the brake stat (`brakeDecel()`) times mass and ground grip, cut to what reaches the target speed. A full stop always gets the whole brake. `stopDistance()` gives the matching stopping distance, which the hauler adds to its gap before it waits, and the driver plans stops with `stopDecel`, which never exceeds `brakeDecel()`.
 - `rideOf()` in `src/sim/body.ts` gives the collider center's height over flat ground at rest.
+- `freeLength()` in `src/phys/units.ts` gives each wheel spring a free length of `suspensionRest` plus its static sag, so a parked truck settles at `suspensionRest`. Models, arches, stills and far poses draw the hub at that height. `suspensionSagShare` is the measured share of the sag a parked Rapier truck shows, and `ride-height.test.ts` checks every chassis.
 - Each look's `comHeight` puts the center of mass at a fixed height over the ground, as `comY` in the collider frame. A bigger tire lifts the body without lifting its weight.
 - `applyTerrainGrip()` in `src/phys/drive.ts` sets wheel side friction per step from the ground and `rearSideGrip`. The rear tires hold less than the front.
 - `levelInAir()` in `src/phys/air.ts` pulls an airborne, upright unit's pitch spin toward the slope of `heightAt()` under it, capped by `PHYSICS.truck.airLevel*`. It acts only when no wheel of the truck touches, and leaves roll, yaw and takeoff to physics.

@@ -197,7 +197,7 @@ export function makeCar(world: RAPIER.World, body: RAPIER.RigidBody, b: Body, un
   if (mounts.length !== load.wheels.length) throw new Error(`Unit ${unit} has ${mounts.length} wheels and ${load.wheels.length} wheel loads`);
   mounts.forEach((m, i) => {
     const share = (4 * load.wheels[i]) / load.mass;
-    car.addWheel(m, { x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: 1 }, T.suspensionRest, b.wheelRadius);
+    car.addWheel(m, { x: 0, y: -1, z: 0 }, { x: 0, y: 0, z: 1 }, freeLength(load, i), b.wheelRadius);
     car.setWheelMaxSuspensionTravel(i, T.suspensionTravel);
     car.setWheelSuspensionStiffness(i, T.suspensionStiffness * share);
     car.setWheelSuspensionCompression(i, T.suspensionCompression * share);
@@ -207,6 +207,15 @@ export function makeCar(world: RAPIER.World, body: RAPIER.RigidBody, b: Body, un
     car.setWheelSideFrictionStiffness(i, sideStiffness(rearIndex(unit, i), 1, 1));
   });
   return car;
+}
+
+export function freeLength(load: UnitLoad, wheel: number): number {
+  if (!(load.mass > 0)) throw new Error(`A body of mass ${load.mass} cannot preload its springs`);
+  const share = (4 * load.wheels[wheel]) / load.mass;
+  const sag = (T.suspensionSagShare * T.gravityScale * PHYSICS.gravity * load.wheels[wheel]) / (load.mass * T.suspensionStiffness * share);
+  const length = T.suspensionRest + sag;
+  if (!(length > T.suspensionRest)) throw new Error(`Wheel ${wheel} has a spring free length of ${length}, not above the rest length ${T.suspensionRest}`);
+  return length;
 }
 
 export function rearIndex(unit: number, i: number): number {
