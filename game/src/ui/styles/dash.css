@@ -328,6 +328,13 @@
 
 #ui .gauge-zone .dial-needle {
   transform: rotate(var(--needle, 0deg));
+  transition: transform 1s linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #ui .gauge-zone .dial-needle {
+    transition: none;
+  }
 }
 
 #ui .gauge-zone .arc-needle .needle-arm {

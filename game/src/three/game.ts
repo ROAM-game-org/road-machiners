@@ -931,9 +931,9 @@ export class Game {
     const news = timed("live-frame", () => this.live.frame(dt, this.liveKeys.stick(), this.timePaused(), CONFIG.travelSpeeds[this.speedIndex]));
     this.world = this.live.world;
     if (news.worldChanged && news.boundaries === 0) this.panelsStale = true;
-    const clock = this.live.turnClock();
-    const playMs = Math.max(0, clock - this.lastClock) * TURN_MS;
-    this.lastClock = clock;
+    if (news.propsChanged) this.refreshProps();
+    const playMs = Math.max(0, this.live.turnClock() - this.lastClock) * TURN_MS;
+    this.lastClock = this.live.turnClock();
     this.playedMs += playMs;
     this.liveEvents = news.events;
     this.revealDueCall();
@@ -981,7 +981,7 @@ export class Game {
     this.lightWorld(now, truck, playMs, dt);
     this.playPanelSounds();
     this.updateLoops(playDt);
-    this.weather.sync(this.world, null);
+    this.weather.sync(this.world, this.live.blendClock('weather'));
     this.weather.advance(playMs);
     this.labels.update(this.world, this.rig, this.sightLimit);
     for (const scope of this.scopes) scope.update(this.rig.camera, sunCasters(this.sun));
@@ -1177,7 +1177,7 @@ export class Game {
     this.placeHitCard();
     this.pickRing.follow(this.world, this.hovered, this.frames, hide);
     this.contacts.update(this.world.terrain, this.world.player.contacts, playerVehicle(this.world).pos, this.world.turn, performance.now());
-    this.clouds.update(this.world, this.trucks.views, this.playedMs, null, this.rig.camera, this.fx.cards);
+    this.clouds.update(this.world, this.trucks.views, this.playedMs, { dust: this.live.blendClock('dust'), hazards: this.live.blendClock('hazards') }, this.rig.camera, this.fx.cards);
     this.utilityAim.draw(this.world, this.world.terrain, this.hoverGround, hide || !playerCanAct(this.world));
     const meFrame = this.frames[playerVehicle(this.world).id];
     const listener = meFrame ? toMap(meFrame.pos) : playerVehicle(this.world).pos;

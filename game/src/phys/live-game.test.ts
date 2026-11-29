@@ -412,9 +412,9 @@ describe('LiveWorker', () => {
     expect(xs[0]).toBeGreaterThan(start);
   });
 
-  it('streams a command to the screen at the end of the next tick, with the patch count that confirms it', () => {
+  it('streams a command to the screen at the end of the next tick, with the patch count that confirms it, and sends nothing on a quiet tick between spread rules', () => {
     const { send, w } = worker();
-    send({ kind: 'live-tick', ms: 200, stick: GAS, questLanguage: language });
+    send({ kind: 'live-tick', ms: 250, stick: GAS, questLanguage: language });
     send({ kind: 'live-tick', ms: 50, stick: GAS, questLanguage: language });
     const quiet = entries().at(-1)!;
     const ordered = update(w, (d) => void (d.vehicles[0].weaponOrders = { gun: { targetId: w.vehicles[1].id, aim: 'body' } }));
@@ -424,6 +424,16 @@ describe('LiveWorker', () => {
     expect(quiet.stream).toBeNull();
     expect(last.stream!.patches).toBe(1);
     expect(last.stream!.ops.map((op) => op.path.join('/'))).toContain(`vehicles/${w.vehicles[0].id}/weaponOrders/gun`);
+  });
+
+  it('streams the world after a step that ran a spread rule, though nothing else happened', () => {
+    const { send } = worker();
+    send({ kind: 'live-tick', ms: 250, stick: GAS, questLanguage: language });
+    send({ kind: 'live-tick', ms: 50, stick: GAS, questLanguage: language });
+    send({ kind: 'live-tick', ms: 1000 / 60, stick: GAS, questLanguage: language });
+    const spread = entries().at(-1)!;
+    expect(spread.step % TURN_STEPS).toBe(spreadStep(LIVE_SPREAD[4]) + 1);
+    expect(spread.stream).not.toBeNull();
   });
 
   it('answers a pause with the synced world and step, and rejects a tick while paused', () => {

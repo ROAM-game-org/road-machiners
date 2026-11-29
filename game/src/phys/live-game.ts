@@ -39,6 +39,7 @@ export type LiveStepNews = {
   events: GameEvent[];
   closed: LiveSecondClosed[];
   opened: boolean;
+  spread: boolean;
   steps: number;
 };
 
@@ -89,7 +90,7 @@ export class LiveGame {
   }
 
   advance(steps: number, stick: Stick | null): LiveStepNews {
-    const news: LiveStepNews = { records: [], destroyed: [], crashes: [], breaks: [], sight: null, events: [], closed: [], opened: false, steps: 0 };
+    const news: LiveStepNews = { records: [], destroyed: [], crashes: [], breaks: [], sight: null, events: [], closed: [], opened: false, spread: false, steps: 0 };
     for (let i = 0; i < steps && this.canStep(); i++) {
       this.stepOnce(this.open ?? this.openSecond(news), stick, news);
       news.steps++;
@@ -176,6 +177,7 @@ export class LiveGame {
   }
 
   private stepOnce(second: OpenSecond, stick: Stick | null, news: LiveStepNews): void {
+    if (SPREAD_AT.has(second.step)) news.spread = true;
     this.runSlot(second);
     const playerId = this.w.player.vehicleId;
     const hand = this.handOf(stick);
@@ -304,6 +306,10 @@ export class LiveGame {
     this.open = null;
     return { removed: w.removed, result };
   }
+}
+
+function worldNews(news: LiveStepNews): boolean {
+  return news.opened || news.spread || news.records.length + news.destroyed.length + news.crashes.length + news.breaks.length + news.events.length > 0;
 }
 
 function movedBy(before: World, next: World): Set<string> {
@@ -659,7 +665,7 @@ export class LiveWorker {
 
   private entry(live: LiveGame, news: LiveStepNews): LiveStepEntry {
     const { records, destroyed, crashes, breaks, sight, events, opened } = news;
-    if (opened || records.length + destroyed.length + crashes.length + breaks.length + events.length > 0) this.newsSinceStream = true;
+    if (worldNews(news)) this.newsSinceStream = true;
     if (opened) this.removedSent.clear();
     const closed = news.closed.length > 0;
     return { step: this.step, frames: live.latestFrames(), records, destroyed, crashes, breaks, sight, events, opened, closedTurn: closed ? live.world.turn : null, stream: closed ? this.stream(live.world) : null };

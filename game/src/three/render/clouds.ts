@@ -15,9 +15,9 @@ export class CloudViews {
     this.root.add(this.dust.root, this.hazards.root);
   }
 
-  update(world: World, views: ReadonlyMap<string, VehicleView>, nowMs: number, clock: TurnClock | null, camera: THREE.Camera, cards: FxCards): void {
-    this.dust.update(world, world.terrain, nowMs, views, clock, camera);
-    this.hazards.update(world, world.terrain, views, nowMs, clock, camera);
+  update(world: World, views: ReadonlyMap<string, VehicleView>, nowMs: number, clocks: { dust: TurnClock | null; hazards: TurnClock | null }, camera: THREE.Camera, cards: FxCards): void {
+    this.dust.update(world, world.terrain, nowMs, views, clocks.dust, camera);
+    this.hazards.update(world, world.terrain, views, nowMs, clocks.hazards, camera);
     this.dust.draw(cards);
     this.hazards.draw(cards);
   }

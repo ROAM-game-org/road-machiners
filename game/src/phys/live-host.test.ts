@@ -170,3 +170,26 @@ it('asks the worker for at most one buffer of time after a long frame, so a stal
   expect(h.synced()).toBe(true);
   expect(h.world.turn).toBe(turn);
 });
+
+it('blends dust from the world before each dust move, restarting once a second and not on the streams in between', () => {
+  const h = host();
+  run(h, 60);
+  const progress: number[] = [];
+  let befores = 0;
+  let lastBefore: World | null = null;
+  for (let i = 0; i < 180; i++) {
+    h.frame(FRAME_MS, GAS, false);
+    const clock = h.blendClock('dust');
+    if (!clock) continue;
+    progress.push(clock.progress);
+    if (clock.before !== lastBefore) befores++;
+    lastBefore = clock.before;
+  }
+  expect(h.world.dustClouds.length).toBeGreaterThan(0);
+  const restarts = progress.slice(1).filter((p, i) => p < progress[i]).length;
+  expect(restarts).toBeGreaterThanOrEqual(2);
+  expect(restarts).toBeLessThanOrEqual(3);
+  expect(befores).toBe(restarts + 1);
+  expect(Math.max(...progress)).toBeGreaterThan(0.9);
+  expect(h.blendClock('hazards')).toBeNull();
+});

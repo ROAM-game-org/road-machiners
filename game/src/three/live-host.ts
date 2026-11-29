@@ -9,14 +9,20 @@ import { blendFrames, frameBend, headingOf, toMap, TURN_STEPS, type VehicleFrame
 import { applyWorldPatch, streamedWorld, bodyOf, worldPatch, type LiveBody, type LiveReply, type LiveRequest, type LiveStepEntry, type PatchOp, type WorldPatch, type WorldStream } from '../phys/live-game';
 import { applyObstacles, type LiveSight, type ObstacleSync, type TerrainReady, type TurnState } from '../phys/turn';
 import type { TimedRecord } from '../sim/timed-combat';
+import type { TurnClock } from './render/hazards';
 
-export type LiveFrameNews = { records: TimedRecord[]; destroyed: string[]; crashes: Crash[]; breaks: Break[]; sight: LiveSight | null; events: GameEvent[]; boundaries: number; worldChanged: boolean };
+export type LiveFrameNews = { records: TimedRecord[]; destroyed: string[]; crashes: Crash[]; breaks: Break[]; sight: LiveSight | null; events: GameEvent[]; boundaries: number; worldChanged: boolean; propsChanged: boolean };
 
 type Sample = { step: number; frame: VehicleFrame };
 type Bracket = { a: Sample; b: Sample; t: number };
 type SyncedReply = Extract<LiveReply, { kind: 'live-synced' }>;
 
 const RATE_LIMITS = { slowest: 0.25, fastest: 1.5 };
+
+export type BlendKind = 'dust' | 'weather' | 'hazards';
+const BLEND_LISTS: Record<BlendKind, ReadonlySet<string>> = { dust: new Set(['dustClouds']), weather: new Set(['weather']), hazards: new Set(['smoke', 'fields', 'flares', 'lines']) };
+const BLEND_KINDS = Object.keys(BLEND_LISTS) as BlendKind[];
+const PROP_LISTS: ReadonlySet<string> = new Set(['craters', 'salvage', 'broken']);
 const MOTION_FIELDS = new Set(['pos', 'heading', 'speed', 'bend', 'trail']);
 
 function changesMoreThanMotion(ops: readonly PatchOp[]): boolean {
@@ -36,7 +42,7 @@ function blended({ a, b, t }: Bracket): VehicleFrame {
 }
 
 function emptyNews(): LiveFrameNews {
-  return { records: [], destroyed: [], crashes: [], breaks: [], sight: null, events: [], boundaries: 0, worldChanged: false };
+  return { records: [], destroyed: [], crashes: [], breaks: [], sight: null, events: [], boundaries: 0, worldChanged: false, propsChanged: false };
 }
 
 function mergeSight(into: LiveSight | null, more: LiveSight | null): LiveSight | null {
@@ -53,6 +59,7 @@ export class LiveHost {
   private syncedObstacles: Obstacle[];
   private readonly queue: LiveStepEntry[] = [];
   private readonly samples = new Map<string, Sample[]>();
+  private readonly blends = new Map<BlendKind, { before: World; step: number }>();
   private newest = 0;
   private closedTurn: number;
   private readonly unanswered: number[] = [];
@@ -96,6 +103,13 @@ export class LiveHost {
 
   synced(): boolean {
     return this.inSync;
+  }
+
+  blendClock(kind: BlendKind): TurnClock | null {
+    const blend = this.blends.get(kind);
+    if (!blend) return null;
+    const progress = Math.min(1, Math.max(0, (this.clock - blend.step) / TURN_STEPS));
+    return { before: blend.before, progress, moved: true, hookedLines: new Set(this.world_.lines.map((l) => l.id)) };
   }
 
   turnClock(): number {
@@ -272,7 +286,7 @@ export class LiveHost {
     news.sight = mergeSight(news.sight, entry.sight);
     if (entry.events.length > 0) this.adopt({ ...this.confirmed, events: [...this.confirmed.events, ...entry.events] });
     if (entry.sight) this.explore(entry.sight);
-    if (entry.stream) this.adoptStream(entry.stream, news);
+    if (entry.stream) this.adoptStream(entry.stream, entry.step, news);
     if (entry.closedTurn === null) return;
     this.closedTurn = entry.closedTurn;
     this.removedLast = this.removedNow;
@@ -296,13 +310,19 @@ export class LiveHost {
     for (const tiles of sight.tiles) for (const t of tiles) explored[t] = 1;
   }
 
-  private adoptStream(stream: WorldStream, news: LiveFrameNews): void {
+  private adoptStream(stream: WorldStream, step: number, news: LiveFrameNews): void {
+    this.noteBlends(stream.ops, step);
     const world = streamedWorld(this.confirmed, stream.ops);
     this.syncedObstacles = applyObstacles(this.syncedObstacles, stream.obstacles);
     this.dropAcked(stream.patches);
     this.removedNow.push(...stream.removed);
     this.adopt({ ...world, removed: [...this.removedLast, ...this.removedNow], obstacles: this.syncedObstacles });
+    if (stream.obstacles.kind !== 'same' || stream.ops.some((op) => PROP_LISTS.has(String(op.path[0])))) news.propsChanged = true;
     if (changesMoreThanMotion(stream.ops) || stream.removed.length > 0 || stream.obstacles.kind !== 'same') news.worldChanged = true;
+  }
+
+  private noteBlends(ops: readonly PatchOp[], step: number): void {
+    for (const kind of BLEND_KINDS) if (ops.some((op) => BLEND_LISTS[kind].has(String(op.path[0])))) this.blends.set(kind, { before: this.world_, step });
   }
 
   private dropAcked(applied: number): void {
