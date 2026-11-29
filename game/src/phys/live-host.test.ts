@@ -15,7 +15,7 @@ class FakeWorker {
   static last: FakeWorker;
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onerror: ((event: { message: string }) => void) | null = null;
-  readonly posted: { kind: string }[] = [];
+  readonly posted: { kind: string; ms?: number }[] = [];
   private terrain: World['terrain'] | null = null;
   private readonly inner = new LiveWorker((reply) => this.onmessage?.({ data: structuredClone(reply) }), null);
 
@@ -152,4 +152,21 @@ it('keeps a truck removed mid-second in the removed list through the next second
   expect(ids()).toContain(other);
   untilBoundary();
   expect(ids()).not.toContain(other);
+});
+
+it('asks the worker for at most one buffer of time after a long frame, so a stall never piles up seconds of steps to play out on pause', () => {
+  const h = host();
+  run(h, 30);
+  const fake = FakeWorker.last;
+  const ticks = () => fake.posted.filter((r) => r.kind === 'live-tick').map((r) => r.ms);
+  const before = ticks().length;
+  h.frame(2000, GAS, false);
+  const sent = ticks().slice(before);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toBeCloseTo((BUFFER * 1000) / 60);
+  run(h, 5, true);
+  const turn = h.world.turn;
+  run(h, 90, true);
+  expect(h.synced()).toBe(true);
+  expect(h.world.turn).toBe(turn);
 });

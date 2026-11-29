@@ -536,7 +536,7 @@ export function bodyOf(w: World): LiveBody {
   return body;
 }
 
-export function shadowOf(w: World): Rec {
+function shadowOf(w: World): Rec {
   const { terrain: _terrain, obstacles: _obstacles, events: _events, removed: _removed, player, ...rest } = w;
   const { explored, ...seen } = player;
   const copy = structuredClone({ ...rest, player: seen }) as Rec;
@@ -544,7 +544,7 @@ export function shadowOf(w: World): Rec {
   return copy;
 }
 
-export function streamOps(shadow: Rec, w: World): PatchOp[] {
+function streamOps(shadow: Rec, w: World): PatchOp[] {
   const ops: PatchOp[] = [];
   diffFields(shadow, w as unknown as Rec, [], ops);
   for (const op of ops) applyOp(shadow, op.remove ? op : { path: op.path, value: structuredClone(op.value) });

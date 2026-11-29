@@ -152,10 +152,12 @@ export class LiveHost {
   }
 
   private sendTick(realMs: number, stick: Stick | null): void {
-    const waiting = this.unanswered.reduce((sum, ms) => sum + ms, 0);
-    if (waiting > 0 && waiting + realMs > (this.buffer() * 1000) / PHYSICS.stepsPerSecond) return;
-    this.unanswered.push(realMs);
-    this.post({ kind: 'live-tick', ms: realMs, stick, questLanguage: currentQuestLanguage() });
+    const bufferMs = (this.buffer() * 1000) / PHYSICS.stepsPerSecond;
+    const ms = Math.min(realMs, bufferMs);
+    const waiting = this.unanswered.reduce((sum, sent) => sum + sent, 0);
+    if (waiting > 0 && waiting + ms > bufferMs) return;
+    this.unanswered.push(ms);
+    this.post({ kind: 'live-tick', ms, stick, questLanguage: currentQuestLanguage() });
   }
 
   private post(request: LiveRequest): void {
