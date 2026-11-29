@@ -24,6 +24,7 @@ export const PAD = {
   zoomStep: 240,
   radialPick: 0.5,
   targetRefreshMs: 150,
+  worldRefreshMs: 500,
 };
 
 declare const __SFX_BYTES__: Record<string, number>;

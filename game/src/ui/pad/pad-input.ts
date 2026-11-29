@@ -1,6 +1,6 @@
 import { PAD } from "../../config";
 import { setPadMode } from "../input-mode";
-import { controlTargets, itemInHand, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, storyOnTop, screensNow, besideSidePanel, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, canScroll, pressKey, scrollAt, sendKey, stepTab, uncovered, zoomAt } from "./pad-dom";
+import { controlTargets, itemInHand, emulatePadCapture, hoverAt, landingTarget, openingTarget, sameScreens, storyOnTop, screensNow, besideSidePanel, type ScreenMark, PadDrag, PadPress, PadRadial, PadReticle, pressKey, scrollAt, sendKey, stepTab, uncovered, zoomAt, scrollList, within } from "./pad-dom";
 import {
   choiceKey,
   cycledTarget,
@@ -25,6 +25,7 @@ import {
   type PadPlace,
   type PadTarget,
   type Point,
+  type Rect,
 } from "./pad-model";
 
 export type PadWorld = {
@@ -56,6 +57,8 @@ export class PadInput {
   private place: PadPlace = "screen";
   private controls: PadTarget[] = [];
   private controlsAt = -Infinity;
+  private hoveredAt = -Infinity;
+  private covered: ReadonlySet<string> = new Set();
   private targets: PadTarget[] = [];
   private stuck: string | null = null;
   private lost: PadTarget | null = null;
@@ -137,12 +140,16 @@ export class PadInput {
   private refresh(now: number): void {
     const place = this.placeNow();
     const moved = place !== this.place;
-    if (moved || now - this.controlsAt >= PAD.targetRefreshMs) this.refreshControls(now);
+    if (moved || now - this.controlsAt >= this.refreshEvery(place)) this.refreshControls(now);
     this.targets = this.targetsIn(place);
     if (moved || this.entering) this.arrive(place, moved);
     this.place = place;
     this.reticle.clickLabel(CLICK_LABEL[place], this.turnLabel());
     this.follow();
+  }
+
+  private refreshEvery(place: PadPlace): number {
+    return place === "world" ? PAD.worldRefreshMs : PAD.targetRefreshMs;
   }
 
   private turnLabel(): string | null {
@@ -156,6 +163,7 @@ export class PadInput {
   private refreshControls(now: number): void {
     this.controls = controlTargets((node) => node === this.world?.surface);
     this.controlsAt = now;
+    this.covered = this.coveredTargets();
     const screens = screensNow();
     if (screens.length > this.screens.length && this.placeNow() === "world") this.entering = true;
     this.screens = screens;
@@ -176,8 +184,13 @@ export class PadInput {
 
   private targetsIn(place: PadPlace): PadTarget[] {
     if (place !== "world" || !this.world) return this.controls;
+    return [...this.world.targets().filter((target) => !this.covered.has(target.key)), ...this.controls];
+  }
+
+  private coveredTargets(): ReadonlySet<string> {
+    if (!this.world || this.placeNow() !== "world") return new Set();
     const surface = this.world.surface;
-    return [...this.world.targets().filter((target) => uncovered(target, surface)), ...this.controls];
+    return new Set(this.world.targets().filter((target) => !uncovered(target, surface)).map((target) => target.key));
   }
 
   private arrive(place: PadPlace, moved: boolean): void {
@@ -215,7 +228,7 @@ export class PadInput {
 
   private loseStuck(): void {
     this.stuck = null;
-    if (this.place !== "screen") return;
+    if (this.place !== "screen" || this.press.pressing()) return;
     this.lost = sameScreens(this.stuckScreens, this.screens) ? this.stuckTarget : null;
     this.relanding = true;
   }
@@ -250,7 +263,7 @@ export class PadInput {
     this.stuckTarget = target;
     this.stuckScreens = this.screens;
     this.reticle.place({ x: target.x, y: target.y }, true);
-    this.hover();
+    this.carry(target);
   }
 
   private runEdges(edges: PadEdges): void {
@@ -315,12 +328,34 @@ export class PadInput {
   }
 
   private jump(direction: Point): void {
-    const from = this.stuck !== null && this.stuckTarget ? this.stuckTarget : this.reticle.where();
-    const near = targetToward(from, this.targets, direction);
-    if (near) return this.moveTo(near);
     const nudge = direction.y * SCROLL_NUDGE_PX;
-    const far = canScroll(this.reticle.where(), nudge) ? null : targetToward(from, this.targets, direction, true);
-    if (far) return this.moveTo(far);
+    const list = scrollList(this.reticle.where(), nudge);
+    if (list) return this.stepList(direction, list, nudge);
+    const near = this.toward(direction, this.targets) ?? this.toward(direction, this.targets, true);
+    if (near) return this.moveTo(near);
+    this.scroll(nudge);
+  }
+
+  private stepList(direction: Point, list: Rect, nudge: number): void {
+    if (this.stepInside(direction, list)) return;
+    this.scroll(nudge);
+    this.refreshControls(this.last);
+    this.targets = this.targetsIn(this.place);
+    this.stepInside(direction, list);
+  }
+
+  private stepInside(direction: Point, list: Rect): boolean {
+    const near = this.toward(direction, this.targets.filter((t) => within(list, t)));
+    if (near) this.moveTo(near);
+    return near !== null;
+  }
+
+  private toward(direction: Point, targets: readonly PadTarget[], wide = false): PadTarget | null {
+    const stuck = this.stuck === null ? undefined : this.targets.find((t) => t.key === this.stuck);
+    return targetToward(stuck ?? this.reticle.where(), targets, direction, wide);
+  }
+
+  private scroll(nudge: number): void {
     scrollAt(this.reticle.where(), nudge);
     this.controlsAt = -Infinity;
   }
@@ -391,8 +426,7 @@ export class PadInput {
     const over = nearestTarget(at, this.targets, 0);
     const next = movedCursor(at, { stick: left, dtMs: dt, pxPerS: PAD.cursorPxPerS, slowNear: PAD.cursorSlowNear, bounds: { width: window.innerWidth, height: window.innerHeight } }, over);
     this.reticle.place(next, nearestTarget(next, this.targets, 0) !== null);
-    if (this.press.pressing()) return this.press.move(next);
-    this.hover();
+    this.carry(next);
   }
 
   private rest(): void {
@@ -411,7 +445,9 @@ export class PadInput {
   }
 
   private hoverInWorld(): void {
-    if (this.place === "world") this.hover();
+    if (this.place !== "world" || this.last - this.hoveredAt < PAD.targetRefreshMs) return;
+    this.hoveredAt = this.last;
+    this.hover();
   }
 
   private steerView(frame: PadFrame, dt: number): void {
@@ -425,6 +461,11 @@ export class PadInput {
 
   private hover(): void {
     if (!this.press.pressing()) hoverAt(this.reticle.where());
+  }
+
+  private carry(at: Point): void {
+    if (this.press.pressing()) return this.press.move(at);
+    this.hover();
   }
 }
 

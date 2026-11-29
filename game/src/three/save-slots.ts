@@ -75,9 +75,17 @@ function savedMode(world: SavedWorld | undefined): GameModeId | null {
   return isMode(mode) ? mode : null;
 }
 
-export function listSaves(slots: SaveSlots, count: number): SlotInfo[] {
+function listedSlots(slots: SaveSlots, count: number): SlotId[] {
   const wanted = new Set(manualSlots(count));
-  const infos = slots.ids().filter((slot) => wanted.has(slot) || autosaveOf(slot) !== null).map((slot) => infoOf(slot, slots.get(slot)));
+  return slots.ids().filter((slot) => wanted.has(slot) || autosaveOf(slot) !== null);
+}
+
+export function hasListedSave(slots: SaveSlots, count: number): boolean {
+  return listedSlots(slots, count).length > 0;
+}
+
+export function listSaves(slots: SaveSlots, count: number): SlotInfo[] {
+  const infos = listedSlots(slots, count).map((slot) => infoOf(slot, slots.get(slot)));
   return infos.sort((a, b) => b.savedAt - a.savedAt);
 }
 

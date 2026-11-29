@@ -1,7 +1,7 @@
 import { t, verbatim } from "../../text/msg";
 import { fromHand } from "../control-sound";
 import { el, moveTo } from "../dom";
-import { radialRadii, radialSpot, type PadKey, type PadTarget, type Point, type RadialEntry } from "./pad-model";
+import { radialRadii, radialSpot, type PadKey, type PadTarget, type Point, type RadialEntry, type Rect } from "./pad-model";
 
 export const PAD_POINTER_ID = 7331;
 const DRAG_POINTER_ID = 7332;
@@ -213,8 +213,37 @@ function pointer(type: string, at: Point, init: PointerEventInit): PointerEvent 
   return new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, clientX: at.x, clientY: at.y, isPrimary: true, ...init });
 }
 
+let hovered: Element | null = null;
+
+function mouse(type: string, at: Point, init: PointerEventInit = {}): PointerEvent {
+  return pointer(type, at, { pointerType: "mouse", pointerId: 1, buttons: 0, ...init });
+}
+
+function lineOf(node: Element | null): Element[] {
+  const line: Element[] = [];
+  for (let at = node; at; at = at.parentElement) line.push(at);
+  return line;
+}
+
+function boundary(type: string, at: Point, nodes: readonly Element[], keep: ReadonlySet<Element>): void {
+  for (const node of nodes) if (!keep.has(node)) node.dispatchEvent(mouse(type, at, { bubbles: false }));
+}
+
+function crossInto(node: Element, at: Point): void {
+  if (node === hovered) return;
+  const left = lineOf(hovered);
+  const entered = lineOf(node);
+  hovered?.dispatchEvent(mouse("pointerout", at, { relatedTarget: node }));
+  boundary("pointerleave", at, left, new Set(entered));
+  node.dispatchEvent(mouse("pointerover", at, { relatedTarget: hovered }));
+  boundary("pointerenter", at, [...entered].reverse(), new Set(left));
+  hovered = node;
+}
+
 export function hoverAt(at: Point): void {
-  under(at).dispatchEvent(pointer("pointermove", at, { pointerType: "mouse", pointerId: 1, buttons: 0 }));
+  const node = under(at);
+  crossInto(node, at);
+  node.dispatchEvent(mouse("pointermove", at));
 }
 
 export class PadPress {
@@ -308,10 +337,18 @@ export function uncovered(at: Point, surface: Element): boolean {
   return document.elementFromPoint(at.x, at.y) === surface;
 }
 
-export function canScroll(at: Point, dy: number): boolean {
+function canScroll(at: Point, dy: number): boolean {
   const scroller = scrollerOf(under(at));
   if (!scroller || dy === 0) return false;
   return dy > 0 ? scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1 : scroller.scrollTop > 0;
+}
+
+export function scrollList(at: Point, dy: number): Rect | null {
+  return canScroll(at, dy) ? scrollerOf(under(at))!.getBoundingClientRect() : null;
+}
+
+export function within(rect: Rect, at: Point): boolean {
+  return at.x >= rect.left && at.x <= rect.right && at.y >= rect.top && at.y <= rect.bottom;
 }
 
 export function scrollAt(at: Point, dy: number): void {
@@ -350,6 +387,7 @@ export class PadReticle {
   private capText = "";
   private at: Point = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
   private onTarget = false;
+  private drawn: Point | null = null;
 
   constructor() {
     this.node.append(this.cap);
@@ -377,7 +415,8 @@ export class PadReticle {
   }
 
   draw(): void {
-    moveTo(this.node, this.at.x, this.at.y);
+    if (this.drawn?.x !== this.at.x || this.drawn.y !== this.at.y) moveTo(this.node, this.at.x, this.at.y);
+    this.drawn = this.at;
     this.node.classList.toggle("on-target", this.onTarget);
   }
 

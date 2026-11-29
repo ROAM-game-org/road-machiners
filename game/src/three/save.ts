@@ -22,7 +22,7 @@ import { stockOldSpots } from '../sim/salvage';
 import { checkCompanies } from '../sim/companies';
 import { checkRigs } from '../sim/rig';
 import { clockOf } from '../sim/sun';
-import { autosaveSlot, envelopeRunId, listSaves, manualSlots, requestBoot, slotLabel, type BootRequest, type SlotId } from './save-slots';
+import { autosaveSlot, envelopeRunId, hasListedSave, listSaves, manualSlots, requestBoot, slotLabel, type BootRequest, type SlotId } from './save-slots';
 import type { SaveSlots } from './save-db';
 import { reloadPage, reportError } from './crash';
 import { CONFIG, GAME_VERSION } from '../config';
@@ -460,7 +460,7 @@ export function saveStore(slots: SaveSlots, log: RunLog, session: Storage, world
   return {
     list: () => listSaves(slots, slotCount),
     manualSlots: () => manualSlots(slotCount),
-    hasSave: () => listSaves(slots, slotCount).length > 0,
+    hasSave: () => hasListedSave(slots, slotCount),
     mode: () => world().setup.mode,
     save: (slot: SlotId) => writeSave(slots, slot, world(), runId, Date.now(), savedLog?.()),
     reboot: (request: BootRequest) => {

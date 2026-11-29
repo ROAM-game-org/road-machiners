@@ -139,7 +139,7 @@ async function radialSwitchesLights(pad) {
   if ((await pad.world()).headlights === lights) pad.fail('the radial Lights entry did not switch the headlights');
 }
 
-const HORN_ON_RADIAL = [-0.71, -0.71, 0, 0];
+const HORN_ON_RADIAL = [-1, 0, 0, 0];
 
 async function radialHonks(pad) {
   await pad.setButton('y', true);
@@ -179,7 +179,7 @@ async function tipClosesWhenTheReticleLeavesForTheWorld(pad) {
   if (await tip.isVisible()) pad.fail('the tip stayed after the reticle left for the world');
 }
 
-const JOURNAL_ON_RADIAL = [-0.97, 0.22, 0, 0];
+const JOURNAL_ON_RADIAL = [-0.71, 0.71, 0, 0];
 
 async function radialShowsJournal(pad) {
   await pad.setButton('y', true);
@@ -259,7 +259,7 @@ async function optionsKeepsTheReticle(pad) {
 }
 
 async function aSetsRoute(pad) {
-  await pad.steerTo(pad.size.width / 2 + 120, pad.size.height / 2 - 90);
+  await pad.steerTo(pad.size.width / 2 + 200, pad.size.height / 2 + 20);
   await pad.press('rt');
   await pad.page.waitForTimeout(300);
   if ((await pad.world()).order === null) pad.fail('RT on the ground set no order');
@@ -339,6 +339,7 @@ async function heldADragsAnItem(pad) {
   await pad.frames(2);
   if (!(await pad.page.locator('.inv-ghost').isVisible())) pad.fail('holding A on an item did not pick it up');
   await pad.tilt([0.6, 0, 0, 0], 6);
+  await dpadCarriesTheItem(pad);
   await turnsTheDraggedItem(pad);
   await pad.setButton('a', false);
   await pad.frames(3);
@@ -347,7 +348,51 @@ async function heldADragsAnItem(pad) {
   await pad.frames(3);
 }
 
-const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialHonks, dpadStepsSpeed, tipClosesWhenTheReticleLeavesForTheWorld, radialShowsJournal, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
+async function partTipClosesWhenTheReticleLeaves(pad) {
+  const box = await pad.page.locator('.truck-stack .condition-hit').boundingBox();
+  const tip = pad.page.locator('.truck-stack .condition-tip');
+  let shown = false;
+  for (const down of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+    await pad.steerTo(box.x + box.width / 2, box.y + box.height * down);
+    await pad.frames(4);
+    shown = await tip.isVisible();
+    if (shown) break;
+  }
+  if (!shown) return pad.fail('the reticle on the truck drawing showed no part tip, so its closing went unchecked');
+  const view = pad.page.viewportSize();
+  await pad.steerTo(view.width * 0.5, view.height * 0.4);
+  await pad.frames(6);
+  if (await tip.isVisible()) pad.fail('the part tip stayed after the reticle left the truck drawing');
+}
+
+async function dpadCarriesTheItem(pad) {
+  const ghost = () => pad.page.locator('.inv-ghost').boundingBox();
+  const from = await ghost();
+  await pad.press('down');
+  await pad.frames(4);
+  const to = await ghost();
+  if (Math.hypot(to.x - from.x, to.y - from.y) < 8) pad.fail('D-pad moved the reticle and left the dragged item behind');
+}
+
+async function termTipOpensUnderTheReticle(pad) {
+  await pad.page.evaluate(async () => {
+    const { TermTip } = await import('/src/ui/quest-text.ts');
+    const { TERM_IDS } = await import('/src/data/locals.ts');
+    const holder = document.createElement('div');
+    holder.id = 'term-fixture';
+    holder.style.cssText = 'position:absolute;left:300px;top:200px;z-index:99999;pointer-events:auto';
+    holder.innerHTML = `<span class="qt-term" tabindex="0" data-term="${TERM_IDS[0]}">Term</span>`;
+    document.querySelector('#ui').append(holder);
+    new TermTip(holder);
+  });
+  const box = await pad.page.locator('#term-fixture .qt-term').boundingBox();
+  await pad.steerTo(box.x + box.width / 2, box.y + box.height / 2);
+  await pad.frames(6);
+  if (!(await pad.page.locator('.term-tip:visible').count())) pad.fail('the reticle on a story term showed no tooltip');
+  await pad.page.evaluate(() => document.querySelector('#term-fixture').remove());
+}
+
+const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialHonks, dpadStepsSpeed, tipClosesWhenTheReticleLeavesForTheWorld, termTipOpensUnderTheReticle, partTipClosesWhenTheReticleLeaves, radialShowsJournal, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
 
 async function bClosesTipFirst(pad) {
   const tip = pad.page.locator('.panel.tip');
@@ -511,6 +556,55 @@ async function enterTown(pad) {
   return town.isVisible();
 }
 
+const ROW_JUMP_PX = 200;
+const MARKET_PRESSES = 8;
+
+const OPEN_MARKET = async () => {
+  const g = window.__ROAM__;
+  const cheats = await import('/src/sim/cheats.ts');
+  const { setWorldVar } = await import('/src/sim/quests.ts');
+  const { TOWN_SCENES } = await import('/src/data/quests.ts');
+  const world = g.state;
+  world.player.quests.session = null;
+  world.player.quests.live = null;
+  for (const scene of TOWN_SCENES) setWorldVar(world, scene.gate, true);
+  g.apply(cheats.teleport(world, cheats.placeSpot(world, 'bowl')));
+  g.hud.tips.setOn(false);
+  g.screens.town.open();
+  document.querySelector('.town-page [data-town-go="market"]').click();
+};
+
+async function marketListScrollsBeforeLeaving(width, height) {
+  const page = await openGame(width, height);
+  const pad = new PadDriver(page, `${width}x${height}-market`, failures, { width, height });
+  await pad.press('x');
+  await page.evaluate(OPEN_MARKET);
+  await pad.frames(20);
+  await walkTheMarketList(pad);
+  await page.close();
+}
+
+async function walkTheMarketList(pad) {
+  const row = pad.page.locator('.town-page button', { hasText: '+1' }).first();
+  const first = await row.boundingBox();
+  await pad.steerTo(first.x + first.width / 2, first.y + first.height / 2);
+  await pad.frames(4);
+  let last = await pad.reticle();
+  for (let i = 0; i < MARKET_PRESSES; i++) {
+    await pad.press('down');
+    await pad.frames(4);
+    const now = await pad.reticle();
+    const moved = Math.hypot(now.x - last.x, now.y - last.y);
+    if (moved > ROW_JUMP_PX) return pad.fail(`D-pad down in the market list jumped ${Math.round(moved)} px`);
+    last = now;
+  }
+  const scrolled = await row.evaluate((node) => {
+    for (let at = node.parentElement; at; at = at.parentElement) if (at.scrollTop > 0) return true;
+    return false;
+  });
+  if (!scrolled) pad.fail('D-pad down never scrolled the market list');
+}
+
 async function townPageLandsTheReticle(width, height) {
   const page = await openGame(width, height);
   const pad = new PadDriver(page, `${width}x${height}-town`, failures, { width, height });
@@ -573,6 +667,7 @@ async function check(width, height) {
   await storyPagesKeepTheReticle(width, height);
   await lootScreenFitsAndReachesTakeAll(width, height);
   await townPageLandsTheReticle(width, height);
+  await marketListScrollsBeforeLeaving(width, height);
   await callLandsOnFirstReply(width, height);
 }
 

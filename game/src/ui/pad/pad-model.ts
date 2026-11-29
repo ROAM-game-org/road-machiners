@@ -164,6 +164,7 @@ export const RADIAL_ENTRIES: readonly RadialEntry[] = [
   { code: "KeyQ", key: "q", label: "help.does.autoFire" },
   { code: "KeyJ", key: "j", label: "help.does.journal" },
   { code: "KeyH", key: "h", label: "hud.horn" },
+  { code: "KeyI", key: "i", label: "help.does.inventory" },
 ];
 
 export type Point = { x: number; y: number };

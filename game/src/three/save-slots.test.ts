@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { resolve } from '../text/resolve';
-import { autosaveOf, autosaveSlot, envelopeRunId, isSlotId, listSaves, manualSlots, requestBoot, savedGroups, slotKey, slotLabel, takeBootRequest } from './save-slots';
+import { autosaveOf, autosaveSlot, envelopeRunId, hasListedSave, isSlotId, listSaves, manualSlots, requestBoot, savedGroups, slotKey, slotLabel, takeBootRequest } from './save-slots';
 import { memoryBackend, SaveSlots } from './save-db';
 
 function makeStorage(): Storage {
@@ -123,5 +123,16 @@ describe('save slots', () => {
 
     expect(() => takeBootRequest(session, 'roam.save')).toThrow();
     expect(session.getItem('roam.save.boot')).toBeNull();
+  });
+});
+
+describe('hasListedSave', () => {
+  it('answers without copying any saved game', async () => {
+    const slots = makeSlots();
+    const copies = vi.spyOn(slots, 'get');
+    expect(hasListedSave(slots, 3)).toBe(false);
+    await slots.put(autosaveSlot('auto', 'run-a'), { savedAt: 1, world: { turn: 1 } });
+    expect(hasListedSave(slots, 3)).toBe(true);
+    expect(copies).not.toHaveBeenCalled();
   });
 });
