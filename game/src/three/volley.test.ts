@@ -13,7 +13,7 @@ import { PHYSICS } from "../data/physics";
 import { loadDamageNumbersSetting } from "../ui/damage-numbers-setting";
 import type { TimedFlight } from "../sim/timed-combat";
 import { bodyOf } from "../sim/body";
-import { breakEmphasis, CollisionCues, collisionSteps, fireSteps, hookLine, scoreEventMs, planShot, playCrashes, playShotFx, playUtilitySounds, playVolley, posesOf, spreadOver, type CombatHost, type Gun, type PlannedRound, type Shot, type TurnPoses, type VolleyHost } from "./volley";
+import { breakEmphasis, CollisionCues, collisionSteps, fireSteps, hookLine, scoreEventMs, planShot, playCrashes, playShotFx, playUtilitySounds, playVolley, posesOf, spreadOver, targetsShotBy, type CombatHost, type Gun, type PlannedRound, type Shot, type TurnPoses, type VolleyHost } from "./volley";
 
 const hit = (a: string, b: string): GameEvent => ({ t: "collision", a, b, impact: 3, hitsA: [], hitsB: [] });
 const crash = (a: string, b: string, step: number) => ({ a, b, impact: 5, step }) as Crash;
@@ -887,5 +887,16 @@ describe("spreadOver", () => {
 describe("hookLine", () => {
   it("ignores a hook that lands after the turn has ended", () => {
     expect(() => hookLine(emptyWorld(), null, "v1", "harpoon")).not.toThrow();
+  });
+});
+
+describe("targets shot by one truck", () => {
+  it("holds every truck that truck shot this turn and no one else's targets", () => {
+    const shot = (shooter: string, target: string) => ({ t: "shot", shooter, weapon: "mg", target, aim: "center", chance: 1, damageChance: 1, side: "front", rounds: [] }) as unknown as GameEvent;
+    const events = [shot("me", "raider"), shot("raider", "me"), shot("me", "scout"), shot("me", "raider"), { t: "stall", vehicle: "scout" } as unknown as GameEvent];
+
+    expect([...targetsShotBy(events, "me")].sort()).toEqual(["raider", "scout"]);
+    expect([...targetsShotBy(events, "raider")]).toEqual(["me"]);
+    expect(targetsShotBy([], "me").size).toBe(0);
   });
 });
