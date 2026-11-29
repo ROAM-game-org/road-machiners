@@ -7,7 +7,7 @@ import { gaveUp, isDefeated, isKnockedOut, knockOutNpc } from './defeat';
 import { RULES } from '../data/rules';
 import { PHYSICS } from '../data/physics';
 import { filledLanes, heldPart, lanePoint, partLane, planBlast, planLane, sideToward, spansHold, walkLane, type FireSpan, type PartHit, type Round, type Side } from './armor';
-import { damagePart, haulerOf, playerVehicle, wholeDamage } from './damage';
+import { damagePart, haulerOf, isPlayerTruck, playerVehicle, wholeDamage } from './damage';
 import { presentedSpan, reachMeters, unitPose } from './rig';
 import { rollCabKnock, cabDamageThisTurn } from "./cab-knock";
 import { corePart, itemBulk, mountedItems, mountedParts } from './grid';
@@ -1055,10 +1055,14 @@ function clearOldWrecks(world: World): void {
 
 function canNpcEngage(world: World, v: Vehicle, target: Vehicle): boolean {
   if (!v.brain) return true;
-  if (target.faction === 'player' && isGroupTruck(world, v)) return true;
+  if (atRunWar(world, v, target)) return true;
   if (target.id in v.brain.attackers && !robs(world, v, target)) return true;
   if (fleesFrom(v, target) && !robs(world, v, target) && fightsAgainst(world, target, v)) return true;
   return opensFireOn(v.brain.goals, target);
+}
+
+function atRunWar(world: World, a: Vehicle, b: Vehicle): boolean {
+  return (isGroupTruck(world, a) && isPlayerTruck(world, b)) || (isGroupTruck(world, b) && isPlayerTruck(world, a));
 }
 
 function isGroupTruck(world: World, v: Vehicle): boolean {
@@ -1094,7 +1098,7 @@ function opensFireOn(goals: NpcActivity[], target: Vehicle): boolean {
 }
 
 function autoFireAllows(world: World, v: Vehicle, target: Vehicle): boolean {
-  return v.id !== world.player.vehicleId || inCombatWith(world, v, target);
+  return v.id !== world.player.vehicleId || inCombatWith(world, v, target) || atRunWar(world, v, target);
 }
 
 export function autoOrders(world: World, v: Vehicle): void {

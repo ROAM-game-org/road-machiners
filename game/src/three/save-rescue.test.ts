@@ -269,8 +269,9 @@ describe('rescueSave', () => {
     expect(townAt(rescued.world)).not.toBeNull();
     expect(rescued.world.player.money).toBe(4321);
     expect(rescued.runId).toBe('old-run');
-    expect(savedRunId(slots.get('auto'))).toBe('old-run');
-    const loaded = loadWorld(slots, 'auto', TEST_MAP)!;
+    expect(slots.has('auto')).toBe(false);
+    expect(savedRunId(slots.get('auto-old-run'))).toBe('old-run');
+    const loaded = loadWorld(slots, 'auto-old-run', TEST_MAP)!;
     expect(loaded.player.xp).toBe(150);
     expect(loaded.player.ranks.driving).toBe(2);
     expect(playerVehicle(loaded).chassisId).toBe(KIT.chassis);
@@ -293,7 +294,7 @@ describe('rescueSave', () => {
     slots.put('auto', save);
     rescueSave(slots, 'auto', TEST_MAP, KIT, fresh, freshRun, 1000);
 
-    expect(loadWorld(slots, 'auto', TEST_MAP)!.setup).toEqual(save.world.setup);
+    expect(loadWorld(slots, 'auto-legacy-1337', TEST_MAP)!.setup).toEqual(save.world.setup);
   });
 
   it('resets bad world settings to their defaults and keeps the good ones', () => {
@@ -303,7 +304,7 @@ describe('rescueSave', () => {
     slots.put('auto', save);
     rescueSave(slots, 'auto', TEST_MAP, KIT, fresh, freshRun, 1000);
 
-    expect(loadWorld(slots, 'auto', TEST_MAP)!.setup.settings).toEqual({ damage: 1, fuelUse: 1.5, supplyUse: 1, enemyGearGrowth: 1 });
+    expect(loadWorld(slots, 'auto-legacy-1337', TEST_MAP)!.setup.settings).toEqual({ damage: 1, fuelUse: 1.5, supplyUse: 1, enemyGearGrowth: 1 });
   });
 
   it('gives a save from before world settings the default Roaming setup', () => {
@@ -326,7 +327,7 @@ describe('rescueSave', () => {
     slots.put('auto', save);
     const rescued = rescueSave(slots, 'auto', TEST_MAP, KIT, fresh, freshRun, 2000);
     expect(rescued?.world.player.quests).toEqual({ world: {}, local: {}, seen: {}, session: null, live: null });
-    expect(loadWorld(slots, 'auto', TEST_MAP)?.player.quests.session).toBeNull();
+    expect(loadWorld(slots, 'auto-legacy-1337', TEST_MAP)?.player.quests.session).toBeNull();
   });
 
   it('carries the notes and outcomes of a fitting chain and drops those of a quest the game raised past the save', () => {

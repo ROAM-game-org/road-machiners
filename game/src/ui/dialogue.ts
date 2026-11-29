@@ -184,6 +184,7 @@ export class DialoguePanel {
   constructor(private readonly host: DialogueHost, private readonly callKey: () => HTMLElement | null = () => null) {
     this.horn = new Horn(host);
     this.root.style.display = 'none';
+    this.root.setAttribute('role', 'dialog');
     this.root.addEventListener('click', () => this.root.classList.add('qt-done'));
     window.addEventListener('keydown', (e) => this.onKey(e), true);
   }
