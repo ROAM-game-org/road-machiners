@@ -94,10 +94,38 @@ function townPage(screen: Element): string {
   return screen.matches(".town-screen") ? (screen.querySelector("h2.quest-place")?.textContent ?? "") : "";
 }
 
+function isOwnWords(node: Element, text: Node): boolean {
+  const holder = text.parentElement;
+  return Boolean(text.textContent?.trim()) && !holder?.closest(".key") && holder?.closest(CONTROLS) === node;
+}
+
+function ownWords(node: Element, text: Node): DOMRect | null {
+  if (!isOwnWords(node, text)) return null;
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  const rect = range.getClientRects()[0];
+  return rect && shown(rect) ? rect : null;
+}
+
+function wordsOf(node: Element): DOMRect | null {
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    const rect = ownWords(node, text);
+    if (rect) return rect;
+  }
+  return null;
+}
+
+function aimAt(node: Element, rect: DOMRect): Point | null {
+  const words = wordsOf(node);
+  const spots = words ? [centreOf(words), centreOf(rect)] : [centreOf(rect)];
+  return spots.find((at) => reachable(node, at)) ?? null;
+}
+
 function controlTarget(node: Element): PadTarget | null {
   const rect = node.getBoundingClientRect();
-  const at = centreOf(rect);
-  if (!shown(rect) || !reachable(node, at)) return null;
+  const at = shown(rect) ? aimAt(node, rect) : null;
+  if (!at) return null;
   return { key: keyOf(node), kind: "control", x: at.x, y: at.y, r: Math.max(CONTROL_TARGET_PX, Math.min(rect.width, rect.height) / 2), label: node.textContent ?? "", rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom } };
 }
 

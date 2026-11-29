@@ -29,6 +29,7 @@ import {
 export type PadWorld = {
   open: () => boolean;
   menu: () => void;
+  cycleSpeed: () => void;
   targets: () => PadTarget[];
   surface: HTMLElement;
 };
@@ -38,6 +39,7 @@ type Gamepads = () => readonly (Gamepad | null)[];
 const DIRECTIONS: Partial<Record<PadButton, Point>> = { up: { x: 0, y: -1 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 const CYCLE: Partial<Record<PadButton, 1 | -1>> = { lb: -1, rb: 1 };
 const ZOOM: Partial<Record<PadButton, number>> = { up: -1, down: 1 };
+const WORLD_ACTIONS: Partial<Record<PadButton, "menu" | "cycleSpeed">> = { menu: "menu", right: "cycleSpeed" };
 const SCROLL_NUDGE_PX = 120;
 const CLICK_LABEL: Record<PadPlace, string> = { world: "RT", screen: "A" };
 const NAVIGATES: ReadonlySet<PadButton> = new Set(["up", "down", "left", "right", "lb", "rb"]);
@@ -281,7 +283,8 @@ export class PadInput {
   }
 
   private pressedInWorld(button: PadButton): void {
-    if (button === "menu") return this.openMenu();
+    const action = WORLD_ACTIONS[button];
+    if (action) return this.world?.[action]();
     const cycle = CYCLE[button];
     if (cycle) return this.cycleTrucks(cycle);
     const zoom = ZOOM[button];
@@ -292,10 +295,6 @@ export class PadInput {
   private pressWorldKey(button: PadButton): void {
     const key = padKeyOf(button, "world");
     if (key && !isStrayClick(button, this.tracker.frame())) pressKey(key);
-  }
-
-  private openMenu(): void {
-    this.world?.menu();
   }
 
   private zoom(step: number): void {

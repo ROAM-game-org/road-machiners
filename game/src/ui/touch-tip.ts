@@ -112,6 +112,7 @@ class HoverTip {
     const close = (): void => this.close();
     this.root.addEventListener("pointermove", (e) => this.move(e));
     this.root.addEventListener("pointerleave", close);
+    document.addEventListener("pointermove", (e) => this.root.contains(e.target as Node) || this.close());
     this.root.addEventListener("pointerdown", (e) => this.press(e), true);
     this.root.addEventListener("pointerup", () => (this.blocked = null), true);
     this.root.addEventListener("wheel", close, { passive: true, capture: true });
@@ -200,6 +201,7 @@ export function installTouchTips(root: HTMLElement, touch: () => boolean, extraS
   const surfaces = [root, ...extraSurfaces];
   let press: Press | null = null;
   let shown: HTMLElement | null = null;
+  let pinned = { x: 0, y: 0 };
   const close = (): void => {
     shown?.remove();
     shown = null;
@@ -210,7 +212,11 @@ export function installTouchTips(root: HTMLElement, touch: () => boolean, extraS
     shown = el("div", { class: "tooltip touch-tip", role: "tooltip" }, typeof content === "string" ? verbatim(content) : content);
     root.append(shown);
     root.setAttribute("data-pinned-tip", "");
+    pinned = { x, y };
     placeTip(shown, x, y);
+  };
+  const leave = (e: PointerEvent): void => {
+    if (shown && e.pointerType === "mouse" && Math.hypot(e.clientX - pinned.x, e.clientY - pinned.y) > TOUCH.slopPx) close();
   };
   const end = (): void => {
     if (press) clearTimeout(press.timer);
@@ -251,6 +257,7 @@ export function installTouchTips(root: HTMLElement, touch: () => boolean, extraS
   for (const surface of surfaces) surface.addEventListener("pointercancel", end);
   root.addEventListener("scroll", close, true);
   document.addEventListener("keydown", close);
+  document.addEventListener("pointermove", leave);
 }
 
 function placeTip(tip: HTMLElement, screenX: number, screenY: number): void {

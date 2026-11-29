@@ -154,6 +154,30 @@ async function radialHonks(pad) {
   if (!honked) pad.fail('picking Horn on the radial dash did not honk');
 }
 
+async function dpadRightCyclesSpeed(pad) {
+  const read = () => pad.page.locator('.knob-mark.on').textContent();
+  const first = await read();
+  const seen = [first];
+  for (let i = 0; i < 4; i++) {
+    await pad.press('right');
+    await pad.frames(4);
+    seen.push(await read());
+  }
+  if (new Set(seen).size !== 4 || seen[4] !== first) pad.fail(`D-pad right did not cycle the turn speed: ${seen.join(', ')}`);
+}
+
+async function tipClosesWhenTheReticleLeavesForTheWorld(pad) {
+  const knob = await pad.page.locator('.knob-key').boundingBox();
+  await pad.steerTo(knob.x + knob.width / 2, knob.y + knob.height / 2);
+  await pad.frames(10);
+  const tip = pad.page.locator('.touch-tip');
+  if (!(await tip.isVisible())) return pad.fail('the reticle on the speed knob showed no tip, so its closing went unchecked');
+  const view = pad.page.viewportSize();
+  await pad.steerTo(view.width * 0.4, view.height * 0.4);
+  await pad.frames(10);
+  if (await tip.isVisible()) pad.fail('the tip stayed after the reticle left for the world');
+}
+
 const JOURNAL_ON_RADIAL = [-0.97, 0.22, 0, 0];
 
 async function radialShowsJournal(pad) {
@@ -308,7 +332,7 @@ async function heldADragsAnItem(pad) {
   await pad.frames(3);
 }
 
-const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialHonks, radialShowsJournal, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
+const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialHonks, dpadRightCyclesSpeed, tipClosesWhenTheReticleLeavesForTheWorld, radialShowsJournal, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
 
 async function bClosesTipFirst(pad) {
   const tip = pad.page.locator('.panel.tip');

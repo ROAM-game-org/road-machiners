@@ -16,6 +16,7 @@ html.pad * {
   border-radius: 50%;
   box-shadow: 0 0 0 1px var(--pad-reticle-shade), inset 0 0 0 1px var(--pad-reticle-shade);
   pointer-events: none;
+  opacity: 0.9;
   transition: width 80ms, height 80ms, margin 80ms;
 }
 .pad-reticle::after {

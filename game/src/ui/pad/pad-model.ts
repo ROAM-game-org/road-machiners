@@ -104,7 +104,6 @@ const WORLD_KEYS: Partial<Record<PadButton, PadKey>> = {
   r3: { code: "KeyF", key: "f" },
   lt: { code: "Digit0", key: "0" },
   left: { code: "ArrowLeft", key: "ArrowLeft" },
-  right: { code: "ArrowRight", key: "ArrowRight" },
 };
 
 const SCREEN_KEYS: Partial<Record<PadButton, PadKey>> = {

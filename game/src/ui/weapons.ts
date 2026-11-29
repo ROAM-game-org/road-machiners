@@ -1,3 +1,4 @@
+import { CONFIG } from "../config";
 import { partDef } from "../data/parts";
 import { fireBlock, gunOf, hitOdds, type FireBlock } from "../sim/combat";
 import { gaveUp, isKnockedOut } from "../sim/defeat";
@@ -535,6 +536,11 @@ export class WeaponPanel extends WeaponOrders {
   render(): void {
     this.panel.update(weaponsViewOf(this.host));
     this.deck.update(deckViewOf(this.host));
+  }
+
+  cycleSpeed(): void {
+    this.goToSpeed((this.host.travelSpeedIndex() + 1) % CONFIG.travelSpeeds.length);
+    this.render();
   }
 
   stepTravelSpeed(delta: 1 | -1): void {
