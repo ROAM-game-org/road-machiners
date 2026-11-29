@@ -78,7 +78,7 @@ export function regionAt(g: CellGrid, c: number): number {
   const y = (c / g.n) | 0;
   const x = c - y * g.n;
   const l = g.local.atXY(x, y);
-  if (l === 0) return 0;
+  if (l === 0 || g.built[((y / g.side) | 0) * g.m + ((x / g.side) | 0)] === 0) return 0;
   return g.first[((y / g.coarse) | 0) * g.bn + ((x / g.coarse) | 0)] + l - 1;
 }
 
@@ -87,28 +87,73 @@ export function ensureFine(src: CellSource, c: number): void {
   if (src.grid.built[cell] === 0) ensureCell(src, cell);
 }
 
+const pendingCells = new WeakMap<CellGrid, Map<number, Iterator<void>>>();
+
 export function ensureCell(src: CellSource, cell: number): void {
   if (src.grid.built[cell] === 1) return;
+  const steps = cellSteps(src, cell);
+  while (!steps.next().done);
+}
+
+export function stepCell(src: CellSource, cell: number, until: number): boolean {
+  if (src.grid.built[cell] === 1) return true;
+  const steps = cellSteps(src, cell);
+  do if (steps.next().done) return true;
+  while (performance.now() < until);
+  return false;
+}
+
+export function finishPendingCells(src: CellSource): void {
+  for (const cell of [...(pendingCells.get(src.grid)?.keys() ?? [])]) ensureCell(src, cell);
+}
+
+function cellSteps(src: CellSource, cell: number): Iterator<void> {
+  const pending = pendingCells.get(src.grid) ?? new Map<number, Iterator<void>>();
+  pendingCells.set(src.grid, pending);
+  const steps = pending.get(cell) ?? buildCell(src, cell, () => pending.delete(cell));
+  pending.set(cell, steps);
+  return steps;
+}
+
+function* buildCell(src: CellSource, cell: number, done: () => void): Generator<void, void> {
   count('route-cell');
-  const order = buildRegions(src, cell);
-  const ids = src.grid.pieces.cells[cell];
+  const order = yield* regionSteps(src, cell);
+  done();
+  assignPieces(src.grid, cell, order);
+}
+
+function* regionSteps(src: CellSource, cell: number): Generator<void, { count: number; pieceOf: number[] }> {
+  const g = src.grid;
+  src.fill(cell);
+  yield;
+  const w = cellWindow(g, cell);
+  const queue = new Int32Array(g.coarse * g.coarse);
+  for (let by = w.y0 / g.coarse; by * g.coarse <= w.y1; by++)
+    for (let bx = w.x0 / g.coarse; bx * g.coarse <= w.x1; bx++) {
+      blockRegions(src, cell, by * g.bn + bx, queue);
+      yield;
+    }
+  g.built[cell] = 1;
+  linkCell(g, w);
+  return localPieces(g, cell);
+}
+
+function buildRegions(src: CellSource, cell: number): { count: number; pieceOf: number[] } {
+  const steps = regionSteps(src, cell);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+function assignPieces(g: CellGrid, cell: number, order: { count: number; pieceOf: number[] }): void {
+  const ids = g.pieces.cells[cell];
   if (ids.length !== order.count) throw new Error(`Route summary has ${ids.length} pieces in cell ${cell}, the map has ${order.count}. Run npm run routes:bake.`);
-  order.pieceOf.forEach((local, i) => (src.grid.regions.piece[src.grid.cellRegions[cell][i]] = ids[local]));
+  order.pieceOf.forEach((local, i) => (g.regions.piece[g.cellRegions[cell][i]] = ids[local]));
 }
 
 export function ensureAll(src: CellSource): void {
   for (let cell = 0; cell < src.grid.m * src.grid.m; cell++) ensureCell(src, cell);
-}
-
-function buildRegions(src: CellSource, cell: number): { count: number; pieceOf: number[] } {
-  const g = src.grid;
-  src.fill(cell);
-  const w = cellWindow(g, cell);
-  const queue = new Int32Array(g.coarse * g.coarse);
-  for (let by = w.y0 / g.coarse; by * g.coarse <= w.y1; by++) for (let bx = w.x0 / g.coarse; bx * g.coarse <= w.x1; bx++) blockRegions(src, cell, by * g.bn + bx, queue);
-  g.built[cell] = 1;
-  linkCell(g, w);
-  return localPieces(g, cell);
 }
 
 type BlockArea = { block: number; x0: number; y0: number; w: number; h: number; blocked: Uint8Array; local: Uint8Array; base: number; stride: number };
