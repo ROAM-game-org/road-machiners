@@ -10,7 +10,7 @@ import { outpostId } from "../sim/highway";
 import { askConfirm } from "./confirm-dialog";
 import { controls, metalLine, panelHead, textKey } from "./dash/skin";
 import { disabledWith, el, panel } from "./dom";
-import { CONFIRM_NEW_GAME, openNewGame, type NewGameActions } from "./new-game";
+import { openNewGame, type NewGameActions } from "./new-game";
 import { SavePanel, type SavePanelActions } from "./save-panel";
 import { distanceText } from "./units";
 
@@ -58,16 +58,15 @@ export class DeathScreen {
         runCaption(world) ?? metalLine(t("death.epitaph")),
         controls(
           textKey(t("menu.loadSave"), disabledWith(saved ? null : t("save.none"), () => this.savePanel.openLoad())),
-          world.chaosHighway ? textKey(t("death.restartRun"), { onclick: () => void this.restart(world) }) : null,
+          world.chaosHighway ? textKey(t("death.restartRun"), { onclick: () => this.restart(world) }) : null,
           textKey(t("menu.newGame"), { onclick: () => openNewGame(this.actions.newGame, () => {}) }),
         ),
       ),
     );
   }
 
-  private async restart(world: World): Promise<void> {
+  private restart(world: World): void {
     const { newGame } = this.actions;
-    if (!(await askConfirm({ question: CONFIRM_NEW_GAME, yes: t("death.restartRun") }))) return;
     newGame.requestBoot({ new: world.setup, intro: restartsWithStory(world) });
     newGame.reload();
   }

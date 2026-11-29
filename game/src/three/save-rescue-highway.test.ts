@@ -16,6 +16,7 @@ import { loadWorld, SaveError } from './save';
 import { memoryBackend, SaveSlots } from './save-db';
 import { FIRST_TINY, FOLDED_AND_TINY_STEPS, type SavedJson } from './save-migrations';
 import { readCarried, rescueSave } from './save-rescue';
+import { autosaveSlot } from './save-slots';
 import MID_STRETCH from './save-fixtures/highway-3-mid-stretch.json';
 import PAID from './save-fixtures/highway-3-paid.json';
 
@@ -98,7 +99,7 @@ describe('rescueSave on a Chaos Highway run from an older highway', () => {
     expectWaitingAt(world, MID_STRETCH.world.furyRoad.window);
     expectKept(world, MID_STRETCH);
     expect(report!.runId).toBe(MID_STRETCH.runId);
-    expect(loadWorld(slots, 'auto', TEST_MAP)).toEqual({ ...world, events: [], removed: [] });
+    expect(loadWorld(slots, autosaveSlot('auto', MID_STRETCH.runId), TEST_MAP)).toEqual({ ...world, events: [], removed: [] });
   });
 
   it('puts a run paid at the next outpost on that outpost, ready for the next stretch, with nothing paid twice', () => {
@@ -107,7 +108,7 @@ describe('rescueSave on a Chaos Highway run from an older highway', () => {
     expectWaitingAt(world, PAID.world.furyRoad.waitingAt);
     expectKept(world, PAID);
     expect(world.chaosHighway!.outposts.map((o) => [o.milestone, o.paid])).toEqual([[2, true], [3, false]]);
-    expect(loadWorld(slots, 'auto', TEST_MAP)).toEqual({ ...world, events: [], removed: [] });
+    expect(loadWorld(slots, autosaveSlot('auto', PAID.runId), TEST_MAP)).toEqual({ ...world, events: [], removed: [] });
   });
 
   it('puts a gun carried on the hauler back on the hauler', () => {

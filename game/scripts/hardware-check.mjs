@@ -120,7 +120,22 @@ function inPage({ sel, near, bar, pad, minLines, rowGap, groupWindow }) {
   const tops = [...document.querySelectorAll(sel.window)].filter((w) => shown(w) && !w.parentElement.closest(sel.window));
   const fixedOf = (win) => [{ name: name(win), rect: rectOf(win) }, ...outerScreens(win).map((s) => ({ name: name(s), rect: rectOf(s) }))];
   const group = groupWindow ? [...document.querySelectorAll(groupWindow)].find(shown) : null;
-  return { faults: tops.flatMap(windowFaults), fixed: group ? fixedOf(group) : null, compares: desktop, label: `${document.documentElement.lang} ${innerWidth}x${innerHeight}` };
+  const lampFaults = () => [...document.querySelectorAll('.kit-lamp-piece')].filter(shown).flatMap((piece) => {
+    const glow = piece.querySelector(':scope > .lamp-glow');
+    if (!glow) return [];
+    const p = piece.getBoundingClientRect();
+    const g = glow.getBoundingClientRect();
+    const where = `${name(piece)} in ${name(piece.parentElement)}`;
+    const cx = g.left + g.width / 2;
+    const cy = g.top + g.height / 2;
+    const inside = cx >= p.left && cx <= p.right && cy >= p.top && cy <= p.bottom;
+    const out = [];
+    if (g.width < p.width / 2 || g.height < p.height / 2 || !inside) out.push({ kind: 'lamp-glow', path: where, text: `the glow is ${Math.round(g.width)}x${Math.round(g.height)} in a ${Math.round(p.width)}x${Math.round(p.height)} lamp` });
+    const lit = piece.dataset.lamp ? piece.dataset.lamp !== 'off' : glow.classList.contains('lit');
+    if (lit && getComputedStyle(glow).backgroundImage === 'none') out.push({ kind: 'lamp-glow', path: where, text: 'a lit lamp paints nothing' });
+    return out;
+  });
+  return { faults: [...tops.flatMap(windowFaults), ...lampFaults()], fixed: group ? fixedOf(group) : null, compares: desktop, label: `${document.documentElement.lang} ${innerWidth}x${innerHeight}` };
 }
 
 const firstSeen = new Map();

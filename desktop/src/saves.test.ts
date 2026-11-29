@@ -83,6 +83,21 @@ describe('file saves', () => {
     expect(read.get('slot1')).toEqual({ turn: 4 });
   });
 
+  it('keeps the autosave and day start of each playthrough in its own file', async () => {
+    await saves.put('auto-ab12', { turn: 1 });
+    await saves.put('day-legacy--5', { turn: 2 });
+    const read = new Map(await saves.readAll());
+    expect(read.get('auto-ab12')).toEqual({ turn: 1 });
+    expect(read.get('day-legacy--5')).toEqual({ turn: 2 });
+    await saves.remove('auto-ab12');
+    expect((await saves.readAll()).map(([slot]) => slot)).toEqual(['day-legacy--5']);
+  });
+
+  it('refuses a playthrough slot with a path or no run id', async () => {
+    await expect(saves.put('auto-../x', {})).rejects.toThrow(/Not a save slot/);
+    await expect(saves.put('auto-', {})).rejects.toThrow(/Not a save slot/);
+  });
+
   it('refuses a slot id that is not a slot', async () => {
     await expect(saves.put('../evil', {})).rejects.toThrow(/Not a save slot/);
     await expect(saves.remove('auto/../../x')).rejects.toThrow(/Not a save slot/);
