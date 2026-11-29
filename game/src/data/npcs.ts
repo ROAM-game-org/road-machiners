@@ -54,6 +54,7 @@ export type NpcLoadoutTable = {
   spares: SpareTable | null;
   haul: Load;
   minSpeed: number;
+  minPickup: number;
   repairParts: number;
 };
 
@@ -63,6 +64,8 @@ export const SPEED_SHARE = { low: 0.4, high: 0.6 };
 
 export const MIN_NPC_SPEED = RULES.limpSpeed * 2;
 export const CHASE_SPEED = 3.9;
+export const CHASE_PICKUP = 0.5;
+export const NO_PICKUP_FLOOR = 0;
 
 export const GEAR_DRAWS = 3;
 export const GEAR_WHIM = 0.1;
@@ -153,6 +156,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     ],
     haul: { kg: 200, cells: 3 },
     minSpeed: MIN_NPC_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: NPC_UPKEEP.repairParts,
     spares: null,
   },
@@ -179,6 +183,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     ],
     haul: { kg: 400, cells: 5 },
     minSpeed: CHASE_SPEED,
+    minPickup: CHASE_PICKUP,
     repairParts: NPC_UPKEEP.repairParts,
     spares: null,
   },
@@ -204,6 +209,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     goods: NO_GOODS,
     haul: { kg: CRATE_MASS, cells: 1 },
     minSpeed: MIN_NPC_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: ROAD_KIT_PARTS,
     spares: TRADER_SPARES,
   },
@@ -234,6 +240,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     ],
     haul: { kg: 0, cells: 0 },
     minSpeed: MIN_NPC_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: ROAD_KIT_PARTS,
     spares: null,
   },
@@ -250,6 +257,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     goods: NO_GOODS,
     haul: { kg: 0, cells: 0 },
     minSpeed: CHASE_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: NPC_UPKEEP.repairParts,
     spares: null,
   },
@@ -265,6 +273,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     goods: NO_GOODS,
     haul: { kg: 0, cells: 0 },
     minSpeed: CHASE_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: NPC_UPKEEP.repairParts,
     spares: null,
   },
@@ -280,6 +289,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     goods: NO_GOODS,
     haul: { kg: 0, cells: 0 },
     minSpeed: MIN_NPC_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: NPC_UPKEEP.repairParts,
     spares: null,
   },
@@ -305,6 +315,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     ],
     haul: { kg: 0, cells: 0 },
     minSpeed: MIN_NPC_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: NPC_UPKEEP.repairParts,
     spares: null,
   },
@@ -333,6 +344,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     ],
     haul: { kg: 0, cells: 0 },
     minSpeed: MIN_NPC_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: ROAD_KIT_PARTS,
     spares: null,
   },
@@ -361,6 +373,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     ],
     haul: { kg: 0, cells: 0 },
     minSpeed: MIN_NPC_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: NPC_UPKEEP.repairParts,
     spares: null,
   },
@@ -381,6 +394,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     goods: NO_GOODS,
     haul: { kg: 0, cells: 0 },
     minSpeed: MIN_NPC_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: NPC_UPKEEP.repairParts,
     spares: null,
   },
@@ -398,6 +412,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     goods: NO_GOODS,
     haul: { kg: 0, cells: 0 },
     minSpeed: CHASE_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: NPC_UPKEEP.repairParts,
     spares: null,
   },
@@ -414,6 +429,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     goods: NO_GOODS,
     haul: { kg: 0, cells: 0 },
     minSpeed: MIN_NPC_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: NPC_UPKEEP.repairParts,
     spares: null,
   },
@@ -429,6 +445,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     goods: NO_GOODS,
     haul: { kg: 0, cells: 0 },
     minSpeed: MIN_NPC_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: NPC_UPKEEP.repairParts,
     spares: null,
   },
@@ -446,6 +463,7 @@ const LOADOUTS: Record<string, NpcLoadoutTable> = {
     goods: NO_GOODS,
     haul: { kg: 0, cells: 0 },
     minSpeed: CHASE_SPEED,
+    minPickup: NO_PICKUP_FLOOR,
     repairParts: NPC_UPKEEP.repairParts,
     spares: null,
   },
