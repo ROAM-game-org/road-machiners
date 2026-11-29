@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { restFrame, type VehicleFrame } from '../../phys/frames';
 import { CHASSIS, EXHAUST_VENT } from '../../data/chassis';
 import { cellRect, hulkBoxes, isRig, unitBody, unitsOf } from '../../sim/body';
-import { isShield, PARTS, partDef } from '../../data/parts';
+import { PARTS, partDef } from '../../data/parts';
 import { bareVehicle, makePart, makeVehicle, newId } from '../../sim/factory';
 import { baseGrid, corePart, gridOf, isMounted, itemCells, mountedItems, mountedParts, MOUNT_CELLS, mountSpots } from '../../sim/grid';
 import { defaultSetup } from '../../sim/settings';
@@ -197,8 +197,8 @@ describe('starting points clear the drawn body', () => {
   });
 });
 
-describe('no smoke over broken shields', () => {
-  const shields = Object.values(PARTS).filter(isShield);
+describe('no smoke over broken armor', () => {
+  const shields = Object.values(PARTS).filter((d) => d.kind === 'armor');
   const plate = shields.find((d) => d.kind === 'armor' && d.w === 1 && d.h === 1);
   const mountedSomewhere = new Set<string>();
 
@@ -208,7 +208,7 @@ describe('no smoke over broken shields', () => {
     return spots.slice(0, limit).map((spot) => ({ id: newId(world, 'i'), kind: 'part', x: spot.x, y: spot.y, rot: spot.rot, part: { ...makePart(world, defId, 0), hp: 0 } }));
   }
 
-  it.each(Object.keys(CHASSIS))('gives the %s no source for any broken shield', (id) => {
+  it.each(Object.keys(CHASSIS))('gives the %s no source for any broken armor', (id) => {
     const v = truck(id);
     for (const def of shields) {
       const added = brokenSpots(v, def.id, 1);
@@ -220,11 +220,11 @@ describe('no smoke over broken shields', () => {
     expect(smokeSources(v)).toEqual([]);
   });
 
-  it('mounted every shield def on at least one chassis', () => {
+  it('mounted every armor def on at least one chassis', () => {
     expect([...mountedSomewhere].sort()).toEqual(shields.map((d) => d.id).sort());
   });
 
-  it('keeps the source of a broken working part beside broken shields', () => {
+  it('keeps the source of a broken working part beside broken armor', () => {
     const v = truck('scout');
     const [gun] = others(v, 0, 1);
     gun.hp = 0;

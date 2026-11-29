@@ -56,7 +56,7 @@ A player must tell at game zoom what a truck carries and how hurt it is, without
 - Each armor family has its own color. Steel is gray, spaced armor is blue panels, scrap is rust brown, ceramic is an even pale checkerboard and cage is brown bars. Rams carry a muted ochre strip and sit at bumper level, centered on the wheel hubs and against the body.
 - The faction line is one straight line in the body paint across the middle of the side armor.
 - Cargo parts are olive crate wood, so cargo space reads apart from the body and goods stand out in it.
-- Wear darkens paint and rust toward char, one step at a time, never lighter. At 25% HP a part is 60% of the way to char. A broken part chars further on every material, loses its role color. A broken working part smokes from its own place, while broken armor, rams, spikes and sacks only char and dent.
+- Wear darkens paint and rust toward char, one step at a time, never lighter. At 25% HP a part is 60% of the way to char. A broken part chars further on every material, loses its role color. A broken working part smokes from its own place, while broken armor only chars and dents.
 
 Check: a sheet of trucks at game zoom, where you can name each gun's role and family, each armor family and the most hurt part.
 
