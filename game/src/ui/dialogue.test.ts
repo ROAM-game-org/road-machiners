@@ -183,6 +183,17 @@ describe('call error', () => {
     expect(callError(w, far.id)).not.toBeNull();
     expect(callError(w, 'nobody')).not.toBeNull();
   });
+
+  it('says why a downed driver takes no call', () => {
+    const w = emptyWorld({ x: 30, y: 30 });
+    const near = addVehicle(w, 'independent', 'scout', [], { x: 32, y: 30 });
+    near.brain = npcBrain('trader', { x: 32, y: 30 }, []);
+    near.defeat = { phase: 'out', turns: 0, unseen: 0, foes: [], gaveUp: false };
+    expect(resolve(callError(w, near.id)!, 'en')).toBe('Their driver is knocked out');
+    near.defeat = { phase: 'out', turns: 0, unseen: 0, foes: [], gaveUp: true };
+    expect(resolve(callError(w, near.id)!, 'en')).toBe('Their driver gave up');
+    expect(resolve(callError(w, near.id)!, 'ru')).toBe('Водитель сдался');
+  });
 });
 
 describe('sighting words', () => {

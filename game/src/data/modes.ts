@@ -85,7 +85,6 @@ export const CHAOS_HIGHWAY = {
     convoy: { weight: 1, from: 6, floor: 450, chase: false },
   } as Record<string, EnemyCard>,
   chaseSpeed: 5.5,
-  nerve: 0.15,
   playerMargin: GUARD_GAP,
   haulerNear: 20,
   sides: { ahead: 1.8 * TERRAIN.vision.radius, flank: { along: 1.44 * TERRAIN.vision.radius, across: 22, step: 3 } },

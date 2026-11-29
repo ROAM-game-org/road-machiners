@@ -436,6 +436,13 @@ describe("orderLock", () => {
     expect(reason(world)).toBe("Knocked out");
   });
 
+  it("says Gave up for a player who gave up", () => {
+    const { world } = createDuel();
+    world.player.state = "knockedOut";
+    playerVehicle(world).defeat = { phase: "out", turns: 0, unseen: 0, foes: [], gaveUp: true };
+    expect(reason(world)).toBe("Gave up");
+  });
+
   it("leaves towed and on the radio to lockReason", () => {
     const { world } = createDuel();
     world.player.call = { with: "x" } as never;

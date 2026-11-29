@@ -62,6 +62,7 @@ export const UI: Translation<typeof EN> = {
   'card.lookOverTip': 'Осмотреть, займёт {n, plural, one {# ход} few {# хода} many {# ходов} other {# хода}}',
   'hud.horn': 'Гудок',
   'call.knockedOut': 'Водитель без сознания',
+  'call.gaveUp': 'Водитель сдался',
   'money.minus': '−{n, plural, one {# М} few {# М} many {# М} other {# М}}',
   'money.m': '{n, plural, one {# М} few {# М} many {# М} other {# М}}',
   'menu.menu': 'Меню',

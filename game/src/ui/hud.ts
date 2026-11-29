@@ -11,7 +11,7 @@ import type { CrimeCase, GameEvent, Vehicle, World, Refusal } from "../sim/types
 import { caseOwed, knownCasesOn } from "../sim/crime";
 import { workOf, type Work } from "../sim/states";
 import { isAutoPatch, type FirstAidBlock } from "../sim/jobs";
-import { gaveUp } from "../sim/defeat";
+import { playerDownWords } from "./unstuck-reason";
 import { bottomLeft, dashRail, disabledWith, el, markDisabled, panel, replaceChanged, rightColumn, rightDock, topCenter, topLeft, topRight, uiRoot } from "./dom";
 import { DrivePanel, type CoolView, StatsStrip, SystemKeys, type SystemKey, type SystemKeyView, dialEnd, dashFit, wheelFrame } from "./dash/panels";
 import { mountScrollWheels, SCROLL_SCREENS } from "./scroll-wheel";
@@ -492,7 +492,7 @@ export class Hud {
     const r = getRescueReadout(w);
     const down = rescueOf(r, "knockedOut");
     this.knockedOut.style.display = down ? "" : "none";
-    if (down) this.knockedOut.replaceChildren(screen(screenLine("bad", t(gaveUp(playerVehicle(w)) ? "npc.gaveUp" : "actBlock.knockedOut"))));
+    if (down) this.knockedOut.replaceChildren(screen(screenLine("bad", playerDownWords(w))));
     this.renderMiddle(rescueOf(r, "towed") ?? rescueOf(r, "dragged"));
     this.renderStranded(rescueOf(r, "stranded"));
   }
