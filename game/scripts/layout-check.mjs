@@ -859,10 +859,8 @@ const cardShapeFaults = (page) =>
     const listsBox = rect('.hitcard');
     const narrow = () => draw.width < content.width - 1;
     const below = () => listsBox && listsBox.height > 0 && draw.bottom > listsBox.top + 1;
-    const rules = [
-      [narrow, 'the drawing is narrower than the card'],
-      [below, 'the drawing is not above the lists'],
-    ];
+    const over = () => listsBox && listsBox.height > 0 && draw.right > listsBox.left + 1;
+    const rules = card.classList.contains('wide') ? [[over, 'the drawing is not beside the lists']] : [[narrow, 'the drawing is narrower than the card'], [below, 'the drawing is not above the lists']];
     if (!draw || !content) return [];
     return rules.filter(([broken]) => broken()).map(([, message]) => message);
   }, CARD);
