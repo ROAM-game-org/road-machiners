@@ -22,9 +22,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit import Kit, round_sides  # noqa: E402
-from parts_common_base import ARCH_CLEARANCE, BASE_COLORS, SUSPENSION_REST, cut_boxes, hull_mesh  # noqa: E402
-from parts_common_core import PROUD, TIRE_SHARE, drawn_wheel  # noqa: E402
-from rig_units import check_unit as check_rig_unit, export_unit, unit_wheels as count_wheels  # noqa: E402
+from parts_common_base import ARCH_CLEARANCE, BASE_COLORS, SETTLED_SUSPENSION, SUSPENSION_REST, cut_boxes, hull_mesh  # noqa: E402
+from parts_common_core import PROUD  # noqa: E402
+from rig_units import check_unit as check_rig_unit, export_unit  # noqa: E402
 from shapes import prism  # noqa: E402
 
 SEED = 321
@@ -44,12 +44,11 @@ WHEEL_Z = 1.24  # PHYSICS.bodies.semi.wheelZ: the steer wheels and the outer dua
 WHEEL_HALF_W = 0.21  # PHYSICS.bodies.semi.wheelHalfWidth
 ENGINE = (8.35, -0.15, 0.0)  # PHYSICS.bodies.semi.engine plus the tractor's center, as Blender x, z and -y
 HUB_Z = WHEEL_Y - SUSPENSION_REST
-TIRE_R = WHEEL_R * TIRE_SHARE  # the wheel model's tire body; its lugs reach the ground
-DUAL_STEP = 2 * WHEEL_HALF_W + 0.02
+DUAL_STEP = 2 * WHEEL_HALF_W + 0.02  # PHYSICS.bodies.semi.dualStep: the game draws each inner dual this far inside the physics wheel
+SETTLED_GROUND = WHEEL_Y - SETTLED_SUSPENSION - WHEEL_R  # the ground a parked truck stands on; no part of a model reaches below it
 DRIVE_AXLES = (DRIVE_MID + TANDEM / 2, REAR_DRIVE_X)
 TRAILER_AXLES = (LAST_TRAILER_X + TANDEM, LAST_TRAILER_X)
 TANDEM_COVER = TANDEM + 1.3
-UNIT_MODEL_WHEELS = 4
 PIVOT_X = 3.0  # PHYSICS.couplings.semi pivotFront and pivotRear, in the straight rig frame
 
 FRONT = LENGTH / 2
@@ -114,21 +113,6 @@ def box_points(x0: float, x1: float, half_y: float, z0: float, z1: float) -> lis
     return [(x, y, z) for x in (x0, x1) for y in (half_y, -half_y) for z in (z0, z1)]
 
 
-def wheel(kit: Kit, name: str, x: float, y: float) -> None:
-    """One wheel in the look of the game's wheel model, from drawn_wheel()."""
-    drawn_wheel(kit, name, (x, y, HUB_Z), WHEEL_R, 2 * WHEEL_HALF_W)
-
-
-def duals(kit: Kit, x: float, sides: tuple[int, ...] = (0, 1)) -> int:
-    """Dual wheels on both ends of the axle at x: k 0 is the outer wheel, k 1 the inner. Returns the wheel count."""
-    count = 0
-    for s in (1, -1):
-        for k in sides:
-            wheel(kit, f"dual_{x}_{s}_{k}", x, s * (WHEEL_Z - k * DUAL_STEP))
-            count += 1
-    return count
-
-
 def axle(kit: Kit, x: float) -> None:
     kit.box(f"axle_{x}", (0.14, 2 * (WHEEL_Z - DUAL_STEP), 0.14), (x, 0, HUB_Z), "under")
 
@@ -141,27 +125,22 @@ def check_tandems() -> None:
             raise RuntimeError(f"base_semi {name} tandem tires stand {gap:.3f} m apart, under {TIRE_GAP} m")
 
 
-def tractor_gear(kit: Kit) -> int:
-    """The frame rails to the rear cross member and the inner duals of both drive axles.
-
-    The game draws the steer pair and the outer wheels of both drive axles. Returns the wheel count.
-    """
+def tractor_gear(kit: Kit) -> None:
+    """The frame rails to the rear cross member and the drive axles. The game draws every tire."""
     check_tandems()
-    count = duals(kit, DRIVE_AXLES[0], (1,)) + duals(kit, DRIVE_AXLES[1], (1,))
     rail_back = TRACTOR_REAR + PROUD
     mirrored(kit, "rail", (GRILLE_X - 0.1 - rail_back, 0.14, FRAME_TOP - FRAME_BOTTOM), (GRILLE_X - 0.1 + rail_back) / 2, 0.45, (FRAME_TOP + FRAME_BOTTOM) / 2, "under")
     kit.box("frame_end", (0.15, 1.2, FRAME_TOP - FRAME_BOTTOM + 2 * PROUD), (TRACTOR_REAR + 0.075, 0, (FRAME_TOP + FRAME_BOTTOM) / 2), "metal_dark")
+    plate_end = DRIVE_AXLES[0] + 0.3
+    kit.box("belly_plate", (plate_end - TRACTOR_REAR - 0.15, 0.76, 0.06), ((plate_end + TRACTOR_REAR + 0.15) / 2, 0, FRAME_BOTTOM + 0.03), "under")
     for x in DRIVE_AXLES:
         axle(kit, x)
-    return count
 
 
-def trailer_gear(kit: Kit) -> int:
-    """The inner duals of both trailer axles. The game draws the outer wheels of both axles."""
-    count = duals(kit, TRAILER_AXLES[0], (1,)) + duals(kit, TRAILER_AXLES[1], (1,))
+def trailer_gear(kit: Kit) -> None:
+    """The trailer axles. The game draws every tire."""
     for x in TRAILER_AXLES:
         axle(kit, x)
-    return count
 
 
 def hood(kit: Kit) -> None:
@@ -295,9 +274,9 @@ def trailer(kit: Kit) -> None:
     kit.cylinder("king_pin", 0.08, 0.2, (PIVOT_X, 0, TRAILER_FLOOR - 0.16), "metal_dark", vertices=round_sides(0.08))
 
 
-def build_tractor(kit: Kit) -> int:
-    """Every tractor shape in the straight rig frame. Returns the wheels the model draws."""
-    wheels = tractor_gear(kit)
+def build_tractor(kit: Kit) -> None:
+    """Every tractor shape in the straight rig frame."""
+    tractor_gear(kit)
     hood(kit)
     grille(kit)
     fenders(kit)
@@ -305,20 +284,15 @@ def build_tractor(kit: Kit) -> int:
     tanks_and_steps(kit)
     stacks(kit)
     coupling(kit)
-    return wheels
 
 
-def build_trailer(kit: Kit) -> int:
-    """Every trailer shape in the straight rig frame. Returns the wheels the model draws."""
-    wheels = trailer_gear(kit)
+def build_trailer(kit: Kit) -> None:
+    """Every trailer shape in the straight rig frame."""
+    trailer_gear(kit)
     trailer(kit)
-    return wheels
 
 
 def check_unit(kit: Kit, name: str, front: float, back: float, width: float) -> None:
     """Raises when the unit leaves its stretch of the straight rig frame or does not fill it."""
-    check_rig_unit(kit, name, front, back, width, HUB_Z - TIRE_R)
+    check_rig_unit(kit, name, front, back, width, SETTLED_GROUND)
 
-
-def unit_wheels(name: str, wheels: int) -> None:
-    count_wheels(name, wheels, UNIT_MODEL_WHEELS, 18)

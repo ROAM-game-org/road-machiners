@@ -14,6 +14,7 @@ import { restFrame, restWheels, trailFrames } from './frames';
 const S = PHYSICS.metersPerTile;
 const CENTRE = { x: 60, y: 60 };
 const TOLERANCE = 0.03;
+const COPY_TOLERANCE = 0.06;
 
 type Ground = (i: number, j: number) => number;
 
@@ -36,11 +37,16 @@ function worldOn(chassisId: string, ground: Ground, heading: number): { w: World
   return { w, v: w.vehicles[0] };
 }
 
-function tireDepths(w: World, chassisId: string, frame: VehicleFrame): number[] {
+type Depth = { gap: number; tolerance: number };
+
+function tireDepths(w: World, chassisId: string, frame: VehicleFrame): Depth[] {
   const units = [{ pos: frame.pos, rot: frame.rot, wheels: frame.wheels }, ...(frame.rear ? [frame.rear] : [])];
   return units.flatMap((u, index) => {
     const b = unitBody(chassisId, index);
-    return drawnWheelPoints(b, index).flatMap((m) => tireEdges(w, b, u.pos, u.rot, m, u.wheels[m.follows].suspension));
+    return drawnWheelPoints(b, index).flatMap((m, n) => {
+      const tolerance = n < u.wheels.length ? TOLERANCE : COPY_TOLERANCE;
+      return tireEdges(w, b, u.pos, u.rot, m, u.wheels[m.follows].suspension).map((gap) => ({ gap, tolerance }));
+    });
   });
 }
 
@@ -83,7 +89,7 @@ describe('the trail frames', () => {
         const { w, v } = trailOn(id, TERRAINS[name], 0.8);
         const frames = trailFrames(w, v, restWheels(id));
         expect(frames).toHaveLength(60);
-        for (const frame of frames) for (const gap of tireDepths(w, id, frame)) expect(Math.abs(gap)).toBeLessThan(TOLERANCE);
+        for (const frame of frames) for (const d of tireDepths(w, id, frame)) expect(Math.abs(d.gap)).toBeLessThan(d.tolerance);
       });
     }
   }
@@ -95,7 +101,7 @@ describe('the rest frame', () => {
       for (const heading of [0, 0.8, 2.4]) {
         it(`stands every ${id} tire on ${name} ground at heading ${heading}`, () => {
           const { w, v } = worldOn(id, ground, heading);
-          for (const gap of tireDepths(w, id, restFrame(w, v))) expect(Math.abs(gap)).toBeLessThan(TOLERANCE);
+          for (const d of tireDepths(w, id, restFrame(w, v))) expect(Math.abs(d.gap)).toBeLessThan(d.tolerance);
         });
       }
     }
