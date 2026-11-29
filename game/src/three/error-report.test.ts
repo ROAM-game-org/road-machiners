@@ -40,7 +40,7 @@ function watching(r: Watched, world: World, slots = makeSlots()): void {
 describe('error reports', () => {
   it('sends the error, the world in memory, the log and an older autosave', async () => {
     const slots = makeSlots();
-    writeSave(slots, 'auto', { ...emptyWorld(), turn: 40 }, 'run-1', 1);
+    writeSave(slots, 'auto-run-1', { ...emptyWorld(), turn: 40 }, 'run-1', 1);
     const { sent, ...r } = reporter();
     watching(r, { ...emptyWorld(), turn: 44 }, slots);
 
@@ -60,7 +60,7 @@ describe('error reports', () => {
 
   it('marks an autosave of the same turn as the world in memory and does not send it twice', async () => {
     const slots = makeSlots();
-    writeSave(slots, 'auto', { ...emptyWorld(), turn: 44 }, 'run-1', 1);
+    writeSave(slots, 'auto-run-1', { ...emptyWorld(), turn: 44 }, 'run-1', 1);
     const { sent, ...r } = reporter();
     watching(r, { ...emptyWorld(), turn: 44 }, slots);
 
@@ -92,7 +92,7 @@ describe('error reports', () => {
 
   it('holds the autosave once the slots are watched, before any world exists', async () => {
     const slots = makeSlots();
-    writeSave(slots, 'auto', { ...emptyWorld(), turn: 12 }, 'run-1', 1);
+    writeSave(slots, 'auto-run-1', { ...emptyWorld(), turn: 12 }, 'run-1', 1);
     const { sent, ...r } = reporter();
     r.context.watchSaves(slots);
 
@@ -102,9 +102,22 @@ describe('error reports', () => {
     expect((JSON.parse(sent[0].report.autosave ?? '') as { world: { turn: number } }).world.turn).toBe(12);
   });
 
+  it('holds the autosave of the playthrough being played, not a newer one from another', async () => {
+    const slots = makeSlots();
+    writeSave(slots, 'auto-run-1', { ...emptyWorld(), turn: 12 }, 'run-1', 1);
+    writeSave(slots, 'auto-run-2', { ...emptyWorld(), turn: 30 }, 'run-2', 5);
+    const { sent, ...r } = reporter();
+    r.context.watchSaves(slots);
+    r.context.watchRun('run-1');
+
+    await r.reporter.report('boom');
+
+    expect((JSON.parse(sent[0].report.autosave ?? '') as { world: { turn: number } }).world.turn).toBe(12);
+  });
+
   it('sends world null with the autosave when the world source throws', async () => {
     const slots = makeSlots();
-    writeSave(slots, 'auto', { ...emptyWorld(), turn: 12 }, 'run-1', 1);
+    writeSave(slots, 'auto-run-1', { ...emptyWorld(), turn: 12 }, 'run-1', 1);
     const { sent, ...r } = reporter();
     const broken = new Error('world gone');
     r.context.watchSaves(slots);
