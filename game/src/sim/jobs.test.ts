@@ -11,7 +11,7 @@ import { corePart, coreParts, fixedHoldCells, goodsCount, gridOf, holdCell, moun
 import { vehicleStats } from './stats';
 import { addGoods, moveItem, mountPart, removeGoods, stowPart } from './inventory';
 import type { Job } from './types';
-import { advanceJobs, cancelRefit, repairBlocker, stoppedByCombat, startAutoRepair, startFitSpare, startJob, startRepair, startStrip, startWeld, stripTurns, stripYield } from './jobs';
+import { advanceJobs, repairBlocker, stoppedByCombat, startAutoRepair, startFitSpare, startJob, startRepair, startStrip, startWeld, stopJob, stripTurns, stripYield } from './jobs';
 import { PERK_NUMBERS } from '../data/skills';
 import { repairPlan } from './repair';
 import { addState } from './states';
@@ -732,8 +732,8 @@ describe('weld job', () => {
   });
 });
 
-describe('cancelling a refit', () => {
-  it('ends the job and leaves every item where it was', () => {
+describe('stopping a job', () => {
+  it('ends a refit and leaves every item where it was', () => {
     const w = emptyWorld();
     const mg = w.vehicles[0].items.find((it) => it.kind === 'part' && it.part.defId === 'mg')!;
     const before = structuredClone(w.vehicles[0].items);
@@ -741,23 +741,58 @@ describe('cancelling a refit', () => {
     advanceJobs(started);
     expect(started.vehicles[0].job).toMatchObject({ kind: 'refit' });
 
-    const next = cancelRefit(started);
+    const next = stopJob(started);
 
     expect(next.vehicles[0].job).toBeNull();
     expect(next.vehicles[0].items).toEqual(before);
-    expect(next.events).toContainEqual(expect.objectContaining({ t: 'job', outcome: 'cancelled' }));
+    expect(next.events).toContainEqual(expect.objectContaining({ t: 'job', outcome: 'stopped' }));
   });
 
-  it('throws when no refit runs', () => {
-    expect(() => cancelRefit(emptyWorld())).toThrow(/No refit/);
+  it('keeps a part whole and adds no parts when a strip is stopped', () => {
+    const w = emptyWorld();
+    const me = w.vehicles[0];
+    const spare = makePart(w, 'mg', 0);
+    stowPart(w, me, spare);
+    const items = structuredClone(me.items);
+    const held = goodsCount(me).parts ?? 0;
+    const started = startStrip(w, spare.id);
+    advanceJobs(started);
+
+    const next = stopJob(started);
+
+    expect(next.vehicles[0].job).toBeNull();
+    expect(next.vehicles[0].items).toEqual(items);
+    expect(goodsCount(next.vehicles[0]).parts ?? 0).toBe(held);
+    expect(next.events.filter((e) => e.t === 'job' && e.outcome === 'stopped')).toHaveLength(1);
+    expect(next.events.some((e) => e.t === 'practice')).toBe(false);
   });
 
-  it('throws for another kind of job', () => {
+  it('stops a repair like a truck that moved, losing the unfinished turns', () => {
     const w = emptyWorld();
     armorPart(w.vehicles[0]).hp = 1;
     addGoods(w, w.vehicles[0], 'parts', 20);
-    const repairing = startRepair(w, armorPart(w.vehicles[0]).id);
-    expect(() => cancelRefit(repairing)).toThrow(/No refit/);
+    const started = startRepair(w, armorPart(w.vehicles[0]).id);
+    advanceJobs(started);
+
+    const next = stopJob(started);
+
+    expect(next.vehicles[0].job).toBeNull();
+    expect(armorPart(next.vehicles[0]).hp).toBe(1);
+    expect(next.events.some((e) => e.t === 'practice')).toBe(false);
+  });
+
+  it('refuses with noJob when nothing runs', () => {
+    expect(() => stopJob(emptyWorld())).toThrow(expect.objectContaining({ refusal: { id: 'noJob' } }));
+  });
+
+  it('refuses with noJob when only an auto patch runs', () => {
+    const w = emptyWorld();
+    armorPart(w.vehicles[0]).hp = 1;
+    addGoods(w, w.vehicles[0], 'parts', 20);
+    startAutoRepair(w);
+    expect(w.vehicles[0].job).toMatchObject({ auto: true });
+    expect(() => stopJob(w)).toThrow(expect.objectContaining({ refusal: { id: 'noJob' } }));
+    expect(w.vehicles[0].job).not.toBeNull();
   });
 });
 
