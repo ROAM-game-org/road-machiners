@@ -1,4 +1,5 @@
 import { CharacterScreen, type PanelTab } from "../ui/character";
+import { keptScroll, restoreScroll, type ScrollMark } from "../ui/dom";
 import type { UiHost } from "../ui/host";
 import { FullShopScreen } from "../ui/full-shop";
 import { InventoryScreen } from "../ui/inventory";
@@ -10,33 +11,13 @@ import { TownScreen, TruckTradeScreen } from "../ui/town";
 
 const OVER_SCENE = 'over-scene';
 
-type ScrollMark = { key: string; top: number };
-
-function scrollKeys(root: HTMLElement): [string, HTMLElement][] {
-  const seen = new Map<string, number>();
-  return [...root.querySelectorAll<HTMLElement>('*')].map((node) => {
-    const name = node.className.toString();
-    const nth = seen.get(name) ?? 0;
-    seen.set(name, nth + 1);
-    return [`${name}#${nth}`, node];
-  });
-}
-
-function keptScroll(root: HTMLElement): ScrollMark[] {
-  return scrollKeys(root).filter(([, node]) => node.scrollTop > 0).map(([key, node]) => ({ key, top: node.scrollTop }));
-}
-
-function restoreScroll(root: HTMLElement, marks: readonly ScrollMark[]): void {
-  if (marks.length === 0) return;
-  const nodes = new Map(scrollKeys(root));
-  for (const mark of marks) {
-    const node = nodes.get(mark.key);
-    if (node) node.scrollTop = mark.top;
-  }
-}
-
-
 type Toggled = CharacterScreen | JournalScreen | InventoryScreen;
+
+function renderKeepingScroll(screen: Toggled): void {
+  const scroll = keptScroll(screen.root);
+  screen.render();
+  restoreScroll(screen.root, scroll);
+}
 
 export class ModalScreens {
   readonly town: TownScreen;
@@ -64,7 +45,11 @@ export class ModalScreens {
   }
 
   private all(): (TownScreen | OutpostScreen | FullShopScreen | TruckTradeScreen | Toggled)[] {
-    return [this.town, this.outpost, this.fullShop, this.trade, this.character, this.journal, this.inventory];
+    return [...this.places(), ...this.looks()];
+  }
+
+  private places(): (TownScreen | OutpostScreen | FullShopScreen | TruckTradeScreen)[] {
+    return [this.town, this.outpost, this.fullShop, this.trade];
   }
 
   anyOpen(): boolean {
@@ -81,7 +66,8 @@ export class ModalScreens {
   }
 
   render(): void {
-    for (const s of this.all()) s.render();
+    for (const s of this.places()) s.render();
+    for (const s of this.looks()) renderKeepingScroll(s);
     for (const s of this.looks()) if (!s.isOpen()) s.root.classList.remove(OVER_SCENE);
     this.quest.render();
     this.moved();

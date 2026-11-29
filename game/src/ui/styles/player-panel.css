@@ -16,6 +16,7 @@
   height: var(--btn-h-m);
 }
 #ui .modal .panel-head > .tabs {
+  flex: none;
   flex-wrap: nowrap;
   align-items: center;
   margin: 0;

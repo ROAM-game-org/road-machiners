@@ -243,6 +243,110 @@ async function driftingTargetsLeaveTheReticle(pad) {
   await pad.setAxes([0, 0, 0, 0]);
 }
 
+const PANEL = '.player-panel:not([style*="display: none"])';
+const RETICLE_STAY_PX = 60;
+
+function panelNow(pad) {
+  return pad.page.evaluate((sel) => {
+    const open = document.querySelector(sel);
+    if (!open) return null;
+    const box = (node) => { const r = node.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(','); };
+    return { lit: open.querySelector('.panel-tabs .on')?.dataset.tab, tabs: [...open.querySelectorAll('.panel-tabs [data-tab]')].map((n) => n.dataset.tab), frame: box(open), row: box(open.querySelector('.panel-tabs')) };
+  }, PANEL);
+}
+
+async function stepPanel(pad, button, start) {
+  const seen = [];
+  for (let i = 0; i < start.tabs.length; i++) {
+    const before = await pad.reticle();
+    await pad.press(button);
+    await pad.frames(12);
+    const now = await panelNow(pad);
+    if (!now) return pad.fail(`${button.toUpperCase()} closed the player panel`);
+    const after = await pad.reticle();
+    if (Math.hypot(after.x - before.x, after.y - before.y) > RETICLE_STAY_PX) pad.fail(`${button.toUpperCase()} to ${now.lit} moved the reticle across the panel`);
+    if (now.frame !== start.frame || now.row !== start.row) pad.fail(`the ${now.lit} tab moved the frame or the tab row: ${now.frame} ${now.row}, was ${start.frame} ${start.row}`);
+    seen.push(now.lit);
+    await pad.shot(`panel-${now.lit}`);
+  }
+  return seen;
+}
+
+async function shouldersStepThePanelTabs(pad) {
+  await pad.press('y');
+  await pad.frames(12);
+  const start = await panelNow(pad);
+  if (start?.lit !== 'truck') return pad.fail(`Y opened no panel on its Inventory tab: ${JSON.stringify(start)}`);
+  if (start.tabs.join() !== 'truck,skills,standing,map,journal') pad.fail(`the panel offers ${start.tabs}`);
+  await expectSteps(pad, 'rb', start, [...start.tabs.slice(1), start.tabs[0]]);
+  await expectSteps(pad, 'lb', start, [...start.tabs].reverse());
+  await panelKeepsItsState(pad);
+  await pad.press('b');
+  await pad.frames(10);
+  if (await panelNow(pad)) pad.fail('B did not close the player panel');
+}
+
+async function expectSteps(pad, button, start, want) {
+  const seen = await stepPanel(pad, button, start);
+  if (seen && seen.join() !== want.join()) pad.fail(`${button.toUpperCase()} stepped ${seen}, not ${want}`);
+}
+
+const LIST_SCROLL_PX = 60;
+const SCROLL_THE_LIST = ([sel, px]) => {
+  const list = [...document.querySelectorAll(`${sel} *`)].find((n) => ['auto', 'scroll'].includes(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight + 1);
+  if (!list) return null;
+  list.scrollTop = Math.min(px, list.scrollHeight - list.clientHeight);
+  return list.scrollTop;
+};
+const LIST_SCROLL = (sel) => [...document.querySelectorAll(`${sel} *`)].find((n) => ['auto', 'scroll'].includes(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight + 1)?.scrollTop ?? null;
+
+async function panelKeepsItsState(pad) {
+  await pad.press('rb');
+  await pad.frames(12);
+  await pad.page.evaluate((sel) => document.querySelector(`${sel} .skill-tab[data-skill=machining]`).click(), PANEL);
+  const scrolled = await pad.page.evaluate(SCROLL_THE_LIST, [PANEL, LIST_SCROLL_PX]);
+  await pad.press('rb');
+  await pad.press('rb');
+  await pad.frames(12);
+  const canvas = pad.page.locator('.map-tab canvas');
+  await pad.press('up');
+  await pad.frames(10);
+  const zoomed = await canvas.evaluate((node) => node.toDataURL());
+  await pad.press('rb');
+  await pad.frames(12);
+  await pad.press('lb');
+  await pad.frames(12);
+  if ((await canvas.evaluate((node) => node.toDataURL())) !== zoomed) pad.fail('leaving the Map tab and coming back lost its zoom');
+  await pad.press('lb');
+  await pad.press('lb');
+  await pad.frames(12);
+  const skill = await pad.page.evaluate((sel) => document.querySelector(`${sel} .skill-tab.on`)?.dataset.skill, PANEL);
+  if (skill !== 'machining') pad.fail(`leaving the Skills tab and coming back showed ${skill}, not the picked machining`);
+  const kept = await pad.page.evaluate(LIST_SCROLL, PANEL);
+  if (scrolled !== null && kept !== scrolled) pad.fail(`leaving the Skills tab and coming back scrolled its list to ${kept}, not ${scrolled}`);
+  await pad.press('lb');
+  await pad.frames(12);
+}
+
+const KEY_TABS = [['c', 'skills'], ['m', 'map'], ['j', 'journal'], ['i', 'truck'], ['i', 'none']];
+
+async function keysOpenThePanelOnTheirTabs(pad) {
+  for (const [key, tab] of KEY_TABS) await keyShowsTab(pad, key, tab);
+  await pad.page.keyboard.press('j');
+  await pad.frames(12);
+  if (!(await pad.page.locator('.journal-side').isVisible())) pad.fail('J with the panel closed did not open the side journal');
+  await pad.page.keyboard.press('j');
+  await pad.frames(4);
+  await startsPadMode(pad);
+}
+
+async function keyShowsTab(pad, key, tab) {
+  await pad.page.keyboard.press(key);
+  await pad.frames(12);
+  const lit = (await panelNow(pad))?.lit ?? 'none';
+  if (lit !== tab) pad.fail(`${key.toUpperCase()} showed the panel tab ${lit}, not ${tab}`);
+}
+
 async function yOpensInventory(pad) {
   await pad.press('y');
   await pad.frames(3);
@@ -421,7 +525,7 @@ async function termTipOpensUnderTheReticle(pad) {
   await pad.page.evaluate(() => document.querySelector('#term-fixture').remove());
 }
 
-const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialKeepsThePickAsTheStickReturns, radialHonks, dpadStepsSpeed, tipClosesWhenTheReticleLeavesForTheWorld, termTipOpensUnderTheReticle, partTipClosesWhenTheReticleLeaves, radialShowsJournal, dpadZoomsTheMap, driftingTargetsLeaveTheReticle, yOpensInventory, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
+const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialKeepsThePickAsTheStickReturns, radialHonks, dpadStepsSpeed, tipClosesWhenTheReticleLeavesForTheWorld, termTipOpensUnderTheReticle, partTipClosesWhenTheReticleLeaves, radialShowsJournal, dpadZoomsTheMap, driftingTargetsLeaveTheReticle, yOpensInventory, shouldersStepThePanelTabs, keysOpenThePanelOnTheirTabs, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
 
 async function bClosesTipFirst(pad) {
   const tip = pad.page.locator('.panel.tip');

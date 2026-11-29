@@ -497,3 +497,26 @@ export function keyCapFaults(root: Element): LayoutFault[] {
 export function findMobileFaults(root: Element, opts: MobileOptions): LayoutFault[] {
   return [...sidewaysFaults(root, opts.viewportWidth, opts.sidewaysOk), ...coveredFaults(root, opts.primary), ...smallFaults(root, opts.minTarget, opts.smallOk), ...keyCapFaults(root)];
 }
+
+export type ScrollMark = { path: number[]; kind: string; top: number };
+
+function childPath(root: Element, node: Element): number[] {
+  const path: number[] = [];
+  for (let at = node; at !== root && at.parentElement; at = at.parentElement) path.unshift([...at.parentElement.children].indexOf(at));
+  return path;
+}
+
+function nodeAt(root: Element, path: readonly number[]): Element | null {
+  return path.reduce<Element | null>((at, i) => at?.children[i] ?? null, root);
+}
+
+export function keptScroll(root: HTMLElement): ScrollMark[] {
+  return [...root.querySelectorAll<HTMLElement>('*')].filter((node) => node.scrollTop > 0).map((node) => ({ path: childPath(root, node), kind: node.classList[0] ?? '', top: node.scrollTop }));
+}
+
+export function restoreScroll(root: HTMLElement, marks: readonly ScrollMark[]): void {
+  for (const mark of marks) {
+    const node = nodeAt(root, mark.path);
+    if (node && (node.classList[0] ?? '') === mark.kind) node.scrollTop = mark.top;
+  }
+}

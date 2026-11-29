@@ -47,7 +47,8 @@ export function panelHead(head: PanelHead): HTMLElement {
   const button = (tab: PanelTab) => el('button', { class: head.shown === tab ? 'on' : '', 'data-tab': tab, onclick: () => tab !== head.shown && head.press(tab) }, TAB_WORD[tab]());
   const word = t('character.close');
   return el('div', { class: 'panel-head' },
-    el('div', { class: 'tabs sub panel-tabs' }, ...offeredTabs(head.world).map(button), ...(head.extra ? [head.extra] : [])),
+    el('div', { class: 'tabs sub panel-tabs' }, ...offeredTabs(head.world).map(button)),
+    head.extra ? el('div', { class: 'tabs sub' }, head.extra) : null,
     el('button', { class: 'close', title: keyTip(word, CLOSE_KEY[head.shown]), onclick: () => head.close() }, word));
 }
 
