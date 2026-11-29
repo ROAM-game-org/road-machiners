@@ -44,7 +44,7 @@ describe('held contract line', () => {
       points: [{ site: first.id, found: true, done: true }, { site: second.id, found: true, done: false }, { site: third.id, found: false, done: false }],
     };
 
-    const line = heldContractLine(emptyWorld(), contract) as unknown as FakeNode;
+    const line = heldContractLine(emptyWorld(), contract, () => {}) as unknown as FakeNode;
 
     expect(line.text()).toContain('Survey');
     expect(line.text()).toContain('1 of 3 surveyed');
@@ -61,7 +61,7 @@ describe('held contract line', () => {
     });
     const order: Contract = { id: 'c1', kind: 'procure', shop: 'bowl', good: 'salt', units: 5, cratePay: 10, reward: 1, deadline: 100, window: 100, tier: 1 };
 
-    const line = heldContractLine(emptyWorld(), order) as unknown as FakeNode;
+    const line = heldContractLine(emptyWorld(), order, () => {}) as unknown as FakeNode;
 
     expect(line.text()).toContain('Bring 5 crates of Salt to Bowl');
     expect(line.text()).toContain(' left');

@@ -289,6 +289,7 @@ export class Game {
       openInventory: () => this.runKey("KeyI", "button"),
       openCharacter: () => this.runKey("KeyC", "button"),
       openJournal: () => this.runKey("KeyJ", "button"),
+      openContract: (id) => this.whenJournalMay(() => this.screens.showContract(id)),
       openMap: () => this.runKey("KeyM", "button"),
       toggleManual: () => this.runKey("KeyR", "button"),
       toggleOverdrive: () => this.runKey("KeyO", "button"),
@@ -565,6 +566,12 @@ export class Game {
     this.context.searchStock(stockId, action.combat);
   }
 
+  private whenJournalMay(run: () => void): void {
+    if (this.menu.isOpen()) return;
+    if (this.screens.journal.sideForm()) run();
+    else this.whenTurnEnds(run);
+  }
+
   private runKey(code: string, from: KeySource): void {
     const key = this.keys[code];
     if (!key || (key.screen && this.menu.isOpen()) || (key.noModal && (key.inventoryOk ? this.blockingModalOpen() : this.modalOpen()))) return;
@@ -598,7 +605,7 @@ export class Game {
     KeyB: { run: () => this.context.onCard('lookOver', this.inspected()), control: () => this.hud.cardKey("B"), noModal: true, idle: true },
     KeyC: { run: () => this.screens.toggleCharacter("skills"), control: () => this.hud.systemKey("character"), idle: true, screen: true },
     KeyM: { run: () => hasExplorationMap(this.world) && this.screens.toggleCharacter("map"), control: () => this.hud.systemKey("map"), idle: true, screen: true },
-    KeyJ: { run: () => (this.screens.journal.sideForm() ? this.screens.toggle(this.screens.journal) : this.whenTurnEnds(() => this.screens.toggle(this.screens.journal))), control: () => this.hud.systemKey("journal"), screen: true },
+    KeyJ: { run: () => this.whenJournalMay(() => this.screens.toggle(this.screens.journal)), control: () => this.hud.systemKey("journal"), screen: true },
     KeyI: { run: () => (this.screens.inventory.isOpen() ? this.screens.toggle(this.screens.inventory) : this.whenTurnEnds(() => this.screens.toggle(this.screens.inventory))), control: () => this.hud.systemKey("car"), screen: true },
     Escape: { run: () => this.escape(), control: () => this.escapeControl() },
   };
