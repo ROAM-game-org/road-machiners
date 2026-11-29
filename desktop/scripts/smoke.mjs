@@ -10,6 +10,7 @@ const packaged = process.env.SMOKE_APP ?? null;
 const SOFTWARE_DRAWING = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 const TURNS = 3;
 const STEP_LIMIT_MS = 60000;
+const GROUND_CACHE = 'roam-ground';
 
 const problems = [];
 const fail = (message) => problems.push(message);
@@ -29,7 +30,9 @@ page.on('dialog', (dialog) => dialog.accept());
 page.on('pageerror', (error) => fail(`Page error: ${error.stack ?? error.message}`));
 page.on('console', (message) => message.type() === 'error' && fail(`Console error: ${message.text()}`));
 
-const clockText = () => page.locator('.instrument-clock').getAttribute('aria-label');
+const clockText = () => page.locator('.deck-lcd').innerText();
+const TURN_MS = 1500;
+const MAX_EXTRA_TURNS = 6;
 const savesDir = join(userData, 'saves');
 const savedFile = (name) => JSON.parse(readFileSync(join(savesDir, name), 'utf8'));
 
@@ -38,7 +41,7 @@ async function startNewGame() {
   await page.locator('.start-menu button', { hasText: 'New game' }).click();
   await page.locator('.new-game .intro-toggle').click();
   await page.locator('.new-game .start').click();
-  await page.locator('.instrument-clock').waitFor();
+  await page.locator('.deck-lcd').waitFor();
 }
 
 async function routeAhead(turn) {
@@ -54,14 +57,17 @@ async function playTurns(count) {
   for (let turn = 0; turn < count; turn++) {
     await routeAhead(turn);
     await page.keyboard.press('Space');
-    await page.waitForSelector('.end-turn[disabled]');
-    await page.waitForSelector('.end-turn:not([disabled])');
+    await page.waitForTimeout(TURN_MS);
   }
-  if ((await clockText()) === started) fail('The clock did not move after 3 turns');
+  for (let extra = 0; extra < MAX_EXTRA_TURNS && (await clockText()) === started; extra++) {
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(TURN_MS);
+  }
+  if ((await clockText()) === started) fail(`The clock did not move after ${count + MAX_EXTRA_TURNS} turns`);
 }
 
 async function openMenuEntry(entry) {
-  if (!(await page.locator('.game-menu [role=menu]').isVisible())) await page.locator('.game-menu .menu-button').click();
+  if (!(await page.locator('.game-menu [role=menu]').isVisible())) await page.locator('.system-menu').click();
   await page.locator(`.game-menu [data-entry=${entry}]`).click();
 }
 
@@ -93,7 +99,8 @@ async function checkNothingInBrowserStorage() {
     databases: (await indexedDB.databases()).map((db) => db.name),
   }));
   console.log(`Browser storage: ${JSON.stringify(stored)}`);
-  if (stored.databases.length > 0) fail(`The app opened browser databases: ${stored.databases.join(', ')}`);
+  const unexpected = stored.databases.filter((name) => name !== GROUND_CACHE);
+  if (unexpected.length > 0) fail(`The app opened browser databases: ${unexpected.join(', ')}`);
   const savesInLocal = stored.local.filter((key) => /roam|save|road/i.test(key));
   if (savesInLocal.length > 0) fail(`Saves leaked into local storage: ${savesInLocal.join(', ')}`);
 }

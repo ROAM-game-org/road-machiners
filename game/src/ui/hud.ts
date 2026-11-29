@@ -426,6 +426,10 @@ export class Hud {
     return { isOn: () => this.tips.isOn(), setOn: (on) => this.tips.setOn(on) };
   }
 
+  closeTipOr(otherwise: () => void): void {
+    if (!this.tips.closeShown()) otherwise();
+  }
+
   getInspectionRoot(): HTMLElement {
     return this.info;
   }
