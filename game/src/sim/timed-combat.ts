@@ -4,7 +4,7 @@ import { attachLine } from './harpoon';
 import { PROJECTILE_FLIGHT } from '../data/weapons';
 import { segmentTruckEntry } from './rig';
 import { PHYSICS } from '../data/physics';
-import { aiming, rollRound, spendShot, noteStrayHits, practiceLandedHits, directRound, explode, burstPoint, npcFate, tickGuns, fireBlock, targetBlock, hitOdds, noteAttack, isHostile, missPoint, laneOfOffset, shotDamage, wreckVehicle, type Shot, type Landing } from './combat';
+import { aiming, rollRound, spendShot, noteStrayHits, practiceLandedHits, directRound, explode, burstPoint, npcFate, tickGuns, fireBlock, targetBlock, hitOdds, noteAttack, isHostile, missPoint, leadPoint, laneOfOffset, shotDamage, wreckVehicle, type Shot, type Landing } from './combat';
 import { type MountedWeapon, vehicleStats } from './stats';
 import { corePart, mountedParts } from './grid';
 import { checkDeath, checkKnockout, isKnockedOut, knockOutNpc } from './defeat';
@@ -130,10 +130,11 @@ export function launchTimedRound(world: World, shooter: Vehicle, weapon: string,
   checkSpeed(speed);
   const odds = hitOdds(world, shooter, mw, target, aim);
   const a = aiming(shooter, target, aim);
+  const aimed = leadPoint(shooter.pos, target, speed);
   const shot: Shot = { shooter, mw, target, aim, odds, aiming: a, rolls: [rollRound(world, odds, a)] };
   if (!continuing) spendShot(world, shot);
   noteAttack(world, shooter, target, !isHostile(world, target, shooter));
-  return { shooterId: shooter.id, targetId: target.id, weaponId: weapon, weaponDefId: mw.def.id, aim, chance: odds.chance, damageChance: odds.damageChance, round: { ...mw.def.round }, lineTurns: mw.def.line?.turns ?? null, targetSide: a.side, roll: shot.rolls[0], from: { ...shooter.pos }, aimedAt: { ...target.pos }, impactAt: missPoint(shooter.pos, target.pos, a.center + shot.rolls[0].error * odds.distance), launchedMs, speed };
+  return { shooterId: shooter.id, targetId: target.id, weaponId: weapon, weaponDefId: mw.def.id, aim, chance: odds.chance, damageChance: odds.damageChance, round: { ...mw.def.round }, lineTurns: mw.def.line?.turns ?? null, targetSide: a.side, roll: shot.rolls[0], from: { ...shooter.pos }, aimedAt: aimed, impactAt: missPoint(shooter.pos, aimed, a.center + shot.rolls[0].error * odds.distance), launchedMs, speed };
 }
 
 export function landTimedRound(world: World, flight: TimedShot, struck?: string | null): Extract<GameEvent, { t: 'shot' }> | null {

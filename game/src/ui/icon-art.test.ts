@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ART, ICON_NAMES } from "./cards";
 import { PACK_ART } from "./icon-pack";
@@ -31,5 +32,16 @@ describe("the UI icon set", () => {
     const icons = Object.values(FILTER_ICON);
     expect(new Set(icons).size).toBe(icons.length);
     expect(icons).not.toContain("supplies");
+  });
+
+  it("draws the truck by hand on the 16 grid, not from the imported pack", () => {
+    expect(Object.keys(PACK_ART)).not.toContain("truck");
+    expect(ART.truck).toBeTruthy();
+  });
+
+  it("sizes tab icons by the row that holds them", () => {
+    const css = readFileSync(new URL("./styles/shop.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.town-band > \.tabs:not\(\.sub\)[^{]*\.icon \{\s*width: var\(--icon-m\)/);
+    expect(css).not.toContain(".town-shop > .tabs .icon");
   });
 });
