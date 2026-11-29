@@ -4,13 +4,13 @@ import { canRebuild, partRepairCost, repairPart } from "../sim/economy";
 import { atGarage } from "../sim/garage";
 import type { Spot } from "../sim/grid";
 import { dumpItem, fieldMoveIsInstant, plannedRefitTurns, plannedTruck, planItemMove, plannedRefit, refitTurnsLeft, startRefit, type RefitLayout } from "../sim/inventory";
-import { cancelRefit, fitSpareTurns, startFitSpare, startRepair, startStrip, startWeld, isStrippable, stripTurns, stripYield } from "../sim/jobs";
+import { isAutoPatch, stopJob, fitSpareTurns, startFitSpare, startRepair, startStrip, startWeld, isStrippable, stripTurns, stripYield } from "../sim/jobs";
 import { itemMass } from "../sim/mass";
 import { outpostRepairPart } from "../sim/outposts";
 import { vehicleHasPerk } from "../sim/progress";
 import { repairPlan } from "../sim/repair";
 import { shopAt } from "../sim/market";
-import { workOf } from "../sim/states";
+import { workOf, type Work } from "../sim/states";
 import { carriedSpare, damagedWheels, isJunk, maxHp } from "../sim/wear";
 import type { GridItem, PartInstance, Vehicle, World } from "../sim/types";
 import { PERK_NUMBERS } from "../data/skills";
@@ -227,9 +227,10 @@ function queuedSteps(w: World, me: Vehicle): HTMLElement[] {
   return plannedRefit(w, me).steps.map(({ step, work }) => el("div", { class: "job-row queued" }, el("span", { class: "job-name" }, jobLabel(w, me, { ...step, kind: "refit", queue: [], turnsLeft: 0, total: 0 })), costItem("clock", num(work, "int"))));
 }
 
-function cancelRefitButton(h: CardHost): HTMLElement | null {
-  if (h.me.job?.kind !== "refit") return null;
-  return el("button", { class: "btn-s", title: t("inv.cancelRefitTitle"), ...disabledWith(h.look, () => h.run(cancelRefit)) }, t("inv.cancelPlan"));
+function cancelJobButton(h: CardHost, work: Work): HTMLElement | null {
+  if (work.from !== "job" || isAutoPatch(work.job)) return null;
+  const title = work.job.kind === "refit" ? t("inv.cancelRefitTitle") : undefined;
+  return el("button", { class: "btn-s", title, ...disabledWith(h.look, () => h.run(stopJob)) }, t("inv.cancelPlan"));
 }
 
 function jobTitle(h: CardHost): Msg | undefined {
@@ -240,7 +241,7 @@ function runningRows(h: CardHost): HTMLElement[] {
   const work = workOf(h.world, h.me);
   if (!work) return [];
   const done = work.from === "job" ? jobDone(work.job) : workProgress(work);
-  return [el("div", { class: "job-row", title: jobTitle(h) }, el("span", { class: "job-name" }, workLabel(h.world, h.me, work)), costItem("clock", num(work.turnsLeft, "int")), cancelRefitButton(h)), workMeterEl(done), ...queuedSteps(h.world, h.me)];
+  return [el("div", { class: "job-row", title: jobTitle(h) }, el("span", { class: "job-name" }, workLabel(h.world, h.me, work)), costItem("clock", num(work.turnsLeft, "int")), cancelJobButton(h, work)), workMeterEl(done), ...queuedSteps(h.world, h.me)];
 }
 
 function planRows(h: CardHost): HTMLElement[] {

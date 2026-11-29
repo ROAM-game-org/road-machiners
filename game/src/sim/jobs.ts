@@ -398,11 +398,11 @@ export function cancelJob(world: World, v: Vehicle): void {
   if (v.job) endJob(world, v, v.job, "cancelled");
 }
 
-export function cancelRefit(world: World): World {
+export function stopJob(world: World): World {
   return playerCommand(world, (w) => {
     const v = playerVehicle(w);
-    if (v.job?.kind !== "refit") throw new Error("No refit to cancel");
-    cancelJob(w, v);
+    if (!v.job || isAutoPatch(v.job)) throw new Refused({ id: "noJob" });
+    endJob(w, v, v.job, "stopped");
   });
 }
 
@@ -410,11 +410,11 @@ function endJob(
   world: World,
   v: Vehicle,
   job: Job,
-  outcome: "done" | "cancelled",
+  outcome: "done" | "cancelled" | "stopped",
 ): void {
   v.job = null;
   if (job.kind === "oddJobs") payOddJobs(world, v, job);
-  if (job.kind === "search" && outcome === "cancelled") announceFound(world, v, job);
+  if (job.kind === "search" && outcome !== "done") announceFound(world, v, job);
   world.events.push({ t: "job", vehicle: v.id, job: { ...job }, outcome });
   if (outcome === "done") practiceFieldJob(world, v, job);
 }
