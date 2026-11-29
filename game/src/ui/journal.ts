@@ -15,6 +15,7 @@ import { createIcon } from './cards';
 import { surveyPictureEl } from './picture-store';
 import { contractIcon, heldContractRow } from './contract-row';
 import { el, panel, uiRoot } from './dom';
+import { uiSize } from './ui-size';
 import type { UiHost } from './host';
 import { compassText, distanceText, moneyEl } from './units';
 
@@ -75,6 +76,9 @@ export class JournalScreen {
   private tab: JournalTab | null = null;
   private opened: Partial<Record<JournalTab, string>> = {};
   private drawn = '';
+  private focused: string | null = null;
+  private body: HTMLElement | null = null;
+  private shown = '';
 
   constructor(private host: UiHost) {
     this.root.classList.add('journal-screen');
@@ -96,10 +100,34 @@ export class JournalScreen {
     this.render();
   }
 
+  focus(id: string, over: boolean): void {
+    this.root.classList.toggle(OVER_SCENE, over);
+    this.tab = 'work';
+    this.focused = id;
+    this.moveOpenPlaceInto(id);
+    this.root.style.display = '';
+    this.drawn = '';
+    this.render();
+  }
+
+  revealFocus(): void {
+    const row = this.focused === null ? null : this.body?.querySelector<HTMLElement>(`[data-contract="${this.focused}"]`);
+    if (!this.body || !row) return;
+    this.body.scrollTop += uiSize().toLayer(row.getBoundingClientRect().top - this.body.getBoundingClientRect().top);
+  }
+
   close(): void {
     this.root.style.display = 'none';
     this.root.replaceChildren();
+    this.body = null;
+    this.focused = null;
     this.drawn = '';
+  }
+
+  private moveOpenPlaceInto(id: string): void {
+    const work = journalEntries(this.host.world()).work;
+    const open = chosenPlaceIn(work, id, this.opened.work);
+    if (open !== null) this.opened = { ...this.opened, work: open };
   }
 
   render(): void {
@@ -109,17 +137,22 @@ export class JournalScreen {
     const tabs = journalTabs(journal);
     const tab = this.tab ?? tabs[0] ?? 'work';
     const side = this.sideForm();
-    const signature = JSON.stringify([side, tab, this.opened, w.turn, journal.work, journal.wrecks.map((n) => [n.key, n.stocks.map((x) => x.id)]), journal.notes.map((n) => n.id), journal.past.length, journal.past[0]?.record.turn]);
+    if (this.focused !== null && !journal.work.some((c) => c.id === this.focused)) this.focused = null;
+    const signature = JSON.stringify([side, tab, this.opened, this.focused, w.turn, journal.work, journal.wrecks.map((n) => [n.key, n.stocks.map((x) => x.id)]), journal.notes.map((n) => n.id), journal.past.length, journal.past[0]?.record.turn]);
     if (signature === this.drawn) return;
     this.drawn = signature;
+    const view = `${side}/${tab}`;
+    const scrolled = view === this.shown ? (this.body?.scrollTop ?? 0) : 0;
+    this.shown = view;
     this.root.classList.toggle('modal', !side);
     this.root.classList.toggle('dialog', !side);
     this.root.classList.toggle('journal-side', side);
     this.root.replaceChildren(
       el('div', { class: 'journal-top' }, el('h3', { class: 'panel-title' }, createIcon('journal'), t('journal.title')), el('button', { class: 'close', title: keyTip(t('journal.close'), 'J'), onclick: () => this.close() }, t('journal.close'))),
       el('div', { class: 'tabs sub' }, ...ALL_TABS.map((id) => this.tabButton(id, id === tab))),
-      el('div', { class: 'journal-body screen-block' }, this.page(w, journal, tab)),
+      (this.body = el('div', { class: 'journal-body screen-block' }, this.page(w, journal, tab))),
     );
+    this.body.scrollTop = scrolled;
   }
 
   private tabButton(id: JournalTab, on: boolean): HTMLElement {
@@ -141,11 +174,12 @@ export class JournalScreen {
 
   private workPage(w: World, work: Contract[]): HTMLElement {
     const openId = this.openPlace(work);
-    return el('div', { class: 'jobs' }, ...work.flatMap((c) => [heldContractRow(w, c), this.workDetail(w, c, openId)].filter((x) => x !== null)));
+    return el('div', { class: 'jobs' }, ...work.flatMap((c) => [heldContractRow(w, c, c.id === this.focused), this.workDetail(w, c, openId)].filter((x) => x !== null)));
   }
 
   private openPlace(work: Contract[]): string | null {
     const chosen = this.opened.work;
+    if (this.focused !== null && work.some((c) => c.id === this.focused && c.kind === 'survey')) return chosenPlaceIn(work, this.focused, chosen);
     const ids = work.flatMap((c) => (c.kind === 'survey' ? c.points.map((p) => placeId(c, p)) : []));
     if (chosen !== undefined && ids.includes(chosen)) return chosen;
     const first = work.flatMap((c) => (c.kind === 'survey' ? c.points.filter((p) => !p.done).map((p) => placeId(c, p)) : []))[0];
@@ -162,7 +196,7 @@ export class JournalScreen {
     const clue = surveyClue(c, point);
     const cells = [el('span', { class: 'place-kind' }, t(`contract.look.${clue.type}`)), el('span', { class: 'place-square' }, gridSquareText(clue.square)), placeTag(point)];
     if (point.done) return el('div', { class: 'journal-place survey' }, el('div', { class: 'place-head done' }, ...cells));
-    const head = el('button', { class: 'screen-line journal-head place-head', 'aria-expanded': open ? 'true' : 'false', onclick: (e: Event) => { this.open('work', placeId(c, point)); (e.currentTarget as HTMLElement | null)?.blur(); } }, ...cells);
+    const head = el('button', { class: 'screen-line journal-head place-head', 'aria-expanded': open ? 'true' : 'false', onclick: (e: Event) => { if (this.focused !== null) this.focused = c.id; this.open('work', placeId(c, point)); (e.currentTarget as HTMLElement | null)?.blur(); } }, ...cells);
     if (!open) return el('div', { class: 'journal-place survey' }, head);
     return el(
       'div',
@@ -197,6 +231,13 @@ export class JournalScreen {
     const head = el('button', { class: 'screen-line journal-head note-head', 'aria-expanded': open ? 'true' : 'false', onclick: (ev: Event) => { this.open('notes', e.id); (ev.currentTarget as HTMLElement | null)?.blur(); } }, el('b', {}, e.title), el('span', { class: 'dim' }, t('journal.day', { day: e.day })));
     return el('div', { class: `journal-note${open ? ' open' : ''}` }, head, open ? el('div', { class: 'dim' }, e.from) : null, open ? el('div', {}, e.body) : null);
   }
+}
+
+function chosenPlaceIn(work: Contract[], id: string, chosen: string | undefined): string | null {
+  const survey = work.find((c) => c.id === id);
+  if (survey?.kind !== 'survey') return null;
+  const unfinished = survey.points.filter((p) => !p.done).map((p) => placeId(survey, p));
+  return chosen !== undefined && unfinished.includes(chosen) ? chosen : (unfinished[0] ?? null);
 }
 
 function placeId(c: SurveyContract, point: SurveyPoint): string {
