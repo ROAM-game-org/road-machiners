@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHASSIS } from '../data/chassis';
 import { createHash } from 'node:crypto';
-import { GEAR_LEVEL_IDS, GEAR_LEVELS, MIN_NPC_SPEED, NPCS, CHASE_SPEED } from '../data/npcs';
+import { GEAR_LEVEL_IDS, GEAR_LEVELS, MIN_NPC_SPEED, NPCS, CHASE_SPEED, CHASE_PICKUP, NO_PICKUP_FLOOR } from '../data/npcs';
 import { PHYSICS } from '../data/physics';
 import { TERRAIN } from '../data/terrain';
 import { type EngineDef } from '../data/parts';
@@ -42,7 +42,13 @@ describe('NPC speed floor and wear odds', () => {
     for (const template of Object.values(NPCS)) {
       expect(openGear(template.loadout).minSpeed).toBe((CHASE_ROLES as readonly string[]).includes(template.id) ? CHASE_SPEED : MIN_NPC_SPEED);
       expect(openGear(template.loadout).chassisFloor).toBe(MIN_NPC_SPEED);
+      expect(openGear(template.loadout).minPickup).toBe(template.id === 'gunwagon' ? CHASE_PICKUP : NO_PICKUP_FLOOR);
     }
+  });
+
+  it('refuses a negative table pickup floor', () => {
+    const bad = { ...NPCS.gunwagon, loadout: { ...NPCS.gunwagon.loadout, minPickup: -1 } };
+    expect(() => generateNpcLoadout(cloneWorld(fixture), bad)).toThrow('pickup');
   });
 
   it('refuses a table floor below the roaming floor', () => {

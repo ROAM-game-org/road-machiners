@@ -318,8 +318,29 @@ function driveOf(world: World, v: Vehicle, facts: LoadoutStats, s: DriveShares):
   const e = facts.engine;
   if (!e || facts.gunCapacity === null) throw new Error(`${v.id} has a working engine but no engine def`);
   const boost = inOverdrive(world, v) ? RULES.overdriveBoost : 1;
-  const accel = (ch.accel + e.accelBonus) * s.force * accelFactor(v.chassisId) * RULES.accelScale * gunDragOf(facts.gunDraw, facts.gunCapacity) * boost;
+  const accel = engineAccel(v, e, s.force, gunDragOf(facts.gunDraw, facts.gunCapacity)) * boost;
   return { maxSpeed, accel, fuelMult: e.fuelMult };
+}
+
+function engineAccel(v: Vehicle, engine: EngineDef, force: number, drag: number): number {
+  return (chassisDef(v.chassisId).accel + engine.accelBonus) * force * accelFactor(v.chassisId) * RULES.accelScale * drag;
+}
+
+export function enginePickup(v: Vehicle): number {
+  const engine = mountedParts(v, 'engine')[0];
+  if (!engine) return 0;
+  const e = wornDef<EngineDef>(engine);
+  const force = chassisDef(v.chassisId).handlingMass / loadoutFact(v, LOADOUT_STATS).loadMass;
+  return engineAccel(v, e, force, gunDrag(v, gunCapacityOf(v, e))) / chassisDef(v.chassisId).accel;
+}
+
+export function pickupRoom(v: Vehicle, floor: number): number {
+  if (floor <= 0 || !mountedParts(v, 'engine')[0]) return Infinity;
+  return (loadMass(v) * enginePickup(v)) / floor - loadMass(v);
+}
+
+export function meetsPickupFloor(v: Vehicle, floor: number): boolean {
+  return pickupRoom(v, floor) >= 0;
 }
 
 export function plainMaxSpeed(world: World, v: Vehicle): number {
