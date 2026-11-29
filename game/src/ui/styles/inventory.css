@@ -127,10 +127,6 @@
   flex: 1 1 auto;
   min-height: 0;
 }
-.town-shop > .tabs {
-  padding: 0 0 var(--space-4);
-  margin-bottom: var(--space-4);
-}
 .modal .tabs.sub {
   border-bottom: none;
   padding: 0 0 var(--space-2);
