@@ -1,4 +1,5 @@
 import { BUILD_FILES, publicUrl, type PublicFiles } from "../../public-url";
+import { noteError } from "../../three/crash";
 import { el } from "../dom";
 import { token } from "../tokens";
 import { uiSize } from "../ui-size";
@@ -301,8 +302,8 @@ async function decodeUrl(url: string): Promise<void> {
   img.src = url;
   try {
     await img.decode();
-  } catch {
-    return;
+  } catch (cause) {
+    noteError(new Error(`Key cap picture ${url} could not be decoded`, { cause }));
   }
 }
 
