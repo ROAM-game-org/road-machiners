@@ -207,7 +207,7 @@ const CHASSIS_INPUTS: Record<string, ChassisInput> = {
   },
   wagon: {
     id: 'wagon',
-    maxSpeed: 3.9,
+    maxSpeed: 5.2,
     accel: 1,
     brake: 2,
     turnSlow: 70,

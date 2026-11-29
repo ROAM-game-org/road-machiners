@@ -437,6 +437,7 @@ function jobText(world: World, e: Extract<GameEvent, { t: 'job' }>): LogLine | n
   const what = jobLabel(world, playerVehicle(world), e.job);
   const lines = {
     started: line(t('log.jobStarted', { what, n: e.job.turnsLeft }), ''),
+    stopped: line(t('log.jobStopped', { what }), ''),
     cancelled: line(t('log.jobCancelled', { what }), 'bad'),
     done: line(t('log.jobDone', { what }), 'good'),
   };

@@ -1,4 +1,4 @@
-"""Small ring mount for the 'mg' and 'shotgun' weapons.
+"""Small ring mount for the 1-wide 'mg', 'shotgun', 'amRifle', 'slugCannon' and 'recoilless' weapons.
 
 Fills a 1x1 footprint: 0.484 m across by 0.65 m along. A low traverse ring on a deck plate carries a short column.
 socket_head sits on the column top at 0.3 m.

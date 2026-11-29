@@ -1,6 +1,6 @@
 import { chassisDef } from '../data/chassis';
 import { CRATE_MASS, GOODS } from '../data/goods';
-import { GEAR_DRAWS, GEAR_LEVELS, GEAR_LEVEL_IDS, GEAR_SCORE, GEAR_WHIM, GUN_SPOT_PICKS, MIN_NPC_SPEED, PRIORITY_TOP, type CargoRoll, type GearLevel, type Load, type LoadoutPriorities, type NpcLoadoutTable, type NpcTemplate, type Weighted } from '../data/npcs';
+import { GEAR_DRAWS, GEAR_LEVELS, GEAR_LEVEL_IDS, GEAR_SCORE, GEAR_WHIM, GUN_SPOT_PICKS, MIN_NPC_SPEED, NO_PICKUP_FLOOR, PRIORITY_TOP, type CargoRoll, type GearLevel, type Load, type LoadoutPriorities, type NpcLoadoutTable, type NpcTemplate, type Weighted } from '../data/npcs';
 import { NPC_UTILITY_PARTS } from '../data/npc-utilities';
 import { isLineGun, isShield, PARTS, partDef, type PartKind } from '../data/parts';
 import { gunLayoutKey, gunSpans, openArcShares, spanSides, type Side } from './armor';
@@ -11,7 +11,7 @@ import { freeCells, gridOf, mountCellsOf, mountedItems, MOUNT_CELLS, mountSpots,
 import { addGoods, mountPart, stowPart } from './inventory';
 import { vehicleMass } from './mass';
 import { armorQuality, gearScorer } from './npc-gear-score';
-import { massRoomAbove, meetsSpeedFloor, npcMassRoom, vehicleMaxSpeed, speedShare } from './stats';
+import { massRoomAbove, meetsPickupFloor, meetsSpeedFloor, npcMassRoom, pickupRoom, vehicleMaxSpeed, speedShare } from './stats';
 import { nextRandom, type Rng } from './rng';
 import { REPACK_MEMO, repackWith, type RepackMemo } from './repack';
 import type { GridItem, Vehicle, World } from './types';
@@ -98,6 +98,7 @@ function validateSpareTable(spares: NpcLoadoutTable['spares']): void {
 
 function validateFloor(table: NpcLoadoutTable): void {
   if (!(table.minSpeed >= MIN_NPC_SPEED)) throw new Error('NPC table floor must be at least MIN_NPC_SPEED');
+  if (!(table.minPickup >= 0) || !Number.isFinite(table.minPickup)) throw new Error('NPC table pickup floor must be a finite number, zero or more');
 }
 
 function validateTable(table: NpcLoadoutTable, utilityPool: Weighted<string | null>[]): void {
@@ -132,15 +133,23 @@ function wearOf(rng: Rng, level: Level): number {
   return sampleWeighted(rng, level.wear);
 }
 
-export type GearRules = { gunFirst: boolean; gunTier: number; money: number | null; paysFuel: boolean; minSpeed: number; chassisFloor: number; cargoPart: boolean };
+export type GearRules = { gunFirst: boolean; gunTier: number; money: number | null; paysFuel: boolean; minSpeed: number; minPickup: number; chassisFloor: number; cargoPart: boolean };
 export const TOP_GUN_TIER = Math.max(...Object.values(PARTS).filter((d) => d.kind === 'weapon').map((d) => d.tier));
 
-function baseGear(minSpeed: number): GearRules {
-  return { gunFirst: false, gunTier: TOP_GUN_TIER, money: null, paysFuel: true, minSpeed, chassisFloor: MIN_NPC_SPEED, cargoPart: true };
+function baseGear(minSpeed: number, minPickup: number): GearRules {
+  return { gunFirst: false, gunTier: TOP_GUN_TIER, money: null, paysFuel: true, minSpeed, minPickup, chassisFloor: MIN_NPC_SPEED, cargoPart: true };
 }
 
 export function openGear(table: NpcLoadoutTable): GearRules {
-  return baseGear(table.minSpeed);
+  return baseGear(table.minSpeed, table.minPickup);
+}
+
+function roomAbove(rules: GearRules, v: Vehicle, share: number): number {
+  return Math.min(massRoomAbove(v, share, rules.minSpeed), pickupRoom(v, rules.minPickup));
+}
+
+function meetsFloors(rules: GearRules, v: Vehicle): boolean {
+  return meetsSpeedFloor(v, 0, rules.minSpeed) && meetsPickupFloor(v, rules.minPickup);
 }
 
 type Build = { world: World; rng: Rng; budget: number; engineWear: number; keep: Load; keepShare: number; rules: GearRules; front: boolean; repacks: RepackMemo };
@@ -148,7 +157,7 @@ type Build = { world: World; rng: Rng; budget: number; engineWear: number; keep:
 const NO_RESERVE: Load = { kg: 0, cells: 0 };
 
 function keepsHaul(b: Build, v: Vehicle): boolean {
-  return freeCells(v) >= b.keep.cells && massRoomAbove(v, b.keepShare, b.rules.minSpeed) >= b.keep.kg;
+  return freeCells(v) >= b.keep.cells && roomAbove(b.rules, v, b.keepShare) >= b.keep.kg;
 }
 
 function equipmentCost(v: Vehicle): number {
@@ -159,7 +168,7 @@ function equipmentCost(v: Vehicle): number {
 }
 
 function fits(b: Build, v: Vehicle): boolean {
-  return withinMeans(b, v) && meetsSpeedFloor(v, 0, b.rules.minSpeed) && everyGunBears(v) && keepsHaul(b, v);
+  return withinMeans(b, v) && meetsFloors(b.rules, v) && everyGunBears(v) && keepsHaul(b, v);
 }
 
 function withinMeans(b: Build, v: Vehicle): boolean {
@@ -280,8 +289,8 @@ function pickedGunSpot(b: Build, v: Vehicle, item: PartItem, front: boolean): Ve
   const places = orderedGunSpots(v, item).map((spot) => ({ ...v, items: [...v.items, { ...item, ...spot }] }));
   if (places.length && !keepsHaul(b, places[0])) return null;
   const picks = topBearing(places, front);
-  if (!picks.length) return repacked(b, v, item, (next) => gunSpotFits(b, next, front) && keepsFront(b, v, next) && meetsSpeedFloor(next, 0, b.rules.minSpeed));
-  if (!meetsSpeedFloor(picks[0], 0, b.rules.minSpeed)) return null;
+  if (!picks.length) return repacked(b, v, item, (next) => gunSpotFits(b, next, front) && keepsFront(b, v, next) && meetsFloors(b.rules, next));
+  if (!meetsFloors(b.rules, picks[0])) return null;
   return picks[Math.floor(nextRandom(b.rng) * picks.length)];
 }
 
@@ -373,7 +382,7 @@ function usedFrom(b: Build, v: Vehicle): (next: Vehicle) => number {
 const MIN_USED = 1e-3;
 
 function massRoom(b: Build, v: Vehicle): number {
-  return mountedItems(v, 'engine').length ? massRoomAbove(v, 0, b.rules.minSpeed) : chassisDef(v.chassisId).ratedMass - vehicleMass(v);
+  return mountedItems(v, 'engine').length ? roomAbove(b.rules, v, 0) : chassisDef(v.chassisId).ratedMass - vehicleMass(v);
 }
 
 function chooseEngine(b: Build, rng: Rng, p: LoadoutPriorities, bare: Vehicle): Vehicle {
@@ -387,6 +396,12 @@ function chooseEngine(b: Build, rng: Rng, p: LoadoutPriorities, bare: Vehicle): 
   return engine;
 }
 
+function engineBuild(open: Build, table: NpcLoadoutTable, bare: Vehicle): Build {
+  if (open.rules.minPickup <= 0) return open;
+  const holding: Build = { ...open, keep: table.haul };
+  return ENGINES.some((id) => withEngine(holding, bare, id) !== null) ? holding : open;
+}
+
 function chooseVehicle(probe: World, rng: Rng, wearRng: Rng, template: NpcTemplate, chassisId: string | null, gear: GearLevel, rules: GearRules): Vehicle {
   const table = template.loadout;
   const level = GEAR_LEVELS[gear];
@@ -394,7 +409,7 @@ function chooseVehicle(probe: World, rng: Rng, wearRng: Rng, template: NpcTempla
   const bare = makeVehicle(probe, { faction: 'independent', chassisId: chassis, parts: [], spares: [], cargo: {}, pos: { x: 0, y: 0 }, heading: 0, brain: null });
   const keepShare = speedShare(table.priorities);
   const open: Build = { world: probe, rng, budget: chassisDef(chassis).value + (rules.money ?? level.money), engineWear: wearOf(wearRng, level), keep: NO_RESERVE, keepShare, rules, front: false, repacks: REPACK_MEMO };
-  const powered = chooseEngine(open, rng, table.priorities, bare);
+  const powered = chooseEngine(engineBuild(open, table, bare), rng, table.priorities, bare);
   const front = table.armed && armsFront(open, powered);
   const b: Build = { ...open, keep: keepsHaul({ ...open, keep: table.haul }, powered) ? table.haul : NO_RESERVE, front };
   return pickGear(b, rng, table.priorities, withFirstPicks(b, rng, template, powered), powered);
@@ -482,7 +497,7 @@ export type Refit = { priorities: LoadoutPriorities; money: number; allowed: (v:
 
 export function refitLoadout(world: World, rng: Rng, truck: Vehicle, refit: Refit): Vehicle {
   const probe = { ...world };
-  const b: Build = { world: probe, rng, budget: equipmentCost(truck) + refit.money, engineWear: 0, keep: NO_RESERVE, keepShare: speedShare(refit.priorities), rules: { ...baseGear(MIN_NPC_SPEED), paysFuel: refit.paysFuel }, front: false, repacks: REPACK_MEMO };
+  const b: Build = { world: probe, rng, budget: equipmentCost(truck) + refit.money, engineWear: 0, keep: NO_RESERVE, keepShare: speedShare(refit.priorities), rules: { ...baseGear(MIN_NPC_SPEED, NO_PICKUP_FLOOR), paysFuel: refit.paysFuel }, front: false, repacks: REPACK_MEMO };
   const powered = { ...truck, items: truck.items.filter((it) => it.kind === 'part' && ['core', 'engine'].includes(partDef(it.part.defId).kind)) };
   const score = gearScorer(probe, refit.priorities, powered, refit.paysFuel);
   const moves = gearMoves(b).map((move): GearMove => (v) => {
@@ -512,7 +527,7 @@ function chooseGoods(rng: Rng, table: NpcLoadoutTable, level: Level, room: Room)
 function chooseCargo(world: World, rng: Rng, wearRng: Rng, table: NpcLoadoutTable, level: Level, v: Vehicle, rules: GearRules): { spares: PartSpec[]; carried: Record<string, number> } {
   const load = { ...v, items: [...v.items] };
   const share = speedShare(table.priorities);
-  const massLeft = () => Math.max(0, Math.min(chassisDef(v.chassisId).ratedMass - vehicleMass(load), massRoomAbove(load, share, rules.minSpeed)) - table.haul.kg);
+  const massLeft = () => Math.max(0, Math.min(chassisDef(v.chassisId).ratedMass - vehicleMass(load), roomAbove(rules, load, share)) - table.haul.kg);
   const cellsLeft = () => Math.max(0, freeCells(load) - table.haul.cells);
   const carried: Record<string, number> = {};
   const addGood = (good: string, n: number) => {

@@ -140,7 +140,7 @@ export type WorkerFailure = { id: number; error: string };
 export type IdleFailure = { idleError: string };
 export type TerrainReady = { terrainReady: true };
 export type PostedTurn = Omit<PreparedTurn, 'world'> & { world: Omit<TurnState, 'obstacles'> };
-export type TurnResponse = { id: number; turn: PostedTurn; obstacles: ObstacleSync; perf: Record<string, PerfStat>; idle?: Record<string, PerfStat> } | WorkerFailure | IdleFailure | TerrainReady;
+export type TurnResponse = { id: number; turn: PostedTurn; obstacles: ObstacleSync; perf: Record<string, PerfStat>; idle?: Record<string, PerfStat>; sentAt: number } | WorkerFailure | IdleFailure | TerrainReady;
 
 export function postLabel(base: string, request: { terrain: unknown; obstacles: ObstacleSync }): string {
   const obstacles = request.obstacles.kind === 'same' ? '' : `-obstacles-${request.obstacles.kind}`;
@@ -236,6 +236,10 @@ export function withTail<T extends TurnState>(world: T, poses: Record<string, Ta
 function bodyPose(d: Drive, v: Vehicle): TailPose {
   const s = bodyState(d, v.id);
   return { pos: s.pos, heading: s.heading, speed: Math.max(0, toTilesPerTurn(s.speed)), ...bendField(heldBend(v.chassisId, s.bend)) };
+}
+
+export function wallClock(): number {
+  return performance.timeOrigin + performance.now();
 }
 
 export function startTurnWorker(): void {
@@ -337,7 +341,7 @@ function answer(request: Answerable, terrain: World['terrain'], idle: Record<str
     case 'turn': {
       const { world: { obstacles, ...world }, ...turn } = computeRequestedTurn(request, terrain);
       const changed = diffObstacles(request.world.obstacles, obstacles);
-      self.postMessage({ id: request.id, turn: { ...turn, world }, obstacles: changed, perf: perfSnapshot(), idle } satisfies TurnResponse, {
+      self.postMessage({ id: request.id, turn: { ...turn, world }, obstacles: changed, perf: perfSnapshot(), idle, sentAt: wallClock() } satisfies TurnResponse, {
         transfer: [turn.result.next.snapshot, turn.tail?.next.snapshot].flatMap((s) => (s ? [s.buffer as ArrayBuffer] : [])),
       });
       return;
