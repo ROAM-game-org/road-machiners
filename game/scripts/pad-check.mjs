@@ -293,8 +293,12 @@ async function menuButtonOpensMenu(pad) {
   await pad.press('menu');
   await pad.frames(3);
   if (!(await pad.page.evaluate(() => window.__ROAM__.menu.isOpen()))) pad.fail('Menu did not open the game menu while a tip was up');
+  await pad.frames(10);
+  const inMenu = await pad.reticle();
   await pad.press('menu');
-  await pad.frames(3);
+  await pad.frames(10);
+  const closed = await pad.reticle();
+  if (Math.hypot(closed.x - inMenu.x, closed.y - inMenu.y) > 1) pad.fail('closing the menu moved the reticle');
   if (await pad.page.evaluate(() => window.__ROAM__.menu.isOpen())) pad.fail('Menu did not close the game menu');
 }
 

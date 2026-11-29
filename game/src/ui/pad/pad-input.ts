@@ -54,7 +54,6 @@ export class PadInput {
   private controlsAt = -Infinity;
   private targets: PadTarget[] = [];
   private stuck: string | null = null;
-  private worldAt: Point | null = null;
   private lost: PadTarget | null = null;
   private stuckTarget: PadTarget | null = null;
   private stuckScreens: ScreenMark[] = [];
@@ -184,20 +183,16 @@ export class PadInput {
   }
 
   private landOnScreen(place: PadPlace): void {
-    if (place === "world") return this.backToWorld();
-    this.worldAt = this.reticle.where();
+    if (place === "world") return this.stayPut();
     this.lost = null;
     this.relanding = true;
     this.reland();
   }
 
 
-  private backToWorld(): void {
+  private stayPut(): void {
     this.relanding = false;
-    if (!this.worldAt) return;
     this.stuck = null;
-    this.reticle.place(this.worldAt, false);
-    this.worldAt = null;
   }
 
   private follow(): void {
