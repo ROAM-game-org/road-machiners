@@ -6,6 +6,7 @@ const BOXES = new URL("./baked/", import.meta.url);
 const DRIVE_SOURCE = new URL("../../../tools/hud-bake/parts/drive.js", import.meta.url);
 const VIEWS = ["desktop", "flat"] as const;
 const SWITCHES = [0, 1, 2] as const;
+const PX_PER_UNIT = 4;
 const LABELS = ["manual", "lights", "overdrive"] as const;
 
 const read = (view: string): BakedMeta => JSON.parse(readFileSync(new URL(`drive.${view}.json`, BOXES), "utf8")) as BakedMeta;
@@ -56,6 +57,17 @@ describe.each(VIEWS)("drive switches, %s view", (view) => {
     }
   });
 
+  it.each(SWITCHES)("switch %i name sits on its switch, apart from the gauges", (i) => {
+    const label = rectOf(meta.zones[LABELS[i]].quad);
+    const on = rectOf(meta.zones[`on${i}`].quad);
+    const unit = (label.y1 - label.y0) / (meta.zones[LABELS[i]].size[1] / PX_PER_UNIT);
+    const gapAbove = (label.y0 - windowsBottom) / unit;
+    const gapBelow = Math.max(0, (on.y0 - label.y1) / unit);
+    expect(gapAbove).toBeGreaterThanOrEqual(5);
+    expect(label.y1).toBeGreaterThanOrEqual(on.y0);
+    expect(gapAbove).toBeGreaterThanOrEqual(3 * gapBelow);
+  });
+
   it.each([0, 1] as const)("column %i does not overlap the next column", (i) => {
     const here = Object.values(switchRects(meta, i));
     const next = Object.values(switchRects(meta, i + 1));
@@ -76,6 +88,18 @@ describe("drive part source", () => {
   it("bakes no words", () => {
     const source = readFileSync(DRIVE_SOURCE, "utf8");
     expect(source).not.toMatch(/fillText|printMesh/);
+  });
+});
+
+describe.each(VIEWS)("drive cool key, %s view", (view) => {
+  const meta = read(view);
+  const fuel = rectOf(meta.zones.fuel.quad);
+  const cool = rectOf(meta.zones.coolHit.quad);
+  const unit = (fuel.x1 - fuel.x0) / (meta.zones.fuel.size[0] / PX_PER_UNIT);
+
+  it("moves with the gauge row", () => {
+    expect((cool.y0 - fuel.y0) / unit).toBeCloseTo(1.25, 0);
+    expect((cool.y1 - fuel.y1) / unit).toBeCloseTo(-1.15, 0);
   });
 });
 

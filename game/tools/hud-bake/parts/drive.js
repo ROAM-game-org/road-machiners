@@ -13,11 +13,11 @@ const GLASS = '#1d1609';
 
 const DIAL = { cx: 82, cy: 687.1, rGlass: 71.5, rBrass: 73.0 };
 const GAUGE_SHIFT = -2.5;
-const GAUGE_DROP = 2;
-const shifted = (pts) => pts.map(([x, y]) => [x + GAUGE_SHIFT, y + GAUGE_DROP]);
+const GAUGE_ROW_Y = -4;
+const shifted = (pts) => pts.map(([x, y]) => [x + GAUGE_SHIFT, y + GAUGE_ROW_Y]);
 const FUEL = { pts: shifted([[156.4, 618.3], [213.9, 618.3], [213.9, 659.3], [156.4, 659.3]]), r: 9 };
 const HEAT = { pts: shifted([[217.9, 618.3], [275.1, 618.3], [275.1, 659.3], [217.9, 659.3]]), r: 9 };
-const COOL = { box: [276.4, 622.5, 318.2, 659.2], skirt: 5.5 };
+const COOL = { box: [276.4, 616.5, 318.2, 653.2], skirt: 5.5 };
 const ROCKERS = [[178.1, 684.8, 194.1, 713.7], [226.1, 684.8, 242.3, 713.7], [274.3, 684.8, 290.6, 713.7]];
 
 const P = new Plate(FACE[0], FACE[1], FACE[2] - FACE[0] + 3, FACE[3] - FACE[1], EYE_Z_DRIVE);
@@ -60,7 +60,7 @@ const panelCv = LP.canvas(PANEL_BOX);
 const COOL_SINK = 0.025, COOL_GAP = 1.1;
 {
   const panelShape = LP.shape(PANEL_BOX, [0, 24, 0, 0]);
-  const [x0, y0, x1, y1] = [276.4, 622.5, 318.2, 659.2], g = COOL_GAP;
+  const [x0, y0, x1, y1] = COOL.box, g = COOL_GAP;
   panelShape.holes.push(LP.shape([x0 - g, y0 - g, x1 + g, y1 + g], [5 + g, 5 + g, 5 + g, 5 + g]));
   P.g.add(extrude(panelShape, { front: Z_PANEL, depth: 0.1, bevel: LP.len(0.4), bt: LP.len(0.4), caps: oliveMap(LP.textureOf(panelCv.cv, PANEL_BOX)), sides: oliveLit(OLIVE.shade), seg: 3 }));
   const floor = new THREE.Mesh(new THREE.ShapeGeometry(LP.shape([x0 - g, y0 - g, x1 + g, y1 + g], [6, 6, 6, 6])), oliveLit(OLIVE.floor));
@@ -140,7 +140,7 @@ const coolKey = new THREE.Group();
 
 const SW_W = 28, SW_HALF_H = 19;
 const SW_CENTER_Y = 703;
-const LABEL_ROW = [661, 673], ON_ROW = [674, 685], OFF_ROW = [719.5, 729];
+const LABEL_ROW = [662, 674], ON_ROW = [674, 685], OFF_ROW = [719.5, 729];
 const PRINT_HALF_W = 13, ON_HALF_W = 8, LAMP_R = 5, LAMP_GAP = 2;
 const SW_BASE = '#9a9a92';
 const SW_SCALE = 1.5, SW_LEVER_SCALE = 2.3 / 1.75;
@@ -179,12 +179,13 @@ const FUEL_ZONE = bounds(insetPoly(FUEL.pts, GLASS_INSET));
 const HEAT_ZONE = bounds(insetPoly(HEAT.pts, GLASS_INSET));
 const LABEL_HALF_W = 22;
 const LABEL_Z = Z_PANEL + 0.01;
+const COOL_TEXT = [COOL.box[0] + 4.8, COOL.box[1] + 4.4, COOL.box[2] - 6.5, COOL.box[3] - 7.1];
 const zones = {
   dial: zoneFor(DIAL_ZONE, Z_PANEL + 0.012),
   fuel: zoneFor(FUEL_ZONE, GLASS_Z),
   heat: zoneFor(HEAT_ZONE, GLASS_Z),
-  coolText: zoneFor([281.2, 626.9, 311.7, 652.1], Z_PANEL + KEY_H - COOL_SINK + 0.004),
-  coolTextDown: zoneFor([281.2, 626.9, 311.7, 652.1], Z_PANEL + KEY_H - COOL_SINK - KEY_PRESS + 0.004),
+  coolText: zoneFor(COOL_TEXT, Z_PANEL + KEY_H - COOL_SINK + 0.004),
+  coolTextDown: zoneFor(COOL_TEXT, Z_PANEL + KEY_H - COOL_SINK - KEY_PRESS + 0.004),
   coolHit: zoneFor(COOL.box, Z_PANEL + KEY_H - COOL_SINK),
   heatLamp: zoneFor([HEAT_LAMP.x - HEAT_LAMP_R, HEAT_LAMP.y - HEAT_LAMP_R, HEAT_LAMP.x + HEAT_LAMP_R, HEAT_LAMP.y + HEAT_LAMP_R], GLASS_Z + 0.008),
 };

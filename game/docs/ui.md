@@ -274,6 +274,7 @@ The one rule: what the game changes lives on a screen, and what the player press
 - Tooltip. A thin olive frame around one screen, like the center tip.
 - A gun's number on its arc icon over the world. On the icon's own small screen, left of the gun picture, as on the gun card. A number never hangs off a chip's corner.
 - Text field and picker. The input well on metal, with amber screen ink inside.
+- A switch on a device panel. Its engraved name sits tight on its lamp and ON print, and the gap to the instrument above is wider than any gap inside the switch.
 - The crash screen keeps its plain `--crash-*` look, and the boot screen keeps its `--boot-*` look, since both draw before the baked pictures load.
 
 #### Useless if
