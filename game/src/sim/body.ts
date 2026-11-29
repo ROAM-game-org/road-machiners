@@ -16,6 +16,7 @@ export type Body = {
   wheelRadius: number;
   wheelHalfWidth: number;
   tandem: number | null;
+  dualStep: number | null;
   comY: number;
 };
 
@@ -27,7 +28,7 @@ export type Span = { center: number; half: { x: number; z: number } };
 
 export type HeightMap = { cell: number; i0: number; j0: number; top: (number | null)[][] };
 type TruckShape = { boxes: ShapeBox[]; heights: HeightMap };
-type WheelLook = { halfHeight: number; wheelY: number; wheelX: number; wheelZ: number; wheelRadius: number; wheelHalfWidth: number; comHeight: number; tandem?: number; axleMid?: number };
+type WheelLook = { halfHeight: number; wheelY: number; wheelX: number; wheelZ: number; wheelRadius: number; wheelHalfWidth: number; comHeight: number; tandem?: number; dualStep?: number; axleMid?: number };
 type CouplingLook = (typeof PHYSICS.couplings)[keyof typeof PHYSICS.couplings];
 
 const units = new Map<string, readonly Unit[]>();
@@ -121,7 +122,7 @@ function buildBody(chassisId: string, shape: string, look: WheelLook): Body {
   const comY = look.comHeight - rideOf(look);
   const span = boxSpan(boxes);
   if (Math.abs(span.center) > CENTER_TOLERANCE) throw new Error(`Body ${shape} of ${chassisId} has its collider centered ${span.center.toFixed(3)} m off its origin`);
-  return { half, boxes, wheelX: look.wheelX, axleMid: look.axleMid ?? 0, wheelZ: look.wheelZ, wheelY: look.wheelY, wheelRadius: look.wheelRadius, wheelHalfWidth: look.wheelHalfWidth, tandem: look.tandem ?? null, comY };
+  return { half, boxes, wheelX: look.wheelX, axleMid: look.axleMid ?? 0, wheelZ: look.wheelZ, wheelY: look.wheelY, wheelRadius: look.wheelRadius, wheelHalfWidth: look.wheelHalfWidth, tandem: look.tandem ?? null, dualStep: look.dualStep ?? null, comY };
 }
 
 const CENTER_TOLERANCE = 0.05;
@@ -139,6 +140,10 @@ export function axlesOf(b: { wheelX: number; axleMid?: number }): { front: numbe
 
 export function rideOf(body: Pick<Body, 'wheelRadius' | 'wheelY'>): number {
   return body.wheelRadius + PHYSICS.truck.suspensionRest - body.wheelY;
+}
+
+export function settledRideOf(body: Pick<Body, 'wheelRadius' | 'wheelY'>): number {
+  return body.wheelRadius + PHYSICS.truck.settledSuspension - body.wheelY;
 }
 
 function restTop(look: Pick<Body, 'wheelRadius' | 'wheelY'>): number {
