@@ -10,6 +10,7 @@ export const PHYSICS = {
     liftedRise: 0.5,
     inertiaScale: 2,
     suspensionRest: 0.4,
+    settledSuspension: 0.25,
     suspensionTravel: 0.3,
     suspensionStiffness: 30,
     suspensionCompression: 4,

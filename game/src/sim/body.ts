@@ -141,6 +141,10 @@ export function rideOf(body: Pick<Body, 'wheelRadius' | 'wheelY'>): number {
   return body.wheelRadius + PHYSICS.truck.suspensionRest - body.wheelY;
 }
 
+export function settledRideOf(body: Pick<Body, 'wheelRadius' | 'wheelY'>): number {
+  return body.wheelRadius + PHYSICS.truck.settledSuspension - body.wheelY;
+}
+
 function restTop(look: Pick<Body, 'wheelRadius' | 'wheelY'>): number {
   return PHYSICS.truckRoof - rideOf(look);
 }
