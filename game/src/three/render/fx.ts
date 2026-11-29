@@ -33,7 +33,7 @@ import { overlayMaterial } from './overlay-material';
 
 const MAX_TEXTS = 24;
 const RISE_METERS = 1.5;
-const LABEL_ROW_PX = 22;
+const LABEL_ROW_PX = 15;
 
 const FLASH = {
   life: MUZZLE_FLASH.star,

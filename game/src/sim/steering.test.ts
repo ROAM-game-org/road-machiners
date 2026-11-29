@@ -26,11 +26,11 @@ function setup(speed: number) {
 }
 
 describe("throttle by click distance", () => {
-  it("zones span their reach: brake 25%, hold 50%, accelerate 25%", () => {
+  it("red runs to 3 tiles, yellow to 7.5 and green to the 10 tile reach", () => {
     const z = zoneEdges();
-    expect(z.reach).toBeCloseTo(RULES.throttleZones.reach);
-    expect(z.brakeEnd).toBeCloseTo(z.reach * 0.25);
-    expect(z.holdEnd - z.brakeEnd).toBeCloseTo(z.reach * 0.5);
+    expect(z.reach).toBeCloseTo(10);
+    expect(z.brakeEnd).toBeCloseTo(3);
+    expect(z.holdEnd).toBeCloseTo(7.5);
   });
 
   it("a close click brakes, a mid click holds, a far click accelerates", () => {
@@ -252,6 +252,19 @@ describe("set speed of manual driving", () => {
     expect(clickSetSpeed(s, v, ahead(v, z.holdEnd + 0.5))).toBeCloseTo(4 + step);
   });
 
+  it("red reaches 3 tiles in all 8 headings and yellow starts right after", () => {
+    const { v, s } = setup(3);
+    v.setSpeed = 4;
+    for (let k = 0; k < 8; k++) {
+      const a = v.heading + (k * Math.PI) / 4;
+      const at = (d: number): Vec => ({ x: v.pos.x + Math.cos(a) * d, y: v.pos.y + Math.sin(a) * d });
+      expect(clickSetSpeed(s, v, at(2.75))).toBeCloseTo(4 - step);
+      expect(clickSetSpeed(s, v, at(3.25))).toBe(4);
+      expect(clickSetSpeed(s, v, at(7.4))).toBe(4);
+      expect(clickSetSpeed(s, v, at(7.6))).toBeCloseTo(4 + step);
+    }
+  });
+
   it("the step does not depend on how deep in the zone the click lands", () => {
     const { v, s } = setup(3);
     v.setSpeed = 4;
@@ -363,6 +376,16 @@ describe("route speed by the colored zones", () => {
     v.speed = 0;
     expect(zoneAt(s, v, ahead(v, 0.5))).toBe("accelerate");
     expect(zoneAt(s, v, ahead(v, z.holdEnd - 0.5))).toBe("accelerate");
+  });
+
+  it("a point 2.75 tiles ahead is red and 3.25 tiles ahead is yellow", () => {
+    const { v, s } = player(4);
+    expect(zoneAt(s, v, ahead(v, 2.75))).toBe("brake");
+    expect(zoneAt(s, v, ahead(v, 3.25))).toBe("hold");
+    expect(zoneAt(s, v, ahead(v, 7.4))).toBe("hold");
+    expect(zoneAt(s, v, ahead(v, 7.6))).toBe("accelerate");
+    expect(zonePace(s, 4, zoneAt(s, v, ahead(v, 2.75))!)).toBe(RULES.crawlSpeed);
+    expect(zonePace(s, 4, zoneAt(s, v, ahead(v, 3.25))!)).toBe(4);
   });
 
   it("zoneAt is null past the reach and outside the fan", () => {
