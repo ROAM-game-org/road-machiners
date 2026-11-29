@@ -89,8 +89,9 @@ void main() {
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }`;
 
-const FRAGMENT = `
+export const FRAGMENT = `
 uniform sampler2D sceneColor;
+uniform vec4 inkLive;
 uniform sampler2D dust;
 uniform sampler2D bank;
 uniform sampler2D smoke;
@@ -113,10 +114,11 @@ ${billowPaint('smoke', SMOKE_BILLOW)}
 void main() {
   vec4 scene = texture2D(sceneColor, vUv);
   vec2 toSun = lightDir();
-  vec3 base = paintFire(scene.rgb, vUv / uvPerMeter);
-  base = bankPaint(base, toSun);
-  base = smokePaint(base, toSun);
-  base = dustPaint(base, toSun);
+  vec3 base = scene.rgb;
+  if (inkLive.z > 0.5) base = paintFire(base, vUv / uvPerMeter);
+  if (inkLive.y > 0.5) base = bankPaint(base, toSun);
+  if (inkLive.w > 0.5) base = smokePaint(base, toSun);
+  if (inkLive.x > 0.5) base = dustPaint(base, toSun);
   gl_FragColor = vec4(base, scene.a);
   #include <colorspace_fragment>
 }`;
@@ -168,6 +170,10 @@ export class InkLayer {
   readonly bank: CardBatch;
   readonly fire: CardBatch;
   readonly smoke: CardBatch;
+  private readonly dustPass: DensityPass;
+  private readonly bankPass: DensityPass;
+  private readonly firePass: DensityPass;
+  private readonly smokePass: DensityPass;
   private readonly passes: readonly DensityPass[];
   private readonly sceneTarget: THREE.WebGLRenderTarget;
   private readonly uniforms = {
@@ -176,6 +182,7 @@ export class InkLayer {
     bank: { value: null as THREE.Texture | null },
     smoke: { value: null as THREE.Texture | null },
     ...fireUniforms(),
+    inkLive: { value: new THREE.Vector4(1, 1, 1, 1) },
     uvPerMeter: { value: new THREE.Vector2(1, 1) },
     sunView: { value: new THREE.Vector3(0, 1, 0) },
     sunColor: { value: new THREE.Color() },
@@ -199,15 +206,15 @@ export class InkLayer {
     this.fire = densityBatch(shapes, capacity.fire, fillScreens);
     this.smoke = densityBatch(shapes, capacity.smoke, fillScreens);
     this.fire.fadeDensityRim(FIRE_RIM);
-    const dustPass = new DensityPass([this.dust]);
-    const bankPass = new DensityPass([this.bank]);
-    const firePass = new DensityPass([this.fire]);
-    const smokePass = new DensityPass([this.smoke]);
-    this.passes = [dustPass, bankPass, firePass, smokePass];
-    this.uniforms.dust.value = dustPass.target.texture;
-    this.uniforms.bank.value = bankPass.target.texture;
-    this.uniforms.fire.value = firePass.target.texture;
-    this.uniforms.smoke.value = smokePass.target.texture;
+    this.dustPass = new DensityPass([this.dust]);
+    this.bankPass = new DensityPass([this.bank]);
+    this.firePass = new DensityPass([this.fire]);
+    this.smokePass = new DensityPass([this.smoke]);
+    this.passes = [this.dustPass, this.bankPass, this.firePass, this.smokePass];
+    this.uniforms.dust.value = this.dustPass.target.texture;
+    this.uniforms.bank.value = this.bankPass.target.texture;
+    this.uniforms.fire.value = this.firePass.target.texture;
+    this.uniforms.smoke.value = this.smokePass.target.texture;
     this.quad.frustumCulled = false;
     const depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type);
     depthTexture.format = THREE.DepthStencilFormat;
@@ -226,6 +233,10 @@ export class InkLayer {
     return this.passes.some((p) => p.holds());
   }
 
+  markLive(): THREE.Vector4 {
+    return this.uniforms.inkLive.value.set(+this.dustPass.holds(), +this.bankPass.holds(), +this.firePass.holds(), +this.smokePass.holds());
+  }
+
   render(renderer: THREE.WebGLRenderer, camera: THREE.Camera, drawScene: () => void): void {
     if (!(camera instanceof THREE.OrthographicCamera)) throw new Error('The ink layer reads depth from an orthographic camera');
     const into = renderer.getRenderTarget();
@@ -235,6 +246,7 @@ export class InkLayer {
     const depth = this.sceneTarget.depthTexture;
     if (!depth) throw new Error('The ink layer scene target lost its depth texture');
     for (const p of this.passes) p.draw(renderer, camera, depth, this.densitySize);
+    this.markLive();
     this.uniforms.sunView.value.copy(this.sunWorld).transformDirection(camera.matrixWorldInverse);
     this.uniforms.uvPerMeter.value.set(camera.zoom / (camera.right - camera.left), camera.zoom / (camera.top - camera.bottom));
     renderer.setRenderTarget(into);
