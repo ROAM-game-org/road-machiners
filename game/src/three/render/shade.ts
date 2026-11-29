@@ -197,7 +197,7 @@ function computeRow(job: ShadeJob, j: number): void {
     job.pos[k * 3] = x * S;
     job.pos[k * 3 + 1] = heightAt(world.terrain, x, y) * S + LIFT;
     job.pos[k * 3 + 2] = y * S;
-    const look = Math.hypot(x - me.x, y - me.y) <= REACH && sun ? cornerLook(world, x, y, sun, casters) : { shade: 0, haze: 0 };
+    const look = (x - me.x) ** 2 + (y - me.y) ** 2 <= REACH * REACH && sun ? cornerLook(world, x, y, sun, casters) : { shade: 0, haze: 0 };
     job.alpha[k] = look.shade;
     job.haze[k] = look.haze;
   }
