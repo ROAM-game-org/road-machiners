@@ -42,7 +42,7 @@ class FakeNode {
   }
 }
 
-const info = (slot: SlotId, savedAt: number, turn: number | null = 0, mode: SlotInfo['mode'] = 'roaming'): SlotInfo => ({ slot, savedAt, turn, mode });
+const info = (slot: SlotId, savedAt: number, turn: number | null = 0, mode: SlotInfo['mode'] = 'roaming'): SlotInfo => ({ slot, savedAt, turn, mode, run: slot.replace(/^(auto|day)-/, '') });
 const SAVES = [info('slot2', 900, 120), info('auto', 500, 40, 'chaosHighway')];
 
 const importSave = vi.fn();
@@ -53,7 +53,7 @@ function open(saves: SlotInfo[], options: { unfinished?: boolean; hasAutosave?: 
   vi.stubGlobal("document", { createElement: (t: string) => new FakeNode(t), createTextNode: (text: string) => Object.assign(new FakeNode("#text"), { children: [text] }), getElementById: () => ui, activeElement: opener });
   vi.stubGlobal("window", Object.assign(new FakeNode("window"), { localStorage: { getItem: () => null, setItem: vi.fn() } }));
   const requests: BootRequest[] = [];
-  const actions = { hasAutosave: () => options.hasAutosave ?? true, requestBoot: (r: BootRequest) => requests.push(r), reload: vi.fn() };
+  const actions = { requestBoot: (r: BootRequest) => requests.push(r), reload: vi.fn() };
   const chosen = vi.fn();
   const sound = new SoundSettings({ setBusVolume: vi.fn(), setMuted: vi.fn() } as unknown as Mixer, { getItem: () => null, setItem: vi.fn() } as unknown as Storage);
   void chooseStart(saves, actions, sound, importSave, options.unfinished ?? false).then(chosen);
@@ -119,6 +119,13 @@ describe("the start menu", () => {
     expect(ui.byClass("start-menu")).toEqual([]);
   });
 
+  it("shows the Load list as one block per playthrough, the newest playthrough first", () => {
+    const { menu, ui } = open([info("auto-a", 100), info("day-b", 300), info("auto-b", 200), info("slot1", 150, 0, "chaosHighway")]);
+    menu.button("Load").fire("click");
+    const groups = ui.byClass("save-run");
+    expect(groups.map((group: FakeNode) => group.all((n: FakeNode) => n.attrs["data-slot"] !== undefined).map((n: FakeNode) => n.attrs["data-slot"]))).toEqual([["day-b", "auto-b"], ["slot1"], ["auto-a"]]);
+  });
+
   it("turns Continue and Load off with no save, and puts focus on New game", async () => {
     const { menu, chosen } = open([]);
     const continueButton = menu.button("Continue");
@@ -144,7 +151,7 @@ describe("the start menu", () => {
   });
 
   it("starts a new game in the same page, with no boot request and no reload", async () => {
-    const { ui, menu, requests, actions, chosen } = open(SAVES, { hasAutosave: false });
+    const { ui, menu, requests, actions, chosen } = open(SAVES);
 
     menu.button("New game").fire("click");
     ui.byClass("new-game")[0].button("Start").fire("click");
@@ -323,7 +330,7 @@ describe("the in-game Load panel", () => {
     it.each([
       ["an empty slot", []],
       ["a slot of the same mode", [info("slot1", 900, 120, "chaosHighway")]],
-      ["a damaged slot", [{ slot: "slot1", savedAt: 900, turn: null, mode: null } as SlotInfo]],
+      ["a damaged slot", [{ slot: "slot1", savedAt: 900, turn: null, mode: null, run: null } as SlotInfo]],
     ])("saves at once over %s", async (_name, saves) => {
       const { ui, save } = savePanel(saves as SlotInfo[], "chaosHighway");
       await vi.waitFor(() => expect(save).toHaveBeenCalledWith("slot1"));
