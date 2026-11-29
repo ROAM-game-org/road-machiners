@@ -165,7 +165,7 @@ describe("Mixer sting duck", () => {
     const master = FakeContext.last.gains[0];
     const under = stage(mixer);
     expect(under.outs).toEqual([master]);
-    expect(FakeContext.last.gains.some((g) => g.outs.includes(under) && g !== mixer.input("music") as unknown)).toBe(true);
+    expect(FakeContext.last.gains.some((g) => g.outs.includes(under) && g.gain.value === MIX.compressor.makeup)).toBe(true);
     expect((mixer.input("ambient") as unknown as FakeNode).outs).toEqual([under]);
     expect((mixer.input("ui") as unknown as FakeNode).outs).toEqual([master]);
   });
