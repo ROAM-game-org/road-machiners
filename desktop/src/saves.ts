@@ -8,7 +8,7 @@ export type LogRecord = LogEntry & { runId: string; seq: number };
 
 export type SlotId = string;
 
-const SLOT_PATTERN = /^(auto|day|slot[0-9]+)$/;
+const SLOT_PATTERN = /^(auto|day|slot[0-9]+|(auto|day)-[A-Za-z0-9_-]{1,64})$/;
 const RUN_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const SLOT_FILE = /^(.+)\.json$/;
 const TEMP_SUFFIX = '.tmp';

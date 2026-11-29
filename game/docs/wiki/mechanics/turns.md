@@ -30,7 +30,7 @@ Heavy guns kick. Recoil adds scatter that falls with truck mass, so a tank gun s
 
 Each gun fires from a magazine. When the magazine runs dry, the gun reloads for a few turns, and a gun that holds fire long enough refills a half-empty magazine. The player can drop a magazine to reload early. An empty gun clunks, so the player hears when an enemy MG goes quiet and it is safe to close in for a strike up close. The weapon panel shows the player's ammo, and the inspection card shows the ammo of the inspected truck's guns.
 
-Auto fire is on in a new game. It shoots only trucks already in a fight with the player and never fires first. Q toggles it, and aiming a gun by hand turns it off. It switches only the gun truck: on Chaos Highway the hauler's guns always fire on their own.
+Auto fire is on in a new game. It shoots only trucks already in a fight with the player and never fires first. On Chaos Highway every group truck is already in a fight with the player's trucks, so auto fire shoots it once it is in reach, and never the hauler. Q toggles it, and aiming a gun by hand turns it off. It switches only the gun truck: on Chaos Highway the hauler's guns always fire on their own.
 
 Guns come in three hidden roles. Damagers, like shotguns, cannons and rockets, wreck the parts behind armor but barely dent the armor itself. They have narrow arcs and wide scatter. Chippers, like the machine guns, strip armor fast but do little to the parts behind it. Precision guns reach farthest, out to the edge of sight, and keep their aim on the move. They land fewer rounds and less damage, and armor soaks them, so their strength is hitting without being hit. Each tier has one gun per role and one gun per pair of roles. So a fight has a plan: chip the plates off, then finish with a cannon, or pick off a part from afar. Duels in the combat harness hold these goals. A damager beats a chipper or a precision gun on bare trucks about 70% of the time. A chipper beats either on armored trucks about as often. A precision gun swings more with the situation than any other matchup. A gun a tier up beats its own role a tier down at least two times in three.
 
@@ -48,14 +48,14 @@ When several things are in reach, such as a shop and a loot pile or two knocked-
 
 ## Utilities
 
-Utilities act on an order. An order is for the current turn and clears once the turn plays. The weapon panel has a utility row of up to four slots: the truck's active utilities and claymore rams. The number keys run the panel in order: the guns take 1 and up, and the utility slots take the next numbers after the last gun, up to 9. So no two slots share a key, and a slot past 9 is used by click. Each slot has one state, with its own look beyond its text:
+Utilities act on an order. An order is for the current turn and clears once the turn plays. The weapon panel has a utility row of up to four slots: the truck's active utilities and claymore rams. The number keys run the panel in order: the guns take 1 and up, and the utility slots take the next numbers after the last gun, up to 9. So no two slots share a key, and a slot past 9 is used by click. Each slot has one state, shown by its tape label, lamp and rocker:
 
-- Ready: a lit mustard frame.
-- Aiming: the selected point utility, filled bright mustard with a crosshair badge and a pulsing outline. At most one slot aims.
-- Set: an order that fires this turn, with a green frame and a check badge. On an armed claymore ram it reads "disarms this turn".
-- Armed: a claymore ram ready to blow, with a red frame and a fuse badge.
-- Recharging: a grayed icon, its turns left and a bar that fills as the reload counts down.
-- Blocked: broken, shut down, out of fuel or off the deck, with a dark red hatched frame and the reason.
+- Ready: a green lamp, the rocker down.
+- Aiming: the selected point utility, an amber lamp, the rocker up and its reach drawn on the ground. At most one slot aims.
+- Set: an order that fires this turn, an amber lamp and the rocker up. On an armed claymore ram it reads "disarms this turn".
+- Armed: a claymore ram ready to blow, an amber lamp and the rocker up.
+- Recharging: a red lamp and the rocker down. The turns left show in the slot's tooltip.
+- Blocked: broken, shut down, out of fuel or off the deck, with a dark lamp and the rocker down. The reason shows in the slot's tooltip.
 
 A press, by key or click, works by the kind of utility:
 

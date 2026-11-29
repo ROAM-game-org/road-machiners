@@ -7,6 +7,7 @@ import { endTurn, newWorld } from '../sim/world';
 import { TEST_MAP } from '../test/map';
 import { memoryBackend, SaveSlots } from './save-db';
 import { loadWorld, saveWorld } from './save';
+import { autosaveSlot } from './save-slots';
 
 describe('saving after Get unstuck', () => {
   it('loads the same world and awards nothing', () => {
@@ -17,7 +18,7 @@ describe('saving after Get unstuck', () => {
     world.events = [];
     const slots = new SaveSlots(memoryBackend(), new Map());
     saveWorld(slots, world, 'run-1', 1, 1000);
-    const loaded = loadWorld(slots, 'auto', TEST_MAP)!;
+    const loaded = loadWorld(slots, autosaveSlot('auto', 'run-1'), TEST_MAP)!;
     expect(loaded).toEqual(world);
     expect(loaded.events).toEqual([]);
     expect(loaded.player.money).toBe(world.player.money);

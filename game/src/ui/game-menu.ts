@@ -1,5 +1,5 @@
 
-import { ESCAPE, keyTip, touchMode } from "./input-mode";
+import { ESCAPE, keyTip, padMode, touchMode } from "./input-mode";
 import { ERROR_REPORT_URL } from "../config";
 import { modeRulesOf } from "../sim/settings";
 import type { ModeRules, WorldSetup } from "../sim/types";
@@ -13,7 +13,7 @@ import { el, isBrowserChord, panel, topRight } from "./dom";
 import { versionLabel } from "./hud-readout";
 import { desktopHost } from "../three/save-db";
 import { drawingRenderer } from "../three/webgl";
-import { isNewGameOpen, openNewGame, type NewGameActions } from "./new-game";
+import { isNewGameOpen } from "./new-game";
 import { keyPress } from "./control-sound";
 import { OptionsPanel } from "./options";
 import type { SoundSettings } from "./sound";
@@ -23,18 +23,19 @@ import { FASTER_KEY, SLOWER_KEY } from "./travel-speed";
 
 export type GameMenuActions = SavePanelActions & {
   hasSave: () => boolean;
-  newGame: NewGameActions;
+  mainMenu: () => void;
+  mainMenuReason: () => Msg | null;
   unstuck: { reason: () => Msg | null; run: () => void };
 };
 
-export type MenuEntry = "new" | "save" | "load" | "unstuck" | "options" | "fullscreen" | "tips" | "help" | "report";
+export type MenuEntry = "mainMenu" | "save" | "load" | "unstuck" | "options" | "fullscreen" | "tips" | "help" | "report";
 
 export type FeedbackLinks = { report: () => void; reportOpen: () => boolean };
 
-const MENU_ICONS: Record<MenuEntry, IconName> = { new: "star", save: "box", load: "load", unstuck: "wrench", options: "options", fullscreen: "expand", tips: "scanner", help: "journal", report: "bug" };
+const MENU_ICONS: Record<MenuEntry, IconName> = { mainMenu: "turning", save: "box", load: "load", unstuck: "wrench", options: "options", fullscreen: "expand", tips: "scanner", help: "journal", report: "bug" };
 
 const ENTRIES: { entry: MenuEntry; label: Msg }[] = [
-  { entry: "new", label: t("menu.newGame") },
+  { entry: "mainMenu", label: t("menu.mainMenu") },
   { entry: "save", label: t("menu.save") },
   { entry: "load", label: t("menu.load") },
   { entry: "unstuck", label: t("menu.unstuck") },
@@ -118,9 +119,43 @@ const TOUCH_CONTROLS: ControlGroup[] = [
   },
 ];
 
-export function controlsFor(rules: ModeRules, touch = false): ControlGroup[] {
-  if (touch) return TOUCH_CONTROLS;
+const PAD_CONTROLS: ControlGroup[] = [
+  {
+    title: t("help.group.pad"),
+    controls: [
+      { keys: [t("help.key.leftStick")], does: t("help.does.point") },
+      { keys: ["RT"], on: t("help.on.ground"), does: t("help.does.driveByRoad") },
+      { keys: [t("help.key.hold"), "RT"], on: t("help.on.ground"), does: t("help.does.stopThere") },
+      { keys: ["RT"], on: t("help.on.truck"), does: t("help.does.look") },
+      { keys: ["RT"], on: t("help.on.townOrSite"), does: t("help.does.stopAtPad") },
+      { keys: ["LB", "RB"], does: t("help.does.look") },
+      { keys: ["A"], does: t("help.does.driveOrPause") },
+      { keys: [t("help.key.hold"), "A"], does: t("help.does.fastForward") },
+      { keys: ["X"], on: t("help.on.pad"), does: t("help.does.padWork") },
+      { keys: ["LT"], does: t("help.does.allWeapons") },
+      { keys: ["Y"], does: t("help.does.inventory") },
+      { keys: [t("help.key.hold"), "Y"], does: t("help.does.switches") },
+      { keys: ["View"], does: t("help.does.map") },
+      { keys: ["B"], does: t("help.does.escape") },
+      { keys: [t("help.key.rightStick")], does: t("help.does.pan") },
+      { keys: [t("help.key.dpad")], does: t("help.does.zoom") },
+      { keys: ["L3"], does: t("help.does.camera") },
+      { keys: [t("help.key.hold"), "RT"], on: t("help.on.control"), does: t("help.does.why") },
+    ],
+  },
+];
+
+export type HelpInput = "keys" | "touch" | "pad";
+
+export function controlsFor(rules: ModeRules, input: HelpInput = "keys"): ControlGroup[] {
+  if (input === "touch") return TOUCH_CONTROLS;
+  if (input === "pad") return PAD_CONTROLS;
   return CONTROLS.map((group) => ({ ...group, controls: group.controls.filter((c) => !c.needs || rules[c.needs]) }));
+}
+
+function helpInput(): HelpInput {
+  if (padMode()) return "pad";
+  return touchMode() ? "touch" : "keys";
 }
 
 function controlKeys(c: Control): HTMLElement {
@@ -143,7 +178,8 @@ export function entryEnabled(entry: MenuEntry, hasSave: boolean): boolean {
   return entry !== "load" || hasSave;
 }
 
-export function entryReason(entry: MenuEntry, hasSave: boolean): Msg | null {
+export function entryReason(entry: MenuEntry, hasSave: boolean, mainMenuReason: Msg | null = null): Msg | null {
+  if (entry === "mainMenu") return mainMenuReason;
   return entryEnabled(entry, hasSave) ? null : t("save.none");
 }
 
@@ -177,7 +213,7 @@ export class HelpPanel {
     const notes = [buildNote(), setupText(setup), ...(ERROR_REPORT_URL ? [t("help.errorsSent")] : [])];
     root.append(
       el("button", { class: "close btn-s", title: keyTip(t("menu.close"), ESCAPE.key), onclick: () => this.close() }, t("menu.close")),
-      el("div", { class: "help-groups" }, ...controlsFor(modeRulesOf(setup.mode), touchMode()).map(controlGroup)),
+      el("div", { class: "help-groups" }, ...controlsFor(modeRulesOf(setup.mode), helpInput()).map(controlGroup)),
       el("div", { class: "help-notes screen-block" }, ...notes.map((note) => el("div", {}, note))),
     );
     this.root = root;
@@ -269,7 +305,7 @@ export class GameMenu {
 
   refresh(): void {
     const saved = this.actions.hasSave();
-    for (const { entry } of ENTRIES) this.setReason(this.items[entry], entry === "unstuck" ? this.actions.unstuck.reason() : entryReason(entry, saved));
+    for (const { entry } of ENTRIES) this.setReason(this.items[entry], entry === "unstuck" ? this.actions.unstuck.reason() : entryReason(entry, saved, this.actions.mainMenuReason()));
     this.items.fullscreen.hidden = !document.fullscreenEnabled;
     setText(this.labels.fullscreen, t(document.fullscreenElement ? "menu.exitFullscreen" : "menu.fullscreen"));
     const on = this.tips.isOn();
@@ -344,7 +380,7 @@ export class GameMenu {
       this.refresh();
     } else if (entry === "report") this.feedback.report();
     else if (entry === "help") this.help.toggle();
-    else this.newGame();
+    else this.actions.mainMenu();
   }
 
   private toggleFullscreen(): void {
@@ -352,9 +388,5 @@ export class GameMenu {
     const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
     change.catch(() => this.refresh());
     this.button.focus();
-  }
-
-  private newGame(): void {
-    openNewGame(this.actions.newGame, () => this.refresh());
   }
 }
