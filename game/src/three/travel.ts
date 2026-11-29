@@ -10,7 +10,7 @@ import {
 } from "../phys/drive";
 import type { TurnClock } from "./render/hazards";
 import { fitsBody, frameAt, type VehicleFrame } from "../phys/frames";
-import { joinTurn, postLabel, SentObstacles,withTail, type LiveSight, type PreparedTurn, type Tail, type TerrainRequest, type IdleFailure, type TerrainReady, type TurnRequest, type TurnResponse } from "../phys/turn";
+import { joinTurn, postLabel, wallClock, SentObstacles,withTail, type LiveSight, type PreparedTurn, type Tail, type TerrainRequest, type IdleFailure, type TerrainReady, type TurnRequest, type TurnResponse } from "../phys/turn";
 import { CONFIG, steppedSpeedIndex } from "../config";
 import { PHYSICS } from "../data/physics";
 import type { QuestLanguage } from "../data/quests";
@@ -647,9 +647,11 @@ export class TurnPreparation {
     if (response.id === this.warmId) return mergePerf({ "turn-warm": response.perf.turn });
     this.lastRouteMs = routeMsOf(response.perf);
     mergePerf(response.perf);
+    record("turn-reply", wallClock() - response.sentAt);
     if (this.pending?.id !== response.id) return;
     this.notePrep(performance.now() - this.pending.postedAt);
-    this.pending.ready = joinTurn(response.turn, response.obstacles, this.pending.before);
+    const before = this.pending.before;
+    this.pending.ready = timed("turn-decode", () => joinTurn(response.turn, response.obstacles, before));
   }
 
   private finish(id: number | null): void {

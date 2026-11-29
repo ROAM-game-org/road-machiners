@@ -337,17 +337,26 @@ function escapeFaults(root: Element): LayoutFault[] {
   });
 }
 
+const PANNED = ".truck-pan";
+
+function pannedOut(el: Element): boolean {
+  const pan = el.parentElement?.closest(PANNED);
+  if (!pan) return false;
+  const box = intersect(el.getBoundingClientRect(), pan.getBoundingClientRect());
+  return box.right <= box.left || box.bottom <= box.top;
+}
+
 function controls(root: Element): HTMLElement[] {
   const modal = [...root.querySelectorAll(".modal")].find(isShown);
   const menu = modal ? [...root.querySelectorAll<HTMLElement>(".game-menu .menu-button")] : [];
-  return [...(modal ?? root).querySelectorAll<HTMLElement>(CONTROLS), ...menu].filter(isShown);
+  return [...(modal ?? root).querySelectorAll<HTMLElement>(CONTROLS), ...menu].filter((el) => isShown(el) && !pannedOut(el));
 }
 
 function scrolledBox(el: Element): Box {
   let box: Box = el.getBoundingClientRect();
   for (let node = el.parentElement; node; node = node.parentElement) {
     const style = getComputedStyle(node);
-    if (scrolls(style.overflowX) || scrolls(style.overflowY)) box = intersect(box, node.getBoundingClientRect());
+    if (scrolls(style.overflowX) || scrolls(style.overflowY) || node.matches(PANNED)) box = intersect(box, node.getBoundingClientRect());
   }
   return box;
 }

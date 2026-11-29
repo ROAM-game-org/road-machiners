@@ -21,8 +21,8 @@ import { botOrders } from './bot';
 import { fittedPartIds, withRemounted } from './orders';
 import { fightMove } from './escort-brain';
 
-function atFirstOutpost(): World {
-  const w = chaosHighwayWorld();
+function atFirstOutpost(seed = 3): World {
+  const w = chaosHighwayWorld(seed);
   parkInYard(w, 1);
   return endTurn(w, () => {});
 }
@@ -305,7 +305,7 @@ describe('the Chaos Highway sprinter bot', () => {
   });
 
   it('buys only a truck that stays faster than the hauler, so it keeps driving ahead', () => {
-    const w = atFirstOutpost();
+    const w = atFirstOutpost(7);
     w.player.money = 2_000_000;
     const post = reachedOutpostAt(w)!;
     const speedIn = (id: string) => { const after = swapped(w, id); return vehicleStats(after, playerVehicle(after)).maxSpeed; };
