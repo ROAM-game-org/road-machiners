@@ -45,6 +45,7 @@ Every truck that `followsTraffic()` in `src/sim/ai.ts` obeys these rules on a ro
 - A wheel whose hub is over oil loses grip.
 - A stretched harpoon line pulls both bodies. A tear comes back in the turn result for `tearLine()`.
 - A shut-down truck gets no engine force from `vehicleStats()` and coasts.
+- With no order, `noOrderTarget()` in `src/phys/drive.ts` holds the current speed only up to the top speed from `vehicleStats()` and `fuelLimited()`. Above it, the drive brakes toward that limit, as an ordered truck does.
 - `fieldBlockers()` gives every route planner, the player's and NPCs', the ground fields its driver sees or dropped, as parked obstacles.
 
 ## Turn preparation and the path preview

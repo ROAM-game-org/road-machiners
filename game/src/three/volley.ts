@@ -102,7 +102,7 @@ export function playVolley(
         for (const brk of breaks.ofRound(event, k)) host.breakPart(brk, event.shooter);
       },
     };
-    host.fx.shot(roundSpec(spec, k), muzzle, shown, blastRadiusOf(weapon), cues, ground, host.world.turn);
+    host.fx.shot(roundSpec(spec, k), muzzle, shown, blastRadiusOf(weapon), cues, ground, host.world.turn, `${event.shooter}:${weapon}`);
     showDamage(host, rounds[k], shown.delayMs + shown.flightMs, rows);
   });
   return { landsMs: landsAt, lastMs: Math.max(...landsAt) };
@@ -609,7 +609,7 @@ function playTimedLaunch(host: CombatHost, f: TimedFlight, at: number, last: boo
       if (dry) host.sound.event('gun-empty', m.pos, 0, 1, by);
     },
     landed: () => {},
-  }, ground, host.world.turn);
+  }, ground, host.world.turn, `${f.shooterId}:${f.weaponId}`);
 }
 
 function firesSound(sounds: GunSounds, round: number): boolean {
@@ -629,7 +629,7 @@ function landTimedFx(host: CombatHost, f: TimedFlight, event: Extract<GameEvent,
   const round = event.rounds[0];
   const plan = timedImpactPlan(host.world, f, round.struck !== null);
   const spec = projectileOf(f.weaponDefId);
-  host.fx.projectileImpact(plan, blastRadiusOf(f.weaponDefId), spec.look === 'shell');
+  host.fx.projectileImpact(plan, spec, blastRadiusOf(f.weaponDefId));
   const sounds = gunSounds(f.weaponDefId);
   landSound(host, plan, round, reachedPart(host.world, round) ? sounds.struck.part : sounds.struck.plate, shotBy(host.world, f.shooterId), 1);
   if (round.burst) host.onBurst(round.burst);
@@ -680,7 +680,7 @@ function resumeTimedFlight(host: CombatHost, state: TimedCombatState, flight: Ti
   const muzzle = () => ({ pos: { ...from, y: from.y + 1 }, dir: { x: 1, y: 0, z: 0 } });
   host.fx.shot(projectileOf(flight.weaponDefId), muzzle, {
     ...plan, flightMs: flight.landsAt - flight.launchedMs, elapsedMs, impactRecorded: true,
-  }, blastRadiusOf(flight.weaponDefId), { fired: () => {}, landed: () => {} }, ground, host.world.turn);
+  }, blastRadiusOf(flight.weaponDefId), { fired: () => {}, landed: () => {} }, ground, host.world.turn, `${flight.shooterId}:${flight.weaponId}`);
 }
 
 function flightHits(world: World, flight: TimedFlight): boolean {
