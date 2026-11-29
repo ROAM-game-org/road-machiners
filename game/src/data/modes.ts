@@ -12,7 +12,7 @@ import { laneOffsets, roadClassHalf, ROAD_CLASSES } from './roads';
 
 export type GameMode = { rules: ModeRules; kit: string | null; map: MapKind; opening: string | null };
 
-const OPEN_WORLD: ModeRules = { traffic: true, looting: true, npcKnockouts: true, playerKnockouts: true, yielding: true, radio: true, rescue: true, roadWrecks: true, run: false, standing: true, bounties: true, roadEdgeLine: true };
+const OPEN_WORLD: ModeRules = { traffic: true, looting: true, npcKnockouts: true, playerKnockouts: true, yielding: true, radio: true, rescue: true, roadWrecks: true, run: false, standing: true, bounties: true, roadEdgeLine: false };
 const RUN: ModeRules = { traffic: false, looting: false, npcKnockouts: true, playerKnockouts: false, yielding: false, radio: false, rescue: false, roadWrecks: false, run: true, standing: false, bounties: false, roadEdgeLine: false };
 
 export const GAME_MODES: Record<GameModeId, GameMode> = {

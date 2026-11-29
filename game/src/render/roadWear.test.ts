@@ -180,3 +180,30 @@ describe('a junction of two roads', () => {
     expect(ownsPixel(thin, 0, 0, 0)).toBe(true);
   });
 });
+
+describe('wear at a junction', () => {
+  const small = { size: 60 * RES, res: RES, from: 0 };
+  const roads = [
+    { points: [{ x: 5, y: 30 }, { x: 55, y: 30 }], half: wearHalf(3) },
+    { points: [{ x: 30, y: 5 }, { x: 30, y: 55 }], half: wearHalf(5) },
+  ];
+  const at = (x: number, y: number) => (Math.floor(y * RES) * small.size + Math.floor(x * RES)) * 4;
+  const crossed = paintRoadWear(small, roads, 4);
+  const lone = paintRoadWear(small, [{ points: [{ x: 500, y: 500 }, { x: 510, y: 500 }], half: roads[0].half }, roads[1]], 4);
+
+  it('leaves no paint, sand or patch inside the other road or at its mouth', () => {
+    for (const [x, y] of [[30.2, 30.1], [30.4, 28.6], [29.6, 32.3], [30.1, 32.9]]) {
+      expect(crossed[at(x, y)]).toBe(0);
+      expect(crossed[at(x, y) + G]).toBe(0);
+      expect(crossed[at(x, y) + A]).toBe(WEAR_NEUTRAL);
+    }
+  });
+
+  it('keeps the wide road painted away from the junction', () => {
+    for (let y = 8; y < 50; y += 0.25) {
+      if (Math.abs(y - 30) < 8) continue;
+      const k = at(30.1, y);
+      expect([...crossed.slice(k, k + 4)]).toEqual([...lone.slice(k, k + 4)]);
+    }
+  });
+});

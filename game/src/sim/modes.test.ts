@@ -25,9 +25,10 @@ function fingerprint(w: World): object {
 describe('game mode rules', () => {
   it('keeps every Roaming rule on and plays no run', () => {
     const world = standardWorld(7);
-    const { run, ...open } = modeRules(world);
+    const { run, roadEdgeLine, ...open } = modeRules(world);
 
     expect(run).toBe(false);
+    expect(roadEdgeLine).toBe(false);
     expect(Object.values(open).every((on) => on)).toBe(true);
   });
 
@@ -42,7 +43,7 @@ describe('game mode rules', () => {
 
   it('names each mode difference in its row', () => {
     expect(GAME_MODES.roaming).toEqual({
-      rules: { traffic: true, looting: true, npcKnockouts: true, playerKnockouts: true, yielding: true, radio: true, rescue: true, roadWrecks: true, run: false, standing: true, bounties: true, roadEdgeLine: true },
+      rules: { traffic: true, looting: true, npcKnockouts: true, playerKnockouts: true, yielding: true, radio: true, rescue: true, roadWrecks: true, run: false, standing: true, bounties: true, roadEdgeLine: false },
       kit: null,
       map: 'icarus',
       opening: null,

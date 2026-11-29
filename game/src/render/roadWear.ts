@@ -23,6 +23,7 @@ const TONGUE_CHANCE = 0.55;
 const PATCH_CHANCE = 0.55;
 const PATCH_LIGHT_SHARE = 0.3;
 const FULL = 255;
+const JUNCTION_FADE = 4;
 
 export const BAND_SPREAD = ROAD.paint.bandSpread;
 export const WEAR_MAX_HALF = ROAD_CLASS_MAX_HALF + BAND_SPREAD;
@@ -36,10 +37,11 @@ const PATCH_REACH = WEAR_NEUTRAL - 1;
 type WearField = Pick<PaintCanvas, 'size' | 'res' | 'from'>;
 type Patch = { s0: number; s1: number; t0: number; t1: number; light: boolean };
 type Tongue = { s: number; width: number; depth: number; side: 1 | -1 };
-type Profile = { seed: number; half: number; reach: [Float32Array, Float32Array]; patches: Patch[][] };
+type Profile = { index: number; seed: number; half: number; reach: [Float32Array, Float32Array]; patches: Patch[][] };
 type Segment = { a: Vec; dx: number; dy: number; length: number; from: number };
 export type WearRoad = { points: readonly Vec[]; half: number };
-type Claim = { nearest: Float32Array; half: Float32Array };
+type Claim = { nearest: Float32Array; half: Float32Array; road: Int16Array };
+type Edges = { best: Float32Array; bestRoad: Int16Array; second: Float32Array };
 type Spot = { s: number; t: number; dist: number };
 
 export function wearHalf(roadHalf: number): number {
@@ -60,14 +62,56 @@ export function paintRoadWear(field: WearField, roads: readonly WearRoad[], seed
     out[i + 2] = WEAR_NEUTRAL;
     out[i + 3] = WEAR_NEUTRAL;
   }
-  const claim: Claim = { nearest: new Float32Array(field.size * field.size), half: new Float32Array(field.size * field.size) };
+  const cells = field.size * field.size;
+  const claim: Claim = { nearest: new Float32Array(cells), half: new Float32Array(cells), road: new Int16Array(cells).fill(-1) };
+  const edges: Edges = { best: new Float32Array(cells).fill(Infinity), bestRoad: new Int16Array(cells).fill(-1), second: new Float32Array(cells).fill(Infinity) };
   roads.forEach((road, index) => {
     const segments = segmentsOf(road.points);
     const last = segments[segments.length - 1];
-    const profile = profileOf(seed + index, road.half, last.from + last.length);
-    for (const segment of segments) stampSegment(out, claim, field, segment, profile);
+    const profile = profileOf(seed + index, road.half, last.from + last.length, index);
+    for (const segment of segments) stampSegment(out, claim, edges, field, segment, profile);
   });
+  fadeJunctions(out, claim, edges);
+  clearSeams(out, claim, field.size);
   return out;
+}
+
+function clearSeams(out: Uint8Array, claim: Claim, side: number): void {
+  const owners = claim.road;
+  const clearPair = (k: number, next: number): void => {
+    if (owners[next] === owners[k]) return;
+    out[k * 4] = 0;
+    out[next * 4] = 0;
+  };
+  for (let k = 0; k < owners.length; k++) {
+    if (k % side !== side - 1) clearPair(k, k + 1);
+    if (k + side < owners.length) clearPair(k, k + side);
+    if (k + side + 1 < owners.length && k % side !== side - 1) clearPair(k, k + side + 1);
+    if (k + side - 1 < owners.length && k % side !== 0) clearPair(k, k + side - 1);
+  }
+}
+
+function noteEdge(edges: Edges, k: number, road: number, edge: number): void {
+  if (edges.bestRoad[k] === road) edges.best[k] = Math.min(edges.best[k], edge);
+  else if (edge < edges.best[k]) {
+    edges.second[k] = edges.best[k];
+    edges.best[k] = edge;
+    edges.bestRoad[k] = road;
+  } else edges.second[k] = Math.min(edges.second[k], edge);
+}
+
+function fadeJunctions(out: Uint8Array, claim: Claim, edges: Edges): void {
+  for (let k = 0; k < claim.road.length; k++) {
+    if (claim.road[k] < 0) continue;
+    const other = claim.road[k] === edges.bestRoad[k] ? edges.second[k] : edges.best[k];
+    if (other >= JUNCTION_FADE) continue;
+    const t = Math.min(Math.max(other / JUNCTION_FADE, 0), 1);
+    const fade = t * t * (3 - 2 * t);
+    const i = k * 4;
+    out[i] = Math.round(out[i] * fade * fade * fade);
+    out[i + 1] = Math.round(out[i + 1] * fade);
+    out[i + 3] = Math.round(WEAR_NEUTRAL + (out[i + 3] - WEAR_NEUTRAL) * fade);
+  }
 }
 
 function segmentsOf(line: readonly Vec[]): Segment[] {
@@ -83,7 +127,7 @@ function segmentsOf(line: readonly Vec[]): Segment[] {
   return out;
 }
 
-function stampSegment(out: Uint8Array, claim: Claim, field: WearField, segment: Segment, profile: Profile): void {
+function stampSegment(out: Uint8Array, claim: Claim, edges: Edges, field: WearField, segment: Segment, profile: Profile): void {
   const { a, dx, dy, length } = segment;
   const b = { x: a.x + dx * length, y: a.y + dy * length };
   const reach = profile.half + 1 / field.res;
@@ -93,9 +137,11 @@ function stampSegment(out: Uint8Array, claim: Claim, field: WearField, segment: 
     for (let px = Math.max(0, lo.x); px <= Math.min(field.size - 1, hi.x); px++) {
       const spot = spotOf(segment, field.from + (px + 0.5) / field.res, field.from + (py + 0.5) / field.res, reach, profile.half);
       const k = py * field.size + px;
+      if (spot) noteEdge(edges, k, profile.index, spot.dist - (profile.half - BAND_SPREAD));
       if (spot && ownsPixel(profile.half, spot.dist, claim.half[k], claim.nearest[k])) {
         claim.nearest[k] = spot.dist;
         claim.half[k] = profile.half;
+        claim.road[k] = profile.index;
         stampPixel(out, k * 4, spot, profile);
       }
     }
@@ -149,10 +195,11 @@ function patchField(spot: Spot, profile: Profile): number {
   return best;
 }
 
-function profileOf(seed: number, half: number, length: number): Profile {
+function profileOf(seed: number, half: number, length: number, index: number): Profile {
   const count = Math.ceil(length / STEP) + 1;
   const tongues = tonguesOf(seed, length);
   return {
+    index,
     seed,
     half,
     reach: [1, -1].map((side) => Float32Array.from({ length: count }, (_, i) => reachAt(seed, side as 1 | -1, i * STEP, tongues))) as [Float32Array, Float32Array],
