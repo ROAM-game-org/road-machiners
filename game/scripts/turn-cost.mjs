@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 const USAGE = 'Usage: node scripts/turn-cost.mjs [--job trader:1] [--turns 60] [--skip 10] [--dir tmp/turn-cost] [--profile <file.cpuprofile>]';
 const MAX_PROFILE_BYTES = 400 * 1024 * 1024;
 const TOP_FUNCTIONS = 25;
+const SIGHT_ENTRY_POINTS = ['sightAlong', 'visibleTiles', 'horizonRays', 'forDiskTiles', 'seenPropTiles', 'refreshVision', 'canVehicleSee', 'cloudsSeenBy', 'hasLineOfFire'];
 const AREAS = ['sim/nav', 'sim/vision', 'sim/terrain', 'sim/far', 'sim/loadout-memo', 'sim/grid', 'phys/'];
 
 function readFlags(argv) {
@@ -120,7 +121,7 @@ function turnsOf(profile) {
       current = closeTurn(turns, current);
       continue;
     }
-    current ??= { ms: 0, steps: new Map(), cats: new Map(), funcs: new Map() };
+    current ??= { ms: 0, steps: new Map(), cats: new Map(), funcs: new Map(), sight: new Map() };
     addSample(current, index, ids, ids.some((id) => isEndTurn(index.frame(id))), profile.timeDeltas[i] / 1000);
   }
   closeTurn(turns, current);
@@ -133,6 +134,7 @@ function addSample(turn, index, ids, inside, ms) {
   add(turn.steps, inside ? stepOf(index, ids) : `rootless: ${leaf.functionName || '(anon)'}`, ms);
   add(turn.cats, categoryOf(leaf), ms);
   add(turn.funcs, shortName(leaf), ms);
+  for (const name of new Set(ids.map((id) => index.frame(id).functionName))) if (SIGHT_ENTRY_POINTS.includes(name)) add(turn.sight, name, ms);
 }
 
 function add(map, key, ms) {
@@ -159,6 +161,12 @@ function report(turns, skip) {
     console.log(`\nsteady ${label}`);
     for (const [k, v] of merged(steady, key).slice(0, TOP_FUNCTIONS)) console.log(`  ${(v / steady.length).toFixed(1).padStart(7)} ms/turn  ${((100 * v) / total).toFixed(1).padStart(5)}%  ${k}`);
   }
+  sightReport(steady, total);
+}
+
+function sightReport(steady, total) {
+  console.log('\nsteady sight (inclusive, a sample counts once per entry on its stack)');
+  for (const [k, v] of merged(steady, 'sight')) console.log(`  ${(v / steady.length).toFixed(1).padStart(7)} ms/turn  ${((100 * v) / total).toFixed(1).padStart(5)}%  ${k}`);
 }
 
 function loadTurns(flags) {
