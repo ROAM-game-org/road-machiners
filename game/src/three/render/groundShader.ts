@@ -25,8 +25,6 @@ const TRACK_REACH = TRACK_FIELD_REACH;
 const TRACK_RUT_DEPTHS = [1.4, 2.8];
 const TRACK_RUT_WIDTH = 0.1;
 const TRACK_RUT_BREAK = 7;
-const BAND_FROM = "0.1";
-const BAND_FULL = "0.25";
 const GLASS_PLATE = 2;
 const GLASS_TINT = 0.16;
 const GLASS_SEAM = 0.25;
@@ -399,7 +397,7 @@ uniform float drawnHaloAmount;
 uniform float drawnEdgeSoft;
 `;
 
-const WEAR_FUNCTIONS = `uniform sampler2D highwayWear;
+const WEAR_FUNCTIONS = `uniform sampler2D roadWear;
 uniform float wearBaseLuma;
 uniform vec3 wearYellow;
 uniform vec3 wearSand;
@@ -407,15 +405,11 @@ float wearStep(float value, float edge) {
   float soft = max(fwidth(value), 0.0001) * ${WEAR_EDGE_AA};
   return smoothstep(edge - soft, edge + soft, value);
 }
-float wearAcross(vec4 wear) {
-  return (wear.b - 0.5) * 2.0 * ${WEAR_MAX_HALF.toFixed(2)};
-}
-vec3 wearPaint(vec3 color, vec4 wear, float wander) {
-  float across = wearAcross(wear);
+vec3 wearPaint(vec3 color, vec4 wear, float across, float wander) {
   float soft = max(fwidth(across), 0.0001) * ${WEAR_EDGE_AA};
   float stripe = 1.0 - smoothstep(${LINE_HALF.toFixed(2)} - soft, ${LINE_HALF.toFixed(2)} + soft, abs(abs(across) - ${CENTER_GAP.toFixed(2)}));
   vec3 paintShade = vec3(0.82 + 0.18 * wander);
-  return mix(color, wearYellow * paintShade, stripe * wearStep(wear.r, ${WEAR_PAINT_FROM}));
+  return mix(color, wearYellow * paintShade, stripe * wear.b * wearStep(wear.r, ${WEAR_PAINT_FROM}));
 }
 vec3 wearPatch(vec3 color, vec4 wear) {
   float field = wear.a - ${(WEAR_NEUTRAL / 255).toFixed(5)};
@@ -980,7 +974,6 @@ const GLASS_BODY = `
 const ROAD_BODY = `
   vec3 roadMaskAt = textureLod(roadMask, (vWorldXZ - roadOrigin) / roadMaskMeters, 0.0).rgb;
   float trackEdge = (roadMaskAt.g * 255.0 - 128.0) / 127.0 * ${TRACK_REACH.toFixed(1)};
-  float bandMask = roadMaskAt.b;
   vec4 roadLook = vec4(textureLod(roadDetail, (vWorldXZ - roadOrigin) / roadDetailMeters, 8.0).rgb, 0.5);
   float roadWander = textureLod(roadTone, (vWorldXZ - roadOrigin) / roadToneMeters, 0.0).r;
   float roadSand = texture(groundTiles, vec3(vWorldXZ / groundTileMeters, ${TILE_LAYER.tiles}.0)).g;
@@ -1061,9 +1054,9 @@ const RELIEF_BODY = `
 `;
 
 const BAND_BODY = `
-  float bandCover = smoothstep(${BAND_FROM}, ${BAND_FULL}, bandMask);
+  float bandCover = roadIn * (1.0 - roadMaskAt.r);
   if (bandCover > 0.0) {
-    vec4 wear = texture2D(highwayWear, (vWorldXZ - roadOrigin) / roadMaskMeters);
+    vec4 wear = texture2D(roadWear, (vWorldXZ - roadOrigin) / roadMaskMeters);
     float grain = dot(roadLook.rgb, vec3(0.299, 0.587, 0.114)) / wearBaseLuma;
 #ifdef ROAD_DRIFT_FROM_GROUND
     vec3 driftSand = blurredGround;
@@ -1075,16 +1068,17 @@ const BAND_BODY = `
     worn = wearPatch(worn, wear);
     vec2 drawnScratchCell = floor(vec2(roadFrame.y / ${DRAWN_SCRATCH_LONG.toFixed(1)}, roadFrame.z / ${DRAWN_SCRATCH_ACROSS.toFixed(2)}));
     float drawnScratch = step(markHash(drawnScratchCell + 7.7), ${DRAWN_SCRATCH_SHARE.toFixed(2)}) * (1.0 - smoothstep(0.1, 0.25, abs(fract(roadFrame.z / ${DRAWN_SCRATCH_ACROSS.toFixed(2)}) - 0.5)));
-    worn *= 1.0 - ${DRAWN_MARK_DARK.toFixed(2)} * drawnScratch;
+    worn *= 1.0 - ${DRAWN_MARK_DARK.toFixed(2)} * drawnScratch * wear.b;
     worn *= groundShade;
     worn *= 1.0 - ${DRAWN_MARK_DARK.toFixed(2)} * drawnAsphaltCracks(vWorldXZ, drawnPx);
-    worn = wearPaint(worn, wear, roadWander);
+    worn = wearPaint(worn, wear, roadFrame.z, roadWander);
     float laneHalf = abs(roadFrame.z) - roadFrame.x;
     float laneAa = fwidth(roadFrame.z);
     float laneLine = (1.0 - smoothstep(${LANE_LINE_WIDTH.toFixed(3)} - laneAa, ${LANE_LINE_WIDTH.toFixed(3)} + laneAa, abs(abs(roadFrame.z) - ${LANE_LINE_AT.toFixed(1)}))) * step(${LANE_LINE_AT.toFixed(1)} + 2.0, laneHalf);
     float dashId = floor(roadFrame.y / ${LANE_DASH_EVERY.toFixed(1)});
     float dashAt = fract(roadFrame.y / ${LANE_DASH_EVERY.toFixed(1)});
     float dashStart = markHash(vec2(dashId, 13.1)) * 0.45;
+    laneLine *= wear.b;
     laneLine *= step(dashStart, dashAt) * step(dashAt, dashStart + 0.12 + 0.4 * markHash(vec2(dashId, 29.3)));
     laneLine *= step(markHash(vec2(dashId, 5.7)), ${LANE_DASH_KEPT.toFixed(2)});
     laneLine *= 0.45 + 0.55 * markHash(vec2(dashId, 37.9));
