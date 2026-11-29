@@ -18,6 +18,7 @@
     "screens": "node scripts/screens.mjs",
     "perf": "node scripts/perf.mjs",
     "perf:remote": "node scripts/perf-remote.mjs",
+    "perf:highway": "vite-node scripts/perf-highway.mjs --",
     "census": "node scripts/census.mjs",
     "site:shot": "node scripts/site-shot.mjs",
     "stream:cost": "node scripts/stream-cost.mjs",

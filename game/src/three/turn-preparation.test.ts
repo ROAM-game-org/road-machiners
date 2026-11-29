@@ -17,6 +17,8 @@ import { noteError, reportError } from "./crash";
 import { MOVE_MS, TurnPreparation } from "./travel";
 import { workerFailure } from "./worker-load";
 
+type Unstamped = TurnResponse extends infer R ? (R extends { sentAt: number } ? Omit<R, "sentAt"> & Partial<Pick<R, "sentAt">> : R) : never;
+
 vi.mock("./crash", () => ({ reportError: vi.fn(), noteError: vi.fn() }));
 
 const TAIL = 11;
@@ -36,9 +38,9 @@ class TestWorker {
     this.requests.push(request);
   }
   terminate(): void {}
-  respond(response: TurnResponse): void {
+  respond(response: Unstamped): void {
     if (!this.onmessage) throw new Error("Missing worker response handler");
-    this.onmessage({ data: response } as MessageEvent<TurnResponse>);
+    this.onmessage({ data: { sentAt: performance.timeOrigin + performance.now(), ...response } } as MessageEvent<TurnResponse>);
   }
 }
 
@@ -506,4 +508,13 @@ it("calls back once when the worker says its route ground is ready, and keeps th
   worker.respond({ id: worker.requests[1].id, turn: reply, obstacles: { kind: "same" }, perf: {} });
   expect(turns.take(world)).toEqual(reply);
   expect(reportError).not.toHaveBeenCalled();
+});
+
+it("times the reply from the worker's post and the main-thread join of the wanted turn", () => {
+  const turns = new TurnPreparation(TAIL);
+  turns.prepare(world, drive);
+  const worker = TestWorker.latest;
+  worker.respond({ id: worker.requests[0].id, turn: reply, obstacles: { kind: "same" }, perf: {}, sentAt: performance.timeOrigin + performance.now() - 40 });
+  expect(perfSnapshot()["turn-reply"].last).toBeGreaterThanOrEqual(40);
+  expect(perfSnapshot()["turn-decode"]).toMatchObject({ calls: 1 });
 });
