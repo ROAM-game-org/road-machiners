@@ -15,7 +15,7 @@ import { isTerritory, siteGap, type Site } from '../sites';
 import type { Vec } from '../vec';
 import { CellPages } from '../cell-pages';
 import { ObstacleBuckets, type Blocker } from './buckets';
-import { buildPieces, cellOfFine, cellWindow, ensureAll, ensureCell, ensureFine, loadPieces, newGrid, pieceTable, regionAt, type CellGrid, type CellSource, type PieceTable, type Window } from './cells';
+import { buildPieces, cellOfFine, cellWindow, ensureAll, ensureFine, finishPendingCells, loadPieces, newGrid, pieceTable, regionAt, stepCell, type CellGrid, type CellSource, type PieceTable, type Window } from './cells';
 import { ObstacleCache } from './obstacle-cache';
 
 export const CELL = 0.5;
@@ -368,6 +368,7 @@ function fillCell(layer: NavLayer, cell: number): void {
 }
 
 function restampCostly(layer: NavLayer, statics: StaticSet): void {
+  finishPendingCells(layer.cells);
   const was = layer.statics;
   layer.statics = statics;
   layer.id = nextLayerId++;
@@ -651,8 +652,7 @@ function buildNearest(layer: NavLayer, center: Vec, until: number, limit: number
   for (let ring = 0; ring <= Math.min(limit, g.m - 1); ring++)
     for (const cell of ringCells(g.m, cx, cy, ring)) {
       if (g.built[cell] === 1) continue;
-      if (performance.now() >= until) return false;
-      ensureCell(layer.cells, cell);
+      if (performance.now() >= until || !stepCell(layer.cells, cell, until)) return false;
     }
   return true;
 }
