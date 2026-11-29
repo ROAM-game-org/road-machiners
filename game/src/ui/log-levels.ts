@@ -29,7 +29,7 @@ function supplyLevel(e: Extract<GameEvent, { t: 'supply' }>): LogLevel {
 }
 
 function jobLevel(_: World, e: Extract<GameEvent, { t: 'job' }>): LogLevel {
-  const quiet = e.outcome === 'started' || e.outcome === 'skipped' || (e.outcome === 'cancelled' && e.job.kind === 'repair');
+  const quiet = e.outcome === 'started' || e.outcome === 'stopped' || e.outcome === 'skipped' || (e.outcome === 'cancelled' && e.job.kind === 'repair');
   return quiet ? 'info' : 'notable';
 }
 

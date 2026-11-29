@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../data/physics';
 import { flatTerrain } from '../../sim/testkit';
 import type { Terrain } from '../../sim/terrain';
+import { NO_JETS } from './flameJet';
 import { CASING, Casings, PROJECTILES, Projectiles, type Muzzle } from './projectiles';
 
 const S = PHYSICS.metersPerTile;
@@ -115,7 +116,7 @@ describe('a burst throwing casings', () => {
   it('throws each round’s casing as that round fires, before any round lands', () => {
     const scene = new THREE.Scene();
     const casings = new Casings(scene);
-    const projectiles = new Projectiles(scene, () => undefined);
+    const projectiles = new Projectiles(scene, () => undefined, NO_JETS);
     const landed: number[] = [];
     const gap = PROJECTILES.mg.gapMs;
     const plan = (k: number) => ({ land: { x: MUZZLE.pos.x + 60, y: MUZZLE.pos.y, z: MUZZLE.pos.z }, impact: 'ground' as const, delayMs: k * gap, flightMs: 900 });
@@ -127,6 +128,7 @@ describe('a burst throwing casings', () => {
         onFire: (m) => casings.eject(m, 'small', 0),
         onLand: () => landed.push(k),
         ground: () => 0,
+        stream: 'test',
       });
     }
     const thrown = () => casings.meshes.small.count;

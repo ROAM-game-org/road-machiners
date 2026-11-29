@@ -1,8 +1,9 @@
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, ipcMain, net, protocol, session, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, ipcMain, net, protocol, screen, session, type IpcMainInvokeEvent } from 'electron';
 import { APP_ORIGIN, APP_SCHEME, closedRange, fileForUrl, fitsFile, mimeOf, readRange, type ByteRange } from './app-files';
+import { startsFullscreen, WINDOW } from './handheld';
 import { FileSaves } from './saves';
 
 const SAVE_CALLS = ['readAll', 'put', 'remove', 'appendLog', 'readLog'] as const;
@@ -65,18 +66,20 @@ function openWindow(): BrowserWindow {
   const quiet = process.env.ROAM_SMOKE === '1';
   const window = new BrowserWindow({
     show: !quiet,
-    width: 1440,
-    height: 900,
+    width: WINDOW.width,
+    height: WINDOW.height,
+    fullscreen: !quiet && startsFullscreen(process.env, process.argv, screen.getPrimaryDisplay().workAreaSize),
     backgroundColor: '#000000',
-    autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
+      backgroundThrottling: !quiet,
       nodeIntegration: false,
       sandbox: true,
       autoplayPolicy: 'no-user-gesture-required',
       preload: join(__dirname, 'preload.js'),
     },
   });
+  window.removeMenu();
   if (quiet) window.webContents.setAudioMuted(true);
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event, url) => {
