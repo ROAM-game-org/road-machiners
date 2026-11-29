@@ -765,11 +765,34 @@ describe('the turning view', () => {
     expect(Math.max(...seen.map(Math.abs))).toBeLessThan(1e-9);
   });
 
-  it('leaves a small gap alone and holds while time stands still', () => {
+  it('keeps still when the body points off a straight line of travel, and while time stands still', () => {
     const yaw = new ViewYaw(0);
     const small = drive(yaw, 2, (t) => ({ x: 10 * t, z: 0, heading: 2 * DEG }));
     expect(Math.max(...small.map(Math.abs))).toBe(0);
     expect(yaw.follow({ pos: { x: 0, y: 0, z: 50 }, heading: Math.PI / 2 }, 0)).toBe(0);
+  });
+
+  it('turns at a speed that never jumps while a fast truck tightens its turn past the spin limit', () => {
+    const yaw = new ViewYaw(0);
+    const frameMs = 1000 / 120;
+    const speed = 12;
+    const turnRate = (t: number) => (60 + 20 * t) * DEG;
+    let heading = 0;
+    let x = 0;
+    let z = 0;
+    const rates: number[] = [];
+    let before = yaw.follow({ pos: { x, y: 0, z }, heading }, frameMs);
+    for (let i = 1; i <= 3 * 120; i++) {
+      heading += (turnRate(i / 120) * frameMs) / 1000;
+      x += (speed * Math.cos(heading) * frameMs) / 1000;
+      z += (speed * Math.sin(heading) * frameMs) / 1000;
+      const now = yaw.follow({ pos: { x, y: 0, z }, heading }, frameMs);
+      rates.push(((now - before) * 1000) / frameMs);
+      before = now;
+    }
+    const jumps = rates.slice(1).map((r, i) => Math.abs(r - rates[i]));
+    expect(Math.max(...jumps)).toBeLessThan(2 * DEG);
+    expect(Math.min(...rates.slice(120))).toBeGreaterThan(30 * DEG);
   });
 
   it('starts right behind the truck when the view switches to third person', () => {

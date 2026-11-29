@@ -394,12 +394,10 @@ export class KeyPan {
 
 export type TruckPose = { pos: V3; heading: number };
 
-const LN2 = Math.log(2);
-
 export class ViewYaw {
   private yaw: number;
+  private rate = 0;
   private last: TruckPose | null = null;
-  private turning = false;
 
   constructor(start: number) {
     this.yaw = start;
@@ -411,8 +409,8 @@ export class ViewYaw {
 
   reset(heading: number): void {
     this.yaw = heading;
+    this.rate = 0;
     this.last = null;
-    this.turning = false;
   }
 
   follow(pose: TruckPose, worldMs: number): number {
@@ -420,30 +418,37 @@ export class ViewYaw {
     if (!(worldMs > 0)) return this.yaw;
     this.last = { pos: { ...pose.pos }, heading: pose.heading };
     if (!last) return this.yaw;
-    const spin = Math.abs(angleDiff(last.heading, pose.heading)) / (worldMs / 1000);
-    if (spin > TURNING_VIEW.holdSpinRadPerS) return this.yaw;
-    return this.chase(angleDiff(this.yaw, travelHeading(last, pose, worldMs)), worldMs);
+    return this.chase(angleDiff(this.yaw, this.goal(last, pose, worldMs)), worldMs / 1000);
   }
 
-  private chase(gap: number, ms: number): number {
-    if (Math.abs(gap) > TURNING_VIEW.startTurnRad) this.turning = true;
-    if (Math.abs(gap) < TURNING_VIEW.settleRad) this.turning = false;
-    return this.turning ? this.ease(gap, ms) : this.yaw;
+  private goal(last: TruckPose, pose: TruckPose, ms: number): number {
+    const travel = travelOf(last, pose, ms);
+    const spin = Math.abs(angleDiff(last.heading, pose.heading)) / (ms / 1000);
+    return travel.share < 1 && spin > TURNING_VIEW.holdSpinRadPerS ? this.yaw : travel.heading;
   }
 
-  private ease(gap: number, ms: number): number {
-    const share = 1 - Math.exp((-LN2 * ms) / TURNING_VIEW.halfLifeMs);
-    const cap = (TURNING_VIEW.maxTurnRadPerS * ms) / 1000;
-    this.yaw += Math.max(-cap, Math.min(cap, gap * share));
+  private chase(gap: number, dt: number): number {
+    const smooth = TURNING_VIEW.smoothMs / 1000;
+    const omega = 2 / smooth;
+    const x = omega * dt;
+    const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+    const reach = TURNING_VIEW.maxTurnRadPerS * smooth;
+    const behind = Math.max(-reach, Math.min(reach, gap));
+    const pull = (this.rate - omega * behind) * dt;
+    this.rate = (this.rate - omega * pull) * decay;
+    const cap = TURNING_VIEW.maxTurnRadPerS * dt;
+    const step = Math.max(-cap, Math.min(cap, behind - (behind - pull) * decay));
+    if (Math.abs(step) === cap) this.rate = step / dt;
+    this.yaw += step;
     return this.yaw;
   }
 }
 
-function travelHeading(last: TruckPose, now: TruckPose, ms: number): number {
+function travelOf(last: TruckPose, now: TruckPose, ms: number): { heading: number; share: number } {
   const vx = ((now.pos.x - last.pos.x) * 1000) / ms;
   const vz = ((now.pos.z - last.pos.z) * 1000) / ms;
   const forward = vx * Math.cos(now.heading) + vz * Math.sin(now.heading);
-  if (forward <= TURNING_VIEW.travelBelowMps) return now.heading;
+  if (forward <= TURNING_VIEW.travelBelowMps) return { heading: now.heading, share: 0 };
   const share = Math.min(1, (forward - TURNING_VIEW.travelBelowMps) / (TURNING_VIEW.travelAboveMps - TURNING_VIEW.travelBelowMps));
-  return now.heading + angleDiff(now.heading, Math.atan2(vz, vx)) * share;
+  return { heading: now.heading + angleDiff(now.heading, Math.atan2(vz, vx)) * share, share };
 }

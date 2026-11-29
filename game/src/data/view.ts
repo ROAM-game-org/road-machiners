@@ -31,9 +31,7 @@ export const DEFAULT_ZOOM = 1.15;
 export const TURNING_VIEW = {
   travelBelowMps: 2,
   travelAboveMps: 6,
-  startTurnRad: (3 * Math.PI) / 180,
-  settleRad: (0.5 * Math.PI) / 180,
-  halfLifeMs: 400,
+  smoothMs: 400,
   maxTurnRadPerS: Math.PI / 2,
   holdSpinRadPerS: Math.PI / 2,
 };
