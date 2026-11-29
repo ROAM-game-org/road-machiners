@@ -166,6 +166,7 @@ export class TownScreen {
   open(): void {
     const shopId = shopAt(this.host.world());
     if (shopId) this.host.apply(enterTown(this.host.world()));
+    this.inventory.resetZoom();
     this.root.style.display = "";
     this.error = null;
     this.paintPlan = null;
@@ -835,6 +836,7 @@ export class TruckTradeScreen {
   openWith(npcId: string): boolean {
     if (!canTradeWith(this.host.world(), npcId)) return false;
     this.npcId = npcId;
+    this.inventory.resetZoom();
     this.root.style.display = "";
     this.error = null;
     this.fresh();

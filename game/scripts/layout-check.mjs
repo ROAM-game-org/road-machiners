@@ -1373,9 +1373,30 @@ async function openOutpost(page, tab, truck) {
     state.screen = new OutpostScreen(host);
     state.screen.open();
     window.__layoutOutpost = state;
+    window.__ROAM__.hud.tips.setOn(false);
   });
   await page.click(`.outpost-screen [data-truck="${truck}"]`);
   await page.click(`.outpost-screen [data-tab="${tab}"]`);
+}
+
+async function zoomInTwice(page, screen) {
+  for (let i = 0; i < 2; i++) {
+    await page.click(`${screen} .screen-zoom button:last-child`);
+    await frames(page);
+  }
+}
+
+async function zoomedBoxFaults(page, screen) {
+  const found = await page.evaluate((screen) => {
+    const pan = document.querySelector(`${screen} .truck-pan`);
+    const keys = document.querySelector(`${screen} .screen-zoom`).getBoundingClientRect();
+    const box = pan.getBoundingClientRect();
+    const out = [];
+    if (!pan.style.height) out.push('the zoomed truck screen was not pinned to its fit size');
+    if (keys.right > box.right + 1 || keys.bottom > box.bottom + 1) out.push('the zoom keys leave the truck screen');
+    return out;
+  }, screen);
+  return found.map((text) => ({ kind: 'zoomed-screen', path: screen, text, sizes: '' }));
 }
 
 const closeOutpost = async (page) => {
@@ -1385,6 +1406,11 @@ const closeOutpost = async (page) => {
     screen.render();
     document.querySelectorAll('.outpost-screen:not([style*="display: none"])').forEach((n) => n.remove());
   });
+};
+
+const ZOOMED_STATES = {
+  'inventory-zoomed': { setup: async (page) => { await openInventory(page); await zoomInTwice(page, '.inventory-screen'); }, teardown: escape, check: async (page) => zoomedBoxFaults(page, '.inventory-screen'), viewports: [...VIEWPORTS, PHONE] },
+  'outpost-market-hauler-zoomed': { setup: async (page) => { await openOutpost(page, 'market', 'hauler'); await zoomInTwice(page, '.outpost-screen'); }, teardown: closeOutpost, viewports: ONE_WINDOW, check: async (page) => zoomedBoxFaults(page, '.outpost-screen') },
 };
 
 const OUTPOST_STATES = Object.fromEntries(
@@ -1568,6 +1594,7 @@ const STATES = {
   downed: { setup: openDowned, teardown: async (page) => { await escape(page); await page.evaluate(() => window.__ROAM__.apply(window.__layoutWorld)); }, viewports: [...VIEWPORTS, COMPACT, TALL], check: targetFaults },
   loot: { setup: openLoot, teardown: escape, viewports: ONE_WINDOW },
   ...OUTPOST_STATES,
+  ...ZOOMED_STATES,
 };
 
 const GALLERY_ONLY = {

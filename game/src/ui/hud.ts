@@ -210,7 +210,7 @@ export class Hud {
   private inspectedId: string | null = null;
   private readonly zoomOutKey = el("button", { class: "screen-btn icon-btn", title: t("map.zoomOut"), "aria-label": t("map.zoomOut"), onclick: () => this.inspected.zoomStep(-1) }, createIcon("minus"));
   private readonly zoomInKey = el("button", { class: "screen-btn icon-btn", title: t("map.zoomIn"), "aria-label": t("map.zoomIn"), onclick: () => this.inspected.zoomStep(1) }, createIcon("plus"));
-  private readonly zoomKeys = el("div", { class: "info-zoom", onpointerdown: (e: Event) => e.stopPropagation() }, this.zoomOutKey, this.zoomInKey);
+  private readonly zoomKeys = el("div", { class: "info-zoom screen-zoom", onpointerdown: (e: Event) => e.stopPropagation() }, this.zoomOutKey, this.zoomInKey);
   private infoColumn = el("div", { class: "info-column" });
   private contracts = panel("contracts dock-panel hud-panel", rightDock());
   private wanted = panel("wanted dock-panel hud-panel", rightDock());
