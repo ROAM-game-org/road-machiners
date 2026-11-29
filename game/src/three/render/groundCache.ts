@@ -6,6 +6,7 @@ import { count, timed } from "../../perf";
 
 const HAZE_REACH_PX = 32;
 const MOVING_LENS_DENSITY = 0.5;
+const PERSPECTIVE_DENSITY = 0.5;
 const LENS_DIGITS = 7;
 
 export type Span = { from: number; to: number };
@@ -80,9 +81,10 @@ export class GroundCache {
 
   private drawFresh(camera: THREE.PerspectiveCamera, into: THREE.WebGLRenderTarget | null, render: () => void): void {
     this.forget();
-    this.density = 1;
-    this.uniforms.groundCacheDensity.value.set(1, 1);
-    const { x: width, y: height } = this.drawSize;
+    this.density = PERSPECTIVE_DENSITY;
+    const width = Math.ceil(this.drawSize.x * this.density);
+    const height = Math.ceil(this.drawSize.y * this.density);
+    this.uniforms.groundCacheDensity.value.set(width / this.drawSize.x, height / this.drawSize.y);
     const target = this.targetFor(width + 2 * HAZE_REACH_PX, height + 2 * HAZE_REACH_PX);
     this.shift = { x: 0, y: 0 };
     this.uniforms.groundCacheShift.value.set(0, 0);
