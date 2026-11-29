@@ -198,7 +198,8 @@ export function frameWheels(f: VehicleFrame): UnitWheels {
 }
 
 export function restFrames(w: World, v: Vehicle): VehicleFrame[] {
-  return Array.from({ length: TURN_STEPS }, () => restFrame(w, v));
+  const frame = restFrame(w, v);
+  return Array.from({ length: TURN_STEPS }, () => frame);
 }
 
 export function trailFrames(w: World, v: Vehicle, start: UnitWheels): VehicleFrame[] {
