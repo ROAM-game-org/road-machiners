@@ -47,6 +47,8 @@ function mergeSight(into: LiveSight | null, more: LiveSight | null): LiveSight |
 export class LiveHost {
   private worker: Worker | null = null;
   private confirmed: World;
+  private removedLast: Vehicle[] = [];
+  private removedNow: Vehicle[];
   private world_: World;
   private syncedObstacles: Obstacle[];
   private readonly queue: LiveStepEntry[] = [];
@@ -73,6 +75,7 @@ export class LiveHost {
   constructor(world: World, private readonly bufferSteps: number) {
     this.world_ = world;
     this.confirmed = world;
+    this.removedNow = [...world.removed];
     this.closedTurn = world.turn;
     this.syncedObstacles = world.obstacles;
   }
@@ -137,11 +140,15 @@ export class LiveHost {
 
   command(next: World): void {
     const worker = this.worker;
-    if (worker && this.inSync) {
-      this.dirty = true;
-      this.confirmed = next;
-    } else if (worker) this.sendPatch(worldPatch(this.world_, next));
+    if (worker && !this.inSync) return this.predict(worldPatch(this.world_, next));
+    this.dirty = worker !== null;
+    this.confirmed = next;
     this.world_ = next;
+  }
+
+  private predict(patch: WorldPatch): void {
+    this.sendPatch(patch);
+    this.world_ = this.predicted();
   }
 
   private sendTick(realMs: number, stick: Stick | null): void {
@@ -266,12 +273,15 @@ export class LiveHost {
     if (entry.stream) this.adoptStream(entry.stream, news);
     if (entry.closedTurn === null) return;
     this.closedTurn = entry.closedTurn;
+    this.removedLast = this.removedNow;
+    this.removedNow = [];
+    this.adopt({ ...this.confirmed, removed: [...this.removedLast] });
     news.boundaries++;
     news.worldChanged = true;
   }
 
   private openSecond(): void {
-    this.adopt({ ...this.confirmed, events: [], removed: [] });
+    this.adopt({ ...this.confirmed, events: [] });
   }
 
   private adopt(world: World): void {
@@ -288,7 +298,8 @@ export class LiveHost {
     const world = streamedWorld(this.confirmed, stream.ops);
     this.syncedObstacles = applyObstacles(this.syncedObstacles, stream.obstacles);
     this.dropAcked(stream.patches);
-    this.adopt({ ...world, removed: [...world.removed, ...stream.removed], obstacles: this.syncedObstacles });
+    this.removedNow.push(...stream.removed);
+    this.adopt({ ...world, removed: [...this.removedLast, ...this.removedNow], obstacles: this.syncedObstacles });
     if (changesMoreThanMotion(stream.ops) || stream.removed.length > 0 || stream.obstacles.kind !== 'same') news.worldChanged = true;
   }
 
@@ -315,7 +326,8 @@ export class LiveHost {
 
   private install(body: LiveBody, sync: ObstacleSync, applied: number): void {
     this.syncedObstacles = applyObstacles(this.syncedObstacles, sync);
-    this.confirmed = { ...body, obstacles: this.syncedObstacles, terrain: this.world_.terrain } as World;
+    this.removedNow = [...body.removed];
+    this.confirmed = { ...body, removed: [...this.removedLast, ...this.removedNow], obstacles: this.syncedObstacles, terrain: this.world_.terrain } as World;
     this.dropAcked(applied);
     this.world_ = this.predicted();
   }

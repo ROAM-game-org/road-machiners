@@ -5,7 +5,7 @@ import type { World } from '../sim/types';
 import { carsFor, freshResult, isGround, obstacleMap, ownersOf, dropControllers, renewCars, replanCar, stepWindow, syncDrive, Window, type Break, type Car, type Drive, type Stepping, type Stick, type TurnResult } from './drive';
 import type { Crash } from './contacts';
 import { TURN_STEPS, type VehicleFrame } from './frames';
-import { noteGrounded, WindowStarts, writePose } from './units';
+import { noteGrounded, removeVehicle, WindowStarts, writePose } from './units';
 
 export type StepFrames = { previous: VehicleFrame; latest: VehicleFrame };
 
@@ -97,6 +97,7 @@ export class LiveRun {
 
   adopt(w: World): void {
     this.w = w;
+    this.dropGone(w);
     this.pointCars(w);
     this.window?.rebind(w);
     this.starts?.rebind(w);
@@ -110,6 +111,21 @@ export class LiveRun {
     const car = this.stepping.cars.find((c) => c.v.id === id);
     if (!car) throw new Error(`Vehicle ${id} has no live car`);
     return car;
+  }
+
+  private dropGone(w: World): void {
+    const ids = new Set(w.vehicles.map((v) => v.id));
+    const { cars } = this.stepping;
+    const gone = cars.filter((c) => !ids.has(c.v.id));
+    if (gone.length === 0) return;
+    for (const c of gone) {
+      dropControllers(this.d.world, c);
+      removeVehicle(this.d, c.v.id);
+      delete this.d.memory[c.v.id];
+      this.recent.delete(c.v.id);
+    }
+    cars.splice(0, cars.length, ...cars.filter((c) => ids.has(c.v.id)));
+    this.stepping.owners = ownersOf(cars);
   }
 
   private pointCars(w: World): void {

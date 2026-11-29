@@ -3,6 +3,7 @@ import { LiveHost } from '../three/live-host';
 import { addVehicle, emptyWorld } from '../sim/testkit';
 import type { World } from '../sim/types';
 import { update } from '../sim/world';
+import { wreckVehicle } from '../sim/combat';
 import { initPhysics } from './drive';
 import { LiveWorker, type LiveRequest } from './live-game';
 
@@ -133,4 +134,22 @@ it('keeps the day clock where it was when a pause adopts a mid-second world', ()
   expect(h.world.turn).toBe(Math.floor(before) + 1);
   expect(h.turnClock()).toBeGreaterThanOrEqual(before);
   expect(h.turnClock()).toBeLessThan(before + 0.2);
+});
+
+it('keeps a truck removed mid-second in the removed list through the next second, so late shots can still name it, and the worker drops its body at once', () => {
+  const h = host();
+  const untilBoundary = () => {
+    for (let i = 0; i < 200; i++) if (h.frame(FRAME_MS, GAS, false).boundaries > 0) return;
+    throw new Error('No second closed within 200 frames');
+  };
+  run(h, 20);
+  const other = source.vehicles[1].id;
+  h.command(update(h.world, (d) => wreckVehicle(d, d.vehicles.find((v) => v.id === other)!)));
+  untilBoundary();
+  run(h, 20);
+  const ids = () => h.world.removed.map((v) => v.id);
+  expect(h.world.vehicles.some((v) => v.id === other)).toBe(false);
+  expect(ids()).toContain(other);
+  untilBoundary();
+  expect(ids()).not.toContain(other);
 });

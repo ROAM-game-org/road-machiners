@@ -11,6 +11,7 @@ import { TEST_MAP } from '../test/map';
 import { refreshVision } from '../sim/vision';
 import { newWorld, update } from '../sim/world';
 import { give } from '../sim/cheats';
+import { wreckVehicle } from '../sim/combat';
 import { initPhysics } from './drive';
 import { TURN_STEPS } from './frames';
 import { NPCS } from '../data/npcs';
@@ -106,6 +107,17 @@ describe('LiveGame', () => {
     }
     expect(grewAt.length).toBeGreaterThan(0);
     expect(new Set(grewAt)).toEqual(new Set([TURN_STEPS / 2]));
+  });
+
+  it('drops the body of a truck a command removes mid-second, and closes the second without it', () => {
+    const live = started(scene());
+    const other = live.world.vehicles[1].id;
+    live.advance(20, GAS);
+    expect(Object.keys(live.latestFrames())).toContain(other);
+    live.command((w) => update(w, (d) => wreckVehicle(d, d.vehicles.find((v) => v.id === other)!)));
+    live.advance(1, GAS);
+    expect(Object.keys(live.latestFrames())).not.toContain(other);
+    expect(live.advance(TURN_STEPS, GAS).closed).toHaveLength(1);
   });
 
   it('moves the truck body with a mid-second teleport, so the next tick keeps the new spot', () => {

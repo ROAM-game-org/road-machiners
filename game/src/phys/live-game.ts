@@ -251,8 +251,16 @@ export class LiveGame {
   private applyNewCrashes(second: OpenSecond): void {
     const fresh = this.run.windowContacts().crashes.slice(second.crashesApplied);
     if (fresh.length === 0) return;
-    applyCrashes(this.w, fresh);
+    applyCrashes(this.w, fresh.filter((c) => this.bothHere(c)));
     second.crashesApplied += fresh.length;
+  }
+
+  private here(id: string): boolean {
+    return this.w.vehicles.some((v) => v.id === id);
+  }
+
+  private bothHere(c: Crash): boolean {
+    return this.here(c.a) && (c.contact.b === undefined || c.contact.b === null || this.here(c.b));
   }
 
   private collect(second: OpenSecond, news: LiveStepNews): void {
@@ -286,7 +294,7 @@ export class LiveGame {
   private closeSecond(second: OpenSecond, news: LiveStepNews): LiveSecondClosed {
     const w = this.w;
     const result = this.run.takeSecond();
-    applyTurn(w, { ...result, crashes: result.crashes.slice(second.crashesApplied) });
+    applyTurn(w, { ...result, crashes: result.crashes.slice(second.crashesApplied).filter((c) => this.bothHere(c)), landings: result.landings.filter((l) => this.here(l.vehicle)), breaks: result.breaks.filter((b) => this.here(b.vehicle)) });
     if (this.drive.bodies[w.player.vehicleId] === undefined) exploreAlongTrail(w);
     closeTurn(w, second.opened);
     this.collect(second, news);
