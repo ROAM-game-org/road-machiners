@@ -1,3 +1,4 @@
+import { hangUp } from './dialogue';
 import { TERRAIN } from '../data/terrain';
 import { describe, expect, it } from 'vitest';
 import { contactsOf } from './detect';
@@ -1378,11 +1379,12 @@ describe('salvage on the way', () => {
     return { w, npc };
   }
 
-  it('a scavenger mostly stops, and a trader rarely does', () => {
+  it('a scavenger and a roamer stop for about half the wrecks they pass, and a trader rarely does', () => {
     const scavenger = passingWreck(['scavenger']);
     const trader = passingWreck(['trader']);
     const chanceOf = ({ w, npc }: ReturnType<typeof passingWreck>) => optionChances(optionWeights(w, npc, 'salvageSeen', 'wreck900', null)).loot!;
-    expect(chanceOf(scavenger)).toBeCloseTo(0.745);
+    expect(chanceOf(scavenger)).toBeCloseTo(0.5, 1);
+    expect(chanceOf(passingWreck(['roamer']))).toBeCloseTo(0.5, 1);
     expect(chanceOf(trader)).toBeCloseTo(MIN_CHANCE);
   });
 
@@ -1810,6 +1812,7 @@ describe('one looter per target', () => {
     let w = w0;
     let searched = 0;
     for (let turn = 0; turn < 40; turn++) {
+      if (w.player.call) w = hangUp(w);
       w = endTurn(w, testDrive);
       const searching = w.vehicles.filter((v) => ids.includes(v.id) && v.job?.kind === 'search' && v.job.stockId === wreck.id);
       expect(searching.length, `turn ${turn}`).toBeLessThanOrEqual(1);

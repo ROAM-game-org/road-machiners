@@ -38,6 +38,7 @@ for (const file of files) {
   await analyzeWorld(name, `${dir}/${name}.world.jsonl`);
 }
 printRaiderBatch();
+printLootBatch();
 
 async function readLines(path) {
   const lines = [];
@@ -199,6 +200,7 @@ async function analyzeWorld(name, path) {
   printRaiders(name, lines);
   printNpcDeaths(lines);
   printSolvency(lines);
+  noteLootRun(lines);
 }
 
 function eventTotals(events) {
@@ -477,4 +479,49 @@ function roleMoney(role, lines, roles, presence) {
 function snapStep(lines) {
   const turns = lines.filter((l) => l.trucks).map((l) => l.t);
   return turns.length > 1 ? turns[1] - turns[0] : 1;
+}
+
+const LOOT_GOALS = new Set(['scavenge', 'loot']);
+const LOOT_KINDS = ['road', 'territory', 'offRoad', 'old'];
+const mixBatch = new Map();
+const lootBatch = new Map();
+
+function noteLootRun(lines) {
+  for (const line of lines.filter((l) => l.trucks)) {
+    for (const v of line.trucks.filter((t) => t.who !== 'player')) noteMix(v);
+    if (line.loot) noteLoot(line);
+  }
+}
+
+function noteMix(v) {
+  const mix = mixBatch.get(v.who) ?? { snaps: 0, base: new Map(), looting: 0 };
+  const base = v.goals[0]?.split(':')[0] ?? 'none';
+  mix.snaps++;
+  mix.base.set(base, (mix.base.get(base) ?? 0) + 1);
+  if (v.goals.some((g) => LOOT_GOALS.has(g.split(':')[0]))) mix.looting++;
+  mixBatch.set(v.who, mix);
+}
+
+function noteLoot(line) {
+  const day = Math.floor(line.t / TIME.workDayTurns);
+  const days = lootBatch.get(day) ?? { samples: 0, kinds: Object.fromEntries(LOOT_KINDS.map((k) => [k, { stocks: 0, value: 0 }])) };
+  days.samples++;
+  for (const k of LOOT_KINDS) {
+    days.kinds[k].stocks += line.loot[k].stocks;
+    days.kinds[k].value += line.loot[k].value;
+  }
+  lootBatch.set(day, days);
+}
+
+function printLootBatch() {
+  if (mixBatch.size > 0) console.log('\n=== Activity mix by role (share of snapshots, batch)');
+  for (const [who, mix] of [...mixBatch.entries()].sort()) {
+    const text = [...mix.base.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k} ${Math.round((100 * n) / mix.snaps)}%`).join(', ');
+    console.log(`${who}: ${mix.snaps} snapshots, base goal ${text}; holding scavenge or loot ${Math.round((100 * mix.looting) / mix.snaps)}%`);
+  }
+  if (lootBatch.size > 0) console.log('\n=== Loot left (mean stocks with loot / mean value per snapshot, by day, batch)');
+  for (const [day, d] of [...lootBatch.entries()].sort((a, b) => a[0] - b[0])) {
+    const text = LOOT_KINDS.map((k) => `${k} ${(d.kinds[k].stocks / d.samples).toFixed(1)} / ${Math.round(d.kinds[k].value / d.samples)}`).join('; ');
+    console.log(`day ${day}: ${text}`);
+  }
 }

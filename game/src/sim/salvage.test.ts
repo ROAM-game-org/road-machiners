@@ -15,7 +15,7 @@ import { takeAllLoot, takeLoot, takeStores, canScavenge, scavenge } from './loca
 import { defaultSetup } from './settings';
 import {
   breakProp, canTakeAny, claimPile, claimantOf, clearPiles, collectSalvage, dropHaul, looseCargo, hasSalvage, initializeSalvage, isLootTarget, isRoadWreck, lootBlockedError, lootBlocker,
-  lootClaimedBy, looterOf, removeStocks, renewSalvage, rollStock, salvageInRange, salvagePlace, salvageUnits, stockOldSpots, oldSpotOf, oldSpotPicks, oldStockId,
+  restockShareOf, lootClaimedBy, looterOf, removeStocks, renewSalvage, rollStock, salvageInRange, salvagePlace, salvageUnits, stockOldSpots, oldSpotOf, oldSpotPicks, oldStockId,
   emptyHidden, lootableProps, stockProp,
 } from './salvage';
 import { FIELD_SPARE_WEAR, OLD_TABLES } from '../data/salvage';
@@ -506,6 +506,66 @@ describe('spot restock', () => {
     stock.goods.parts = SALVAGE.landmark.parts[1] + 5;
     runDays(w, 1);
     expect(stock.goods.parts).toBe(SALVAGE.landmark.parts[1] + 5);
+  });
+});
+
+describe('restock share', () => {
+  const stockAt = (id: string, pos: Vec): SalvageStock => ({ id, pos, radius: 1, goods: {}, parts: [], hidden: emptyHidden() });
+  const glassFlats = REGION.locations.find((site) => site.id === 'glass-flats')!;
+  const fallenSun = REGION.locations.find((site) => site.id === 'fallen-sun')!;
+
+  it('is the off-road share for an old spot and a Glass Flats spot', () => {
+    expect(restockShareOf(stockAt('old-homestead-ruin-1', { x: 500, y: 500 }))).toBe(SALVAGE.offRoadRestockShare);
+    expect(restockShareOf(stockAt('engineCache-1', glassFlats.pos))).toBe(SALVAGE.offRoadRestockShare);
+  });
+
+  it('is the plain share for a Fallen Sun spot and a road wreck', () => {
+    expect(restockShareOf(stockAt('engineCache-1', fallenSun.pos))).toBe(SALVAGE.restockShare);
+    expect(restockShareOf(stockAt('wreck5', { x: 400, y: 400 }))).toBe(SALVAGE.restockShare);
+  });
+
+  it('refills an emptied old spot about twice as fast as at the plain share, on the same table', () => {
+    const gainedOver = (days: number): number => {
+      let total = 0;
+      for (let seed = 1; seed <= 150; seed++) {
+        const w = emptyWorld();
+        w.rngState = seed;
+        const stock = stockAt('old-homestead-ruin-1', { x: 500, y: 500 });
+        w.salvage = [stock];
+        runDays(w, days);
+        total += Object.values(stock.hidden.goods).reduce((sum, n) => sum + n, 0);
+      }
+      return total;
+    };
+    const fast = gainedOver(1);
+    const plain = SALVAGE.offRoadRestockShare;
+    SALVAGE.offRoadRestockShare = SALVAGE.restockShare;
+    try {
+      const slow = gainedOver(1);
+      expect(fast / slow).toBeGreaterThan(1.5);
+      expect(fast / slow).toBeLessThan(2.5);
+    } finally {
+      SALVAGE.offRoadRestockShare = plain;
+    }
+  });
+
+  it('draws the same random numbers per restock whatever the share', () => {
+    const drawsOver = (): number => {
+      const w = emptyWorld();
+      const stock = stockAt('old-homestead-ruin-1', { x: 500, y: 500 });
+      w.salvage = [stock];
+      w.rngState = 7;
+      runDays(w, 1);
+      return w.rngState;
+    };
+    const fast = drawsOver();
+    const plain = SALVAGE.offRoadRestockShare;
+    SALVAGE.offRoadRestockShare = SALVAGE.restockShare;
+    try {
+      expect(drawsOver()).toBe(fast);
+    } finally {
+      SALVAGE.offRoadRestockShare = plain;
+    }
   });
 });
 

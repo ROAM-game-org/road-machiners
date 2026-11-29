@@ -93,3 +93,19 @@ describe('raider aims in the world log', () => {
     expect(worldLine(w, events)?.aims).toBeUndefined();
   });
 });
+
+describe('loot left in the world log', () => {
+  it('counts a stocked old spot under old and skips an empty road wreck', () => {
+    const w = sandWithOneRoadTile();
+    const empty = { goods: {}, parts: [], fuel: 0, supplies: 0 };
+    w.salvage = [];
+    w.salvage.push({ id: 'old-homestead-ruin-1', pos: { x: 60, y: 60 }, radius: 3, goods: { scrap: 2 }, parts: [], fuel: 0, supplies: 0, hidden: { ...empty, goods: { meds: 1 } } });
+    w.salvage.push({ id: 'wreck7', pos: { x: 70, y: 70 }, radius: 3, goods: {}, parts: [], fuel: 0, supplies: 0, hidden: empty });
+
+    const loot = worldLine(w, [])?.loot;
+
+    expect(loot?.old).toEqual({ stocks: 1, value: Math.round((2 * 6.33 + 23.33) * 10) / 10 });
+    expect(loot?.road).toEqual({ stocks: 0, value: 0 });
+    expect(worldLine({ ...w, turn: 101 }, [{ t: 'activity', vehicle: 'x', previous: null, activity: 'wait', reason: 'idle' } as GameEvent])?.loot).toBeUndefined();
+  });
+});
