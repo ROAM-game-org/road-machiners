@@ -260,6 +260,7 @@ The one rule: what the game changes lives on a screen, and what the player press
 - Contract offers with Accept. One screen holds the list. Accept is a screen button on each row.
 - Tabs such as Buy parts, Sell parts and Trucks, and the filter row. Keys on metal, the current one lit. A key prints only its fixed word or icon, never a count.
 - Part filters of a shop. Icon keys in the shop band, as a second row under the tabs. Tabs without filters hold an empty row there, so the band keeps its height on every tab and the screens keep their place.
+- Part filters of the garage storage list. The same eight keys, in the truck band's second row, starting on the left edge of the side screen over the storage screen. They show wherever the storage list shows, in a town's yard and at an outpost, and not while loot shows. The list sorts by kind in key order, then tier, part, wear and condition, so like parts sit together. The pick goes back to All when its kind empties or a part outside it joins storage.
 - The truck switch of a shop. Keys that print TRUCK and HAULER. The drawing of the truck is on the truck's screen, not on the key.
 - Skills on the character screen. A key per skill prints only its name and icon. The skill's XP gauge, rank and price are on the screen beside the keys.
 - Goods rows on a trade screen. One column grid down the list: icon, name, stock and held, then the Buy and Sell screen buttons, each column of buttons one width.

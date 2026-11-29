@@ -1084,6 +1084,10 @@
 }
 .town-band > .inv-storage-keys .tabs.sub {
   flex-wrap: nowrap;
+  gap: var(--space-1);
+}
+.town-band > .inv-storage-keys .tabs.sub > button:first-child {
+  flex: none;
 }
 .modal .town-band > .tabs {
   padding: 0 0 var(--space-2);
