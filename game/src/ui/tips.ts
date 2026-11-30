@@ -350,6 +350,9 @@ export class Tips {
     if (this.shown === null) return;
     const anchor = this.anchorNode();
     this.box.style.setProperty("--tip-left", `${instrumentsEdge()}px`);
+    const column = columnEdge();
+    if (column === null) this.box.style.removeProperty("--tip-field-left");
+    else this.box.style.setProperty("--tip-field-left", `${column}px`);
     if (!anchor) {
       this.box.style.left = this.box.style.top = this.box.style.bottom = "";
       return;
@@ -382,6 +385,13 @@ function hintKey(id: TipId): `hint.${TipId}` | `hint.touch.${TipId}` | `hint.pad
 function instrumentsEdge(): number {
   const instruments = document.querySelector<HTMLElement>("#ui .instruments");
   return instruments ? uiSize().layerRect(instruments).right + TIP_GAP : TIP_GAP;
+}
+
+function columnEdge(): number | null {
+  const size = uiSize();
+  const pieces = document.querySelectorAll<HTMLElement>("#ui .top-left > .minimap, #ui .truck-stack");
+  const edges = [...pieces].map((piece) => size.layerRect(piece)).filter((rect) => rect.width > 0 && rect.height > 0).map((rect) => rect.right);
+  return edges.length ? Math.max(...edges) + TIP_GAP : null;
 }
 
 function anchorItem(w: World, id: TipId): string | null {

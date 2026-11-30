@@ -1546,8 +1546,49 @@ const closeDeath = (page) => page.evaluate(() => {
   death.root = null;
 });
 
+const showFieldTip = async (page, minimap) => {
+  await setMinimap(page, minimap);
+  await page.evaluate(() => {
+    const g = window.__ROAM__;
+    g.hud.tips.seen.clear();
+    if (!g.hud.tips.isOn()) g.hud.tips.setOn(true);
+    g.hud.tips.update(g.state, false);
+  });
+  await page.waitForSelector('#ui .toast', { state: 'hidden', timeout: 8000 }).catch(() => undefined);
+  await page.waitForSelector('#ui .top-center > .tip', { state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(300);
+};
+
+const hideFieldTip = async (page, minimap) => {
+  await page.evaluate(() => window.__ROAM__.hud.tips.setOn(false));
+  if (minimap) await setMinimap(page, false);
+};
+
+const TIP_CLEAR_OF = ['.top-left > *', '.minimap', '.truck-stack', '.action', '.site-status', '.toast', '.top-right > *', '.right-column > *', '.bottom-left > *'];
+
+const tipPlaceFaults = (page) =>
+  page.evaluate((clearOf) => {
+    const tip = document.querySelector('#ui .top-center > .tip');
+    const box = tip.getBoundingClientRect();
+    const layer = document.querySelector('#ui').getBoundingClientRect();
+    const faults = [];
+    for (const sel of clearOf) {
+      for (const el of document.querySelectorAll(`#ui ${sel}`)) {
+        const r = el.getBoundingClientRect();
+        const covered = r.width > 0 && r.height > 0 && box.left < r.right && box.right > r.left && box.top < r.bottom && box.bottom > r.top;
+        if (covered) faults.push(`the tip covers ${sel} (${el.className})`);
+      }
+    }
+    const noticeLeft = layer.left + layer.width / 2 - 141;
+    if (layer.width > 1100 && box.right > noticeLeft) faults.push(`the tip reaches ${Math.round(box.right - noticeLeft)} px into the center notice column`);
+    if (box.left < layer.left || box.right > layer.right || box.top < layer.top || box.bottom > layer.bottom) faults.push('the tip is off the screen');
+    return faults;
+  }, TIP_CLEAR_OF).then(faultsOf('tip-place'));
+
 const STATES = {
   utilities: { setup: utilityTruck, teardown: (page) => page.evaluate(() => window.__ROAM__.apply(window.__layoutWorld)), viewports: [...VIEWPORTS, COMPACT], check: async (page) => faultsOf('utility-lamp')(await utilityLampFaults(page)) },
+  tip: { setup: (page) => showFieldTip(page, true), teardown: (page) => hideFieldTip(page, true), viewports: [...VIEWPORTS, COMPACT, PHONE], check: tipPlaceFaults },
+  'tip-no-minimap': { setup: (page) => showFieldTip(page, false), teardown: (page) => hideFieldTip(page, false), viewports: [...VIEWPORTS, COMPACT, PHONE], check: tipPlaceFaults },
   menu: { setup: () => undefined, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: heatLampFaults(false) },
   overheat: { setup: overheatEngine, teardown: cooldownEngine, viewports: [...VIEWPORTS, PHONE], check: heatLampFaults(true) },
   'run-hot': { setup: runHotEngine, teardown: cooldownEngine, viewports: [...VIEWPORTS, PHONE], check: heatLampFaults(true) },

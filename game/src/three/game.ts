@@ -1241,6 +1241,7 @@ export class Game {
       this.minimap.dispose();
       this.minimap = null;
     }
+    requestAnimationFrame(() => this.hud.placeTips());
   }
 
   private openMap(): void {

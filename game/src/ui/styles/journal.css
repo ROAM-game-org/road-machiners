@@ -187,7 +187,7 @@
 .journal-screen .way-steps {
   margin: 0;
 }
-#ui:has(.journal-side:not([style*="display: none"])) > .top-center > .panel:not(.dialogue) {
+#ui:has(.journal-side:not([style*="display: none"])) > .top-center > .panel:not(.dialogue):not(.tip) {
   max-width: calc((var(--layer-w) / 2 - var(--journal-side-width) - var(--space-7) - var(--space-5)) * 2);
 }
 #ui .journal-screen .journal-top > h3.panel-title {

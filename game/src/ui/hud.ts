@@ -546,6 +546,10 @@ export class Hud {
     );
   }
 
+  placeTips(): void {
+    this.tips.place();
+  }
+
   renderTop(w: World, live: World): void {
     const readout = getHudReadout(w);
     this.condition.render(playerVehicle(w), w.player.paint, undefined, repairingPart(w, playerVehicle(w)));
