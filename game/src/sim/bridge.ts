@@ -1,6 +1,7 @@
 
 import { PHYSICS } from '../data/physics';
 import { REGION } from '../data/region';
+import { roadClassHalf } from '../data/roads';
 import { TERRAIN, type DeckSpec } from '../data/terrain';
 import type { PosedBox } from './mapgen';
 import { highwayDecks } from './road-hazards';
@@ -20,7 +21,7 @@ export type Deck = Omit<DeckSpec, 'line'> & {
 
 export type DeckPoint = { deck: Deck; along: number };
 
-const CUT_REACH = REGION.roadWidth / 2 + TERRAIN.flattenMargin;
+const CUT_REACH = roadClassHalf('road') + TERRAIN.flattenMargin;
 
 const OFF_LINE = 1e-3;
 
@@ -283,4 +284,18 @@ export function crossesRail(set: DeckSet, a: Vec, b: Vec, reach: number): boolea
 function segmentsIntersect(a: Vec, b: Vec, c: Vec, d: Vec): boolean {
   const side = (p: Vec, q: Vec, r: Vec) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
   return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+}
+
+export function checkDeckWidths(set: DeckSet, roads: readonly { points: readonly Vec[]; width: number }[]): void {
+  for (const road of roads) {
+    for (let i = 1; i < road.points.length; i++) {
+      const a = road.points[i - 1];
+      const b = road.points[i];
+      const steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y)));
+      for (let k = 0; k <= steps; k++) {
+        const on = deckAt(set, a.x + ((b.x - a.x) * k) / steps, a.y + ((b.y - a.y) * k) / steps);
+        if (on !== null && road.width > on.deck.width) throw new Error(`Deck ${on.deck.id} is ${on.deck.width} wide but a road ${road.width} wide crosses it`);
+      }
+    }
+  }
 }

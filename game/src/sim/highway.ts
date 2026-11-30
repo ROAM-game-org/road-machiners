@@ -1,8 +1,9 @@
 import { FORTRESS, FORTRESS_STYLES } from '../data/fortress';
 import { CHAOS_HIGHWAY, HIGHWAY, type BandRule, type GroundBand } from '../data/modes';
 import type { SiteLocationDef } from '../data/region';
+import { ROAD_CLASSES, roadClassHalf, roadClassWidth } from '../data/roads';
 import type { TerrainTypeId } from '../data/terrain';
-import type { Atlas } from './atlas';
+import type { Atlas, AtlasRoad } from './atlas';
 import { decksOf } from './bridge';
 import { fortressProps } from './fortress';
 import { closurePieces, craterDip, sceneAt, scenePieces, stretchLayout, windowCraters, windowStretches, type Crater } from './road-hazards';
@@ -537,11 +538,10 @@ export function highwayLine(seed: number, window: number): Vec[] {
 
 export function highwayAtlas(seed: number, window: number): Atlas {
   const line = highwayLine(seed, window);
-  const width = ROAD.asphalt * 2;
+  const roads: AtlasRoad[] = [{ points: line, kind: 'highway', width: roadClassWidth('highway'), lanes: ROAD_CLASSES.highway.lanes }];
   return {
-    roads: [{ points: line, width, lanes: ROAD.lanes.length }],
-    roadWidth: width,
-    roadIndex: new RoadIndex([line], INDEX_CELL),
+    roads,
+    roadIndex: new RoadIndex([{ points: line, half: roadClassHalf('highway') }], INDEX_CELL),
     towns: [],
     locations: windowForts(seed, window),
     decks: decksOf({ kind: 'highway', seed, window }),

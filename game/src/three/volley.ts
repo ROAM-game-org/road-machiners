@@ -625,13 +625,19 @@ function playTimedImpact(host: CombatHost, f: TimedFlight, event: Extract<GameEv
   host.fx.later(at, () => landTimedFx(host, f, event, breaks));
 }
 
+function landingShown(host: Pick<VolleyHost, 'eventPoint'>, f: TimedFlight, round: ShotRound): boolean {
+  return host.eventPoint(f.targetId) !== null || (round.struck !== null && host.eventPoint(round.struck) !== null);
+}
+
 function landTimedFx(host: CombatHost, f: TimedFlight, event: Extract<GameEvent, { t: 'shot' }>, breaks: BreakCues): void {
   const round = event.rounds[0];
   const plan = timedImpactPlan(host.world, f, round.struck !== null);
   const spec = projectileOf(f.weaponDefId);
-  host.fx.projectileImpact(plan, spec, blastRadiusOf(f.weaponDefId));
-  const sounds = gunSounds(f.weaponDefId);
-  landSound(host, plan, round, reachedPart(host.world, round) ? sounds.struck.part : sounds.struck.plate, shotBy(host.world, f.shooterId), 1);
+  if (landingShown(host, f, round)) {
+    host.fx.projectileImpact(plan, spec, blastRadiusOf(f.weaponDefId));
+    const sounds = gunSounds(f.weaponDefId);
+    landSound(host, plan, round, reachedPart(host.world, round) ? sounds.struck.part : sounds.struck.plate, shotBy(host.world, f.shooterId), 1);
+  }
   if (round.burst) host.onBurst(round.burst);
   if (spec.rope && round.struck !== null) host.lineHooked(f.shooterId, f.weaponId);
   for (const brk of breaks.ofRound(event, 0)) host.breakPart(brk, f.shooterId);

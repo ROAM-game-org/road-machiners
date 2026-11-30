@@ -1,3 +1,4 @@
+import { roadClassWidth } from "../data/roads";
 import { START_KITS } from '../data/start';
 import { describe, expect, it } from 'vitest';
 import { REGION } from '../data/region';
@@ -54,7 +55,7 @@ describe('raider hunting routes on the map', () => {
           for (let k = 0; k < n; k++) {
             const x = prev.x + ((p.x - prev.x) * k) / n;
             const y = prev.y + ((p.y - prev.y) * k) / n;
-            const edge = ROAD_INDEX.nearestWithin(x, y, 12 + REGION.roadWidth) - REGION.roadWidth / 2;
+            const edge = ROAD_INDEX.edgeWithin(x, y, 12 + roadClassWidth("road"));
             samples++;
             if (edge <= 0) road++;
             if (edge <= 6) near6++;

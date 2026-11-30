@@ -177,8 +177,8 @@ export function snap(world: World, v: Vehicle): TruckSnap {
 const ROAD_GAP_CAP = 20;
 
 function roadGap(v: Vehicle): number {
-  const centre = ROAD_INDEX.nearestWithin(v.pos.x, v.pos.y, ROAD_GAP_CAP + REGION.roadWidth / 2);
-  return Math.min(ROAD_GAP_CAP, Math.round(Math.max(0, centre - REGION.roadWidth / 2)));
+  const edge = ROAD_INDEX.edgeWithin(v.pos.x, v.pos.y, ROAD_GAP_CAP);
+  return Math.min(ROAD_GAP_CAP, Math.round(Math.max(0, edge)));
 }
 
 function flagsOf(world: World, me: Vehicle): string[] {

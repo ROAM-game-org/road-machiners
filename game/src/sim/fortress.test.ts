@@ -2,7 +2,7 @@
 import { HOLLOW } from '../data/sunward';
 import { describe, expect, it } from 'vitest';
 import { FORTRESS, FORTRESS_SITES, FORTRESS_STYLES } from '../data/fortress';
-import { REGION } from '../data/region';
+import { REGION, ROAD_HALVES } from '../data/region';
 import { TEST_MAP } from '../test/map';
 import { FORT_MODELS, FORT_PROPS, fortressCore, fortressGates, fortressOutline, fortressPieces, pitDepth } from './fortress';
 import { PROP_KINDS } from './terrain';
@@ -153,18 +153,18 @@ describe('fortress ground', () => {
     const boxes = rock.flatMap((p, k) => propBoxes(propObstacle(p, k)));
     const reach = Math.max(...rock.map((p) => p.r));
     let checked = 0;
-    for (const road of REGION.roads) {
+    REGION.roads.forEach((road, r) => {
       for (let i = 1; i < road.length; i++) {
         const [a, b] = [road[i - 1], road[i]];
         if (segmentDist(nose.pos, a, b) > reach) continue;
         for (let k = 0; k <= 10; k++) {
           const p = { x: a.x + ((b.x - a.x) * k) / 10, y: a.y + ((b.y - a.y) * k) / 10 };
           if (dist(p, nose.pos) < nose.radius) continue;
-          expect(Math.min(...boxes.map((box) => boxDistance(box, p))), `road at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}`).toBeGreaterThanOrEqual(REGION.roadWidth / 2);
+          expect(Math.min(...boxes.map((box) => boxDistance(box, p))), `road at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}`).toBeGreaterThanOrEqual(ROAD_HALVES[r]);
           checked++;
         }
       }
-    }
+    });
     expect(checked).toBeGreaterThan(20);
   });
 

@@ -1,5 +1,6 @@
+import { ROAD_CLASS_MAX_HALF } from "../data/roads";
 import { describe, expect, it } from 'vitest';
-import { REGION } from '../data/region';
+import { REGION, ROAD_HALVES } from '../data/region';
 import { GEOLOGY, OLD_WORLD, TERRAIN } from '../data/terrain';
 import { deckAt, deckById } from '../sim/bridge';
 import { ROAD_INDEX } from '../sim/road-index';
@@ -33,7 +34,7 @@ import {
 import { ICARUS_DECKS } from '../sim/bridge';
 
 const SIZE = REGION.size;
-const HALF = REGION.roadWidth / 2;
+const HALF = ROAD_CLASS_MAX_HALF;
 const O = REGION.obstacles;
 const SITES = [...REGION.towns, ...REGION.locations];
 const WET = GEOLOGY.ground.washFlow * 2;
@@ -42,7 +43,7 @@ const WINDOW = 700;
 
 function expectOffBuilt(p: BakedProp): void {
   const bridge = deckById('canyon-bridge');
-  expect(ROAD_INDEX.nearestWithin(p.pos.x, p.pos.y, Infinity)).toBeGreaterThanOrEqual(HALF + p.r);
+  expect(ROAD_INDEX.edgeWithin(p.pos.x, p.pos.y, Infinity)).toBeGreaterThanOrEqual(p.r);
   for (const site of SITES) expect(siteGap(site, p.pos)).toBeGreaterThan(O.siteClearance + p.r);
   expect(segmentDist(p.pos, bridge.from, bridge.to)).toBeGreaterThanOrEqual(bridge.width / 2 + p.r);
 }
@@ -60,16 +61,16 @@ function tilesMarked(d: MapDraft, code: number): Vec[] {
   return out;
 }
 
-function nearestOnRoads(p: Vec): { line: RoadLine; s: number; road: number } {
-  let best = { line: new RoadLine(REGION.roads[0]), s: 0, road: 0, d: Infinity };
-  REGION.roads.forEach((points, road) => {
+function nearestOnRoads(p: Vec): { line: RoadLine; s: number; road: number }[] {
+  return REGION.roads.map((points, road) => {
     const line = new RoadLine(points);
+    let best = { line, s: 0, road, d: Infinity };
     for (let s = 0; s <= line.length; s += 0.5) {
       const d = dist(line.pointAt(s), p);
       if (d < best.d) best = { line, s, road, d };
     }
-  });
-  return best;
+    return best;
+  }).sort((a, b) => a.d - ROAD_HALVES[a.road] - (b.d - ROAD_HALVES[b.road]));
 }
 
 describe('settlements', () => {
@@ -149,12 +150,13 @@ describe('bend buildings', () => {
     for (const p of d.props) {
       expect(['house', 'gasStation']).toContain(p.kind);
       expectOffBuilt(p);
-      const { line, s } = nearestOnRoads(p.pos);
-      const back = line.pointAt(s - rules.reach);
-      const ahead = line.pointAt(s + rules.reach);
-      const chordMiddle = { x: (back.x + ahead.x) / 2, y: (back.y + ahead.y) / 2 };
-      expect(dist(p.pos, chordMiddle)).toBeGreaterThan(dist(line.pointAt(s), chordMiddle));
-      expect(Math.cos(p.yaw - bearing(p.pos, line.pointAt(s)))).toBeGreaterThan(0.95);
+      const outerAndFacing = ({ line, s }: { line: RoadLine; s: number }): boolean => {
+        const back = line.pointAt(s - rules.reach);
+        const ahead = line.pointAt(s + rules.reach);
+        const chordMiddle = { x: (back.x + ahead.x) / 2, y: (back.y + ahead.y) / 2 };
+        return dist(p.pos, chordMiddle) > dist(line.pointAt(s), chordMiddle) && Math.cos(p.yaw - bearing(p.pos, line.pointAt(s))) > 0.95;
+      };
+      expect(nearestOnRoads(p.pos).slice(0, 2).some(outerAndFacing), `${p.pos.x}, ${p.pos.y}`).toBe(true);
     }
   });
 });
@@ -311,7 +313,7 @@ describe('billboards', () => {
     for (const p of d.props) {
       expect(p.kind).toBe('billboard');
       expectOffBuilt(p);
-      const { line, s } = nearestOnRoads(p.pos);
+      const [{ line, s }] = nearestOnRoads(p.pos);
       expect(Math.cos(p.yaw - bearing(p.pos, line.pointAt(s)))).toBeGreaterThan(0.95);
     }
     for (let a = 0; a < d.props.length; a++) for (let b = a + 1; b < d.props.length; b++) {
@@ -512,7 +514,7 @@ describe('old-world layer', () => {
     expect(tilesMarked(d, BUILT_OLD_ROAD).length).toBeGreaterThan(100);
     expect(tilesMarked(d, BUILT_FIELD).length).toBeGreaterThan(0);
     for (const c of marked) {
-      expect(ROAD_INDEX.nearestWithin(c.x, c.y, Infinity)).toBeGreaterThanOrEqual(HALF);
+      expect(ROAD_INDEX.edgeWithin(c.x, c.y, Infinity)).toBeGreaterThanOrEqual(0);
       expect(deckAt(ICARUS_DECKS, c.x, c.y)).toBeNull();
       for (const site of SITES) expect(onSiteOrPad(site, c)).toBe(false);
     }

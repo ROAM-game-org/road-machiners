@@ -188,8 +188,8 @@ describe('old-world loot spot picks on the committed map', () => {
     expect(picks.filter((p) => p.type === 'boats').length).toBeLessThan(boatPlaces.length);
   });
 
-  it('keeps every spot the map held before the pick chances doubled', () => {
-    const before = ['homestead-ruin-4138', 'hamlet-house-4170', 'hamlet-ruin-4266', 'homestead-ruin-4374', 'hamlet-house-4394', 'homestead-ruin-4434', 'hulks-tank-4981', 'boats-skiff-26204', 'wreckage-shipCache-22872', 'wreckage-shipCache-22877'];
+  it('keeps every spot the map held before the pick chances were raised', () => {
+    const before = ['homestead-ruin-4127', 'homestead-waterTower-4145', 'homestead-house-4219', 'hamlet-house-4251', 'hamlet-house-4286', 'hamlet-house-4325', 'hulks-tank-4954', 'hulks-tank-4964', 'hulks-tank-4978', 'hulks-tank-5019', 'boats-skiff-25950', 'boats-fishingBoat-25954', 'wreckage-shipCache-22598', 'wreckage-shipCache-22603'];
     const now = new Set(OLD_SPOTS_FILE.picks.map((p) => `${p.type}-${p.propId}`));
     for (const id of before) expect(now.has(id), id).toBe(true);
   });

@@ -197,7 +197,7 @@ describe('Glass Flats on the baked map', () => {
     for (const p of props.filter((o) => !isPiece(o))) {
       const where = `${p.kind} at ${p.pos.x.toFixed(1)},${p.pos.y.toFixed(1)}`;
       expect(touched(p.pos, p.r).filter((c) => ['track', 'road'].includes(typeAt(c))), where).toEqual([]);
-      expect(ROAD_INDEX.nearestWithin(p.pos.x, p.pos.y, REGION.roadWidth / 2 + p.r), where).toBe(Infinity);
+      expect(ROAD_INDEX.edgeWithin(p.pos.x, p.pos.y, p.r), where).toBe(Infinity);
     }
     flatsPieces.forEach((p, k) => {
       for (const b of lowBoxes(p, k)) for (const road of web) for (const q of along(road.points, 0.25)) expect(boxDistance(b, q), `${p.look} at ${q.x},${q.y}`).toBeGreaterThan(road.width / 2);

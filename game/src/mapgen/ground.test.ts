@@ -3,7 +3,7 @@ import { REGION } from '../data/region';
 import { GEOLOGY, TERRAIN, type TerrainTypeId } from '../data/terrain';
 import { deckById } from '../sim/bridge';
 import { ROAD_INDEX } from '../sim/road-index';
-import { SHOULDER_REACH } from '../sim/shoulder';
+import { ROAD_CLASS_MAX_HALF, ROAD_CLASS_MAX_SHOULDER } from "../data/roads";
 import { TYPE_IDS } from '../sim/terrain';
 import { groundLayer, newDraft, type MapDraft } from './bake';
 
@@ -140,7 +140,7 @@ describe('ground types from geology marks', () => {
     for (let tile = 0; tile < d.types.length; tile++) {
       if (TYPE_IDS[d.types[tile]] !== 'gravel') continue;
       const c = { x: (tile % d.size) + 0.5, y: Math.floor(tile / d.size) + 0.5 };
-      expect(ROAD_INDEX.nearestWithin(c.x, c.y, SHOULDER_REACH)).toBeLessThan(SHOULDER_REACH);
+      expect(ROAD_INDEX.edgeWithin(c.x, c.y, ROAD_CLASS_MAX_SHOULDER)).toBeLessThan(ROAD_CLASS_MAX_SHOULDER);
     }
   });
 
@@ -190,7 +190,7 @@ describe('built ground', () => {
   it('keeps town ground off its roads hardpan under every geology mark', () => {
     const town = REGION.towns[0];
     const off = [-0.5, 0.5].flatMap((dx) => [-0.5, 0.5].map((dy) => ({ x: Math.floor(town.pos.x + dx * town.radius), y: Math.floor(town.pos.y + dy * town.radius) })));
-    const tile = off.find((t) => ROAD_INDEX.nearestWithin(t.x + 0.5, t.y + 0.5, Infinity) > REGION.roadWidth);
+    const tile = off.find((t) => ROAD_INDEX.edgeWithin(t.x + 0.5, t.y + 0.5, Infinity) > ROAD_CLASS_MAX_HALF * 2);
     if (!tile) throw new Error('Every probe tile in the town lies on a road');
     const d = builtGround();
 

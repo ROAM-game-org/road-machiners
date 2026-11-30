@@ -1,6 +1,6 @@
 
 import { FORTRESS_SITES, NOSE_ROCK } from '../data/fortress';
-import { REGION } from '../data/region';
+import { REGION, ROAD_HALVES } from '../data/region';
 import { PHYSICS } from '../data/physics';
 import { TERRAIN } from '../data/terrain';
 import { fortressOutline, fortressProps, pitDepth } from '../sim/fortress';
@@ -155,10 +155,10 @@ function unit(t: number): number {
 
 function roadShare(site: Site, reach: number): (p: Vec) => number {
   const { clear, ramp } = NOSE_ROCK;
-  const roads = REGION.roads.flatMap((road) => road.slice(1).map((b, i) => [road[i], b] as const)).filter(([a, b]) => segmentDist(site.pos, a, b) < reach);
+  const roads = REGION.roads.flatMap((road, r) => road.slice(1).map((b, i) => [road[i], b, ROAD_HALVES[r]] as const)).filter(([a, b]) => segmentDist(site.pos, a, b) < reach);
   const pads = sitePads(site);
   return (p) => {
-    const fromRoad = Math.min(...roads.map(([a, b]) => segmentDist(p, a, b) - REGION.roadWidth / 2), ...pads.map((pad) => dist(p, pad) - REGION.sites.pad.width / 2));
+    const fromRoad = Math.min(...roads.map(([a, b, half]) => segmentDist(p, a, b) - half), ...pads.map((pad) => dist(p, pad) - REGION.sites.pad.width / 2));
     return unit((fromRoad - clear) / ramp);
   };
 }

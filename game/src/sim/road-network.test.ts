@@ -52,8 +52,8 @@ describe('road network', () => {
       towns: [],
       locations: [],
       roads: [
-        { points: [{ x: 10, y: 10 }, { x: 110, y: 10 }], width: 6, lanes: 0 },
-        { points: [{ x: 60, y: 14 }, { x: 60, y: 90 }], width: 6, lanes: 0 },
+        { points: [{ x: 10, y: 10 }, { x: 110, y: 10 }], kind: "road", width: 6, lanes: 2 },
+        { points: [{ x: 60, y: 14 }, { x: 60, y: 90 }], kind: "road", width: 6, lanes: 2 },
       ],
     };
     const small = buildRoadNetwork(atlas, SIZE);

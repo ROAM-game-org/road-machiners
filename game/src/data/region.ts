@@ -1,5 +1,8 @@
 
 import type { Vec } from "../sim/vec";
+import { roadClassHalf, type RoadClassId } from "./roads";
+
+export const TRUNK_ROAD = 0;
 
 declare const __MAP_DRAFT__: string;
 
@@ -74,8 +77,11 @@ const BEND = {
 
 const OLD_ORCHARD_AT: Vec = { x: 114, y: 284 };
 
+const TRUNK_ORCHARD_PUSH = 1.7;
+
 function besideOrchard(x: number, y: number): Vec {
-  return { x: ORCHARD_POS.x + x * 5 - OLD_ORCHARD_AT.x + 0.4, y: ORCHARD_POS.y + y * 5 - OLD_ORCHARD_AT.y };
+  const away = onOrchardRoad(0, -TRUNK_ORCHARD_PUSH);
+  return { x: ORCHARD_POS.x + x * 5 - OLD_ORCHARD_AT.x + 0.4 + away.x, y: ORCHARD_POS.y + y * 5 - OLD_ORCHARD_AT.y + away.y };
 }
 
 const NOSE_LAYOUT: Vec = { x: 102, y: 35 };
@@ -342,98 +348,7 @@ export function BROKEN_WING_POINT(along: number, across: number): Vec {
 
 export const RETIRED_SITES: readonly string[] = ['burnt-convoy', 'podfield', 'ridge-wrecks', 'canyon-bridge', 'south-lock', 'broken-wing'];
 
-export const REGION = {
-  name: "Icarus",
-  size: 120 * MAP_SCALE,
-  danger: 1,
-  navigation: {
-    heuristicWeight: 1.2,
-    cellTiles: 32,
-    cellRing: 1,
-    avoidCellRing: 4,
-    offRoadCost: 1.75,
-    shortcutCost: 1.2,
-    taste: { scale: 40 * MAP_SPREAD, strength: 0.6 },
-    lookahead: 48,
-    farWindow: 240,
-    nearSlack: 32,
-    slopeCost: 1,
-    straighten: 0.05,
-    roadShyCost: 6,
-    roadShyBand: 10,
-    overClimbCost: 40,
-    climbStep: 0.05,
-    reachClimb: 0.15,
-  },
-  towns: TOWNS,
-  locations: [
-    { id: "orchard", kind: "territory", pos: ORCHARD_POS, radius: boundingRadius(ORCHARD_OUTLINE), outline: ORCHARD_OUTLINE },
-    {
-      id: "dustwell",
-      kind: "oasis",
-      pos: scalePoint({ x: 33.8, y: 32 }),
-      radius: 6,
-    },
-    {
-      id: "granary",
-      kind: "landmark",
-      pos: scalePoint({ x: 50, y: 32.8 }),
-      radius: 6,
-    },
-    {
-      id: "glass-flats",
-      kind: "territory",
-      pos: GLASS_FLATS_POS,
-      radius: boundingRadius(GLASS_FLATS_OUTLINE),
-      outline: GLASS_FLATS_OUTLINE,
-      offRoad: true,
-    },
-    {
-      id: "green-pit",
-      kind: "oasis",
-      pos: scalePoint({ x: 71.8, y: 89 }),
-      radius: 6,
-    },
-    {
-      id: "pump-station",
-      kind: "landmark",
-      pos: scalePoint({ x: 40.7, y: 51.7 }),
-      radius: 6,
-    },
-    {
-      id: "fallen-sun",
-      kind: "territory",
-      pos: FALLEN_SUN_POS,
-      radius: boundingRadius(FALLEN_SUN_OUTLINE),
-      outline: FALLEN_SUN_OUTLINE,
-      reliefFrom: { x: 320, y: 270 },
-    },
-    {
-      id: "salvage-yard",
-      kind: "convoy",
-      pos: scalePoint({ x: 82, y: 52.2 }),
-      radius: 6,
-    },
-    {
-      id: "scrapjaw",
-      kind: "camp",
-      pos: scalePoint({ x: 22, y: 14 }),
-      radius: 6,
-    },
-    {
-      id: "kiln",
-      kind: "camp",
-      pos: scalePoint({ x: 66, y: 76 }),
-      radius: 6,
-    },
-    {
-      id: "marshal-post",
-      kind: "landmark",
-      pos: MARSHAL_POST_AT,
-      radius: 6,
-    },
-  ] as LocationDef[],
-  roads: withTownRings([
+const ROADS = withTownRings([
     scaleRoad([
       { x: 16, y: 94 },
       { x: 20.36277, y: 84.67443 },
@@ -544,9 +459,101 @@ export const REGION = {
       fromFallenSun(37.75, 28.44),
     ],
     [ROADHOUSE_JUNCTION, MARSHAL_POST_AT],
-  ]),
-  roadWidth: 6,
-  roadShoulder: 1,
+]);
+
+export const REGION = {
+  name: "Icarus",
+  size: 120 * MAP_SCALE,
+  danger: 1,
+  navigation: {
+    heuristicWeight: 1.2,
+    cellTiles: 32,
+    cellRing: 1,
+    avoidCellRing: 4,
+    offRoadCost: 1.75,
+    shortcutCost: 1.2,
+    taste: { scale: 40 * MAP_SPREAD, strength: 0.6 },
+    lookahead: 48,
+    farWindow: 240,
+    nearSlack: 32,
+    slopeCost: 1,
+    straighten: 0.05,
+    roadShyCost: 6,
+    roadShyBand: 10,
+    overClimbCost: 40,
+    climbStep: 0.05,
+    reachClimb: 0.15,
+  },
+  towns: TOWNS,
+  locations: [
+    { id: "orchard", kind: "territory", pos: ORCHARD_POS, radius: boundingRadius(ORCHARD_OUTLINE), outline: ORCHARD_OUTLINE },
+    {
+      id: "dustwell",
+      kind: "oasis",
+      pos: scalePoint({ x: 33.8, y: 32 }),
+      radius: 6,
+    },
+    {
+      id: "granary",
+      kind: "landmark",
+      pos: scalePoint({ x: 50, y: 32.8 }),
+      radius: 6,
+    },
+    {
+      id: "glass-flats",
+      kind: "territory",
+      pos: GLASS_FLATS_POS,
+      radius: boundingRadius(GLASS_FLATS_OUTLINE),
+      outline: GLASS_FLATS_OUTLINE,
+      offRoad: true,
+    },
+    {
+      id: "green-pit",
+      kind: "oasis",
+      pos: scalePoint({ x: 71.8, y: 89 }),
+      radius: 6,
+    },
+    {
+      id: "pump-station",
+      kind: "landmark",
+      pos: scalePoint({ x: 40.7, y: 51.7 }),
+      radius: 6,
+    },
+    {
+      id: "fallen-sun",
+      kind: "territory",
+      pos: FALLEN_SUN_POS,
+      radius: boundingRadius(FALLEN_SUN_OUTLINE),
+      outline: FALLEN_SUN_OUTLINE,
+      reliefFrom: { x: 320, y: 270 },
+    },
+    {
+      id: "salvage-yard",
+      kind: "convoy",
+      pos: scalePoint({ x: 82, y: 52.2 }),
+      radius: 6,
+    },
+    {
+      id: "scrapjaw",
+      kind: "camp",
+      pos: scalePoint({ x: 22, y: 14 }),
+      radius: 6,
+    },
+    {
+      id: "kiln",
+      kind: "camp",
+      pos: scalePoint({ x: 66, y: 76 }),
+      radius: 6,
+    },
+    {
+      id: "marshal-post",
+      kind: "landmark",
+      pos: MARSHAL_POST_AT,
+      radius: 6,
+    },
+  ] as LocationDef[],
+  roads: ROADS,
+  roadKinds: ROADS.map((_, i): RoadClassId => (i === TRUNK_ROAD ? "highway" : "road")),
   obstacles: {
     roadWrecks: 39,
     roadWreckShoulder: [0.5, 0.85] as [number, number],
@@ -580,3 +587,5 @@ export const REGION = {
   },
   playerStart: { road: 0, distance: DRAFT?.startDistance ?? 24 * MAP_SCALE, roadOffset: 55, wreck: { ahead: 6, side: 5 } },
 };
+
+export const ROAD_HALVES: readonly number[] = REGION.roadKinds.map(roadClassHalf);

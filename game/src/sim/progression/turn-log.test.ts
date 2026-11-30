@@ -1,3 +1,4 @@
+import { ROAD_CLASS_MAX_HALF } from "../../data/roads";
 import { REGION } from '../../data/region';
 import { describe, expect, it } from 'vitest';
 import { tileAt } from '../terrain';
@@ -39,7 +40,7 @@ describe('world log snapshot', () => {
     const w = sandWithOneRoadTile();
     const [a, b] = REGION.roads[0];
     const len = Math.hypot(b.x - a.x, b.y - a.y);
-    const at = (gap: number) => ({ x: a.x - ((b.y - a.y) / len) * (REGION.roadWidth / 2 + gap), y: a.y + ((b.x - a.x) / len) * (REGION.roadWidth / 2 + gap) });
+    const at = (gap: number) => ({ x: a.x - ((b.y - a.y) / len) * (ROAD_CLASS_MAX_HALF + gap), y: a.y + ((b.x - a.x) / len) * (ROAD_CLASS_MAX_HALF + gap) });
     const on = addVehicle(w, 'scrapjaw', 'buggy', [], { ...a });
     const near = addVehicle(w, 'scrapjaw', 'buggy', [], at(8));
     const far = addVehicle(w, 'scrapjaw', 'buggy', [], at(60));

@@ -15,11 +15,10 @@ const SITES = [...REGION.towns, ...REGION.locations.filter((l) => l.kind !== 'te
 const SITE_SKIP2 = SITES.map((site) => (site.radius + TERRAIN.flattenMargin + 1) ** 2);
 const FEATURES = [TERRAIN.features.canyon, TERRAIN.features.dryRiver, TERRAIN.features.trench, TERRAIN.features.furrow].map((feature) => ({
   feature,
-  index: new RoadIndex([feature.path], INDEX_CELL),
+  index: new RoadIndex([{ points: feature.path, half: 0 }], INDEX_CELL),
   reach: feature.width + feature.bank,
 }));
 const RESERVED = reservedGround();
-const FLATTEN_REACH = REGION.roadWidth / 2 + TERRAIN.flattenMargin;
 
 function fbm(x: number, y: number, seed: number): number {
   let sum = 0;
@@ -42,7 +41,7 @@ function rawElevation(seed: number, x: number, y: number): number {
 }
 
 export function flattenFactor(x: number, y: number): number {
-  let best = ROAD_INDEX.nearestWithin(x, y, FLATTEN_REACH) - REGION.roadWidth / 2;
+  let best = ROAD_INDEX.edgeWithin(x, y, TERRAIN.flattenMargin);
   for (let k = 0; k < SITES.length; k++) {
     const site = SITES[k];
     const dx = site.pos.x - x;
