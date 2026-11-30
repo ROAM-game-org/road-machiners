@@ -1,3 +1,4 @@
+import { roadClassHalf } from "../data/roads";
 
 import { beforeAll, expect, it } from 'vitest';
 import { REGION, scalePoint } from '../data/region';
@@ -103,7 +104,7 @@ function roadWorld(road: Vec[]) {
   const w = emptyWorld();
   const t = editableTerrain(w);
   for (let y = 0; y < t.size; y++)
-    for (let x = 0; x < t.size; x++) t.types[y * t.size + x] = polylineDist({ x: x + 0.5, y: y + 0.5 }, road) < REGION.roadWidth / 2 ? 'road' : 'hardpan';
+    for (let x = 0; x < t.size; x++) t.types[y * t.size + x] = polylineDist({ x: x + 0.5, y: y + 0.5 }, road) < roadClassHalf("road") ? 'road' : 'hardpan';
   return w;
 }
 

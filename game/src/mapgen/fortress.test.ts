@@ -1,3 +1,4 @@
+import { ROAD_HALVES } from "../data/region";
 
 import { describe, expect, it } from 'vitest';
 import { FORTRESS_SITES, NOSE_RISE, NOSE_ROCK } from '../data/fortress';
@@ -80,9 +81,9 @@ describe('fortress layer', () => {
       const onMargin = dist({ x: p.x + 0.5, y: p.y + 0.5 }, nose.pos) < nose.radius + TERRAIN.types.siteMargin;
       if (!onMargin && up(p.x, p.y) && up(p.x + 1, p.y) && up(p.x, p.y + 1) && up(p.x + 1, p.y + 1)) expect(d.types[p.y * d.size + p.x], `tile ${p.x},${p.y}`).toBe(scree);
     }
-    const roads = REGION.roads.flatMap((road) => road.slice(1).map((b, i) => [road[i], b] as const));
+    const roads = REGION.roads.flatMap((road, r) => road.slice(1).map((b, i) => [road[i], b, ROAD_HALVES[r]] as const));
     for (const { p } of raised) {
-      expect(Math.min(...roads.map(([a, b]) => segmentDist(p, a, b))) - REGION.roadWidth / 2).toBeGreaterThan(NOSE_ROCK.clear);
+      expect(Math.min(...roads.map(([a, b, half]) => segmentDist(p, a, b) - half))).toBeGreaterThan(NOSE_ROCK.clear);
       for (const pad of sitePads(nose)) expect(dist(p, pad) - REGION.sites.pad.width / 2).toBeGreaterThan(NOSE_ROCK.clear);
     }
   });

@@ -34,11 +34,11 @@ import { isLootSpot, spotLookOf, spotTable, territoryAt, territoryOfStock } from
 import type { BakedMap, PropKind } from './terrain';
 import { inTowReach } from './tow';
 import { breakLootWarning, warnedOffTarget } from './loot-warning';
-import type { Contract } from './market';
+import { goodValue, type Contract } from './market';
 import { playerCommand, Refused } from './world';
 import { clamp, dist, type Vec } from './vec';
 import { OPENING_WRECK_ID } from './opening';
-import { isRelic, maxHp } from './wear';
+import { isRelic, maxHp, partValue } from './wear';
 import { modeRules } from './settings';
 
 export function initializeSalvage(world: World): void {
@@ -550,20 +550,42 @@ function spotStock(world: World, id: string): SalvageStock {
   return stock;
 }
 
-function restockSite(world: World, stock: SalvageStock, table: LootTable): void {
-  for (const [good, range] of Object.entries({ ...table.goods, parts: table.parts })) refillGood(world, stock, good, range);
-  for (const kind of ['fuel', 'supplies'] as const) stock.hidden[kind] += refill(world, (stock[kind] ?? 0) + stock.hidden[kind], table[kind]);
-  restockSpare(world, stock, table);
-  restockRelic(world, stock, table);
+export type LootKind = 'road' | 'territory' | 'offRoad' | 'old';
+
+export function lootKindOf(stock: SalvageStock): LootKind | null {
+  if (stock.pile) return null;
+  if (oldSpotOf(stock)) return 'old';
+  const territory = territoryOfStock(stock);
+  if (territory) return territory.offRoad ? 'offRoad' : 'territory';
+  return isRoadWreck(stock) ? 'road' : null;
 }
 
-function restockSpare(world: World, stock: SalvageStock, table: LootTable): void {
-  if ([...stock.parts, ...stock.hidden.parts].some((part) => !isRelic(part)) || !chance(world, table.sparePartChance * SALVAGE.restockShare)) return;
+export function lootValue(stock: SalvageStock): number {
+  const parts = [...stock.parts, ...stock.hidden.parts].filter((p) => !isRelic(p)).reduce((sum, p) => sum + partValue(p), 0);
+  const goodsValue = (goods: Record<string, number | undefined>) => Object.entries(goods).reduce((sum, [good, n]) => sum + (n ?? 0) * goodValue(good), 0);
+  return parts + goodsValue(stock.goods) + goodsValue(stock.hidden.goods);
+}
+
+export function restockShareOf(stock: SalvageStock): number {
+  if (oldSpotOf(stock) || territoryOfStock(stock)?.offRoad) return SALVAGE.offRoadRestockShare;
+  return SALVAGE.restockShare;
+}
+
+function restockSite(world: World, stock: SalvageStock, table: LootTable): void {
+  const share = restockShareOf(stock);
+  for (const [good, range] of Object.entries({ ...table.goods, parts: table.parts })) refillGood(world, stock, good, range, share);
+  for (const kind of ['fuel', 'supplies'] as const) stock.hidden[kind] += refill(world, (stock[kind] ?? 0) + stock.hidden[kind], table[kind], share);
+  restockSpare(world, stock, table, share);
+  restockRelic(world, stock, table, share);
+}
+
+function restockSpare(world: World, stock: SalvageStock, table: LootTable, share: number): void {
+  if ([...stock.parts, ...stock.hidden.parts].some((part) => !isRelic(part)) || !chance(world, table.sparePartChance * share)) return;
   stock.hidden.parts.push(fieldSpare(world, table));
 }
 
-function restockRelic(world: World, stock: SalvageStock, table: LootTable): void {
-  if (table.relicChance === 0 || relicsIn(stock) > 0 || !chance(world, table.relicChance * SALVAGE.restockShare)) return;
+function restockRelic(world: World, stock: SalvageStock, table: LootTable, share: number): void {
+  if (table.relicChance === 0 || relicsIn(stock) > 0 || !chance(world, table.relicChance * share)) return;
   stock.hidden.goods.relics = 1;
 }
 
@@ -571,14 +593,14 @@ function relicsIn(stock: SalvageStock): number {
   return (stock.goods.relics ?? 0) + (stock.hidden.goods.relics ?? 0);
 }
 
-function refillGood(world: World, stock: SalvageStock, good: string, range: LootRange): void {
+function refillGood(world: World, stock: SalvageStock, good: string, range: LootRange, share: number): void {
   const hidden = stock.hidden.goods[good] ?? 0;
-  stock.hidden.goods[good] = hidden + refill(world, (stock.goods[good] ?? 0) + hidden, range);
+  stock.hidden.goods[good] = hidden + refill(world, (stock.goods[good] ?? 0) + hidden, range, share);
 }
 
-function refill(world: World, current: number, [lo, hi]: LootRange): number {
+function refill(world: World, current: number, [lo, hi]: LootRange, share: number): number {
   let gain = 0;
-  for (let unit = randInt(world, lo, hi); unit > 0; unit--) if (chance(world, SALVAGE.restockShare)) gain++;
+  for (let unit = randInt(world, lo, hi); unit > 0; unit--) if (chance(world, share)) gain++;
   return Math.max(current, Math.min(hi, current + gain)) - current;
 }
 
@@ -913,7 +935,7 @@ export function propHash(map: BakedMap, o: Obstacle): number {
 }
 
 export function offRoad(o: Obstacle): boolean {
-  return ROAD_INDEX.nearestWithin(o.pos.x, o.pos.y, REGION.roadWidth / 2 + OLD_PLACES.roadGap + propReach(o)) === Infinity;
+  return ROAD_INDEX.edgeWithin(o.pos.x, o.pos.y, OLD_PLACES.roadGap + propReach(o)) === Infinity;
 }
 
 export function reachable(layer: NavLayer, o: Obstacle, climb: number): boolean {

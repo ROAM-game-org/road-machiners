@@ -52,7 +52,7 @@ export const OLD_PLACES = {
   boatGap: 14,
   wreckageGap: 20,
   roadGap: 5,
-  chance: scaledChance({ homestead: 0.2, hamlet: 0.15, lookout: 0.4, hulks: 0.15, boats: 0.2, wreckage: WRECKAGE_PICK_SHARE }),
+  chance: scaledChance({ homestead: 0.23, hamlet: 0.15, lookout: 0.46, hulks: 0.155, boats: 0.2, wreckage: WRECKAGE_PICK_SHARE }),
   npcShare: 0.3,
   npcRange: 120,
 };
@@ -76,6 +76,7 @@ export const SALVAGE = {
   pileSearchTurns: 4,
   coreValueShare: 0.03,
   restockShare: 0.08,
+  offRoadRestockShare: 0.16,
   wreckClearDays: 1,
   landmark: LANDMARK_TABLE,
   hullCache: { ...LANDMARK_TABLE, relicChance: 0.42 } as LootTable,

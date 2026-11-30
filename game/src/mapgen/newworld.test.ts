@@ -1,3 +1,4 @@
+import { ROAD_CLASS_MAX_HALF } from "../data/roads";
 import { beforeAll, describe, expect, it } from 'vitest';
 import { REGION } from '../data/region';
 import { GEOLOGY, NEW_WORLD, TERRAIN } from '../data/terrain';
@@ -27,7 +28,7 @@ import { TEST_MAP } from '../test/map';
 import { ICARUS_DECKS } from '../sim/bridge';
 
 const SIZE = REGION.size;
-const HALF = REGION.roadWidth / 2;
+const HALF = ROAD_CLASS_MAX_HALF;
 const O = REGION.obstacles;
 const SITES = [...REGION.towns, ...REGION.locations];
 const WASH = GEOLOGY.ground.washFlow;
@@ -37,13 +38,13 @@ const WINDOW = 700;
 
 function expectOffBuilt(p: BakedProp): void {
   const bridge = deckById('canyon-bridge');
-  expect(ROAD_INDEX.nearestWithin(p.pos.x, p.pos.y, Infinity)).toBeGreaterThanOrEqual(HALF + p.r);
+  expect(ROAD_INDEX.edgeWithin(p.pos.x, p.pos.y, Infinity)).toBeGreaterThanOrEqual(p.r);
   for (const site of SITES) expect(siteGap(site, p.pos)).toBeGreaterThan(O.siteClearance + p.r);
   expect(segmentDist(p.pos, bridge.from, bridge.to)).toBeGreaterThanOrEqual(bridge.width / 2 + p.r);
 }
 
 function onBuilt(c: Vec): boolean {
-  if (ROAD_INDEX.nearestWithin(c.x, c.y, HALF) < HALF || deckAt(ICARUS_DECKS, c.x, c.y) !== null) return true;
+  if (ROAD_INDEX.edgeWithin(c.x, c.y, 0) < 0 || deckAt(ICARUS_DECKS, c.x, c.y) !== null) return true;
   return SITES.some((site) => onSiteOrPad(site, c));
 }
 
@@ -283,7 +284,7 @@ describe('camps', () => {
       for (const p of line) {
         expect(p.r).toBe(FENCE / 2);
         expect(Math.abs(dist(camp!.pos, p.pos) - camp!.radius)).toBeLessThan(0.1);
-        expect(ROAD_INDEX.nearestWithin(p.pos.x, p.pos.y, Infinity)).toBeGreaterThanOrEqual(HALF + rules.fenceRoadGap + p.r);
+        expect(ROAD_INDEX.edgeWithin(p.pos.x, p.pos.y, Infinity)).toBeGreaterThanOrEqual(rules.fenceRoadGap + p.r);
       }
     }
   });
@@ -341,7 +342,7 @@ describe('car wrecks', () => {
     for (const p of d.props) {
       expect(p.kind).toBe('carWreck');
       expectOffBuilt(p);
-      expect(ROAD_INDEX.nearestWithin(p.pos.x, p.pos.y, Infinity)).toBeLessThanOrEqual(HALF + rules.shoulder[1] + p.r + 1e-6);
+      expect(ROAD_INDEX.edgeWithin(p.pos.x, p.pos.y, Infinity)).toBeLessThanOrEqual(rules.shoulder[1] + p.r + 1e-6);
     }
   });
 

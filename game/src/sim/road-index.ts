@@ -2,7 +2,10 @@
 // Each segment goes into every cell its bounding box touches.
 
 import { REGION } from '../data/region';
+import { roadClassHalf } from '../data/roads';
 import type { Vec } from './vec';
+
+export type IndexedRoad = { points: readonly Vec[]; half: number };
 
 export const INDEX_CELL = 16;
 
@@ -15,22 +18,26 @@ export class RoadIndex {
   private readonly minY: number;
   private readonly cols: number;
   private readonly rows: number;
+  private readonly half: Float64Array;
+  private readonly maxHalf: number;
   private readonly cells: Int32Array[];
   private readonly seen: Uint32Array;
   private stamp = 0;
 
-  constructor(lines: readonly (readonly Vec[])[], private readonly cell: number) {
-    const segs: [Vec, Vec][] = [];
-    for (const line of lines) for (let i = 0; i + 1 < line.length; i++) segs.push([line[i], line[i + 1]]);
+  constructor(roads: readonly IndexedRoad[], private readonly cell: number) {
+    const segs: [Vec, Vec, number][] = [];
+    for (const road of roads) for (let i = 0; i + 1 < road.points.length; i++) segs.push([road.points[i], road.points[i + 1], road.half]);
     if (segs.length === 0) throw new Error('RoadIndex needs at least one segment');
     const n = segs.length;
     this.ax = new Float64Array(n);
     this.ay = new Float64Array(n);
     this.bx = new Float64Array(n);
     this.by = new Float64Array(n);
+    this.half = new Float64Array(n);
+    this.maxHalf = Math.max(...roads.map((r) => r.half));
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    segs.forEach(([a, b], s) => {
-      this.ax[s] = a.x; this.ay[s] = a.y; this.bx[s] = b.x; this.by[s] = b.y;
+    segs.forEach(([a, b, half], s) => {
+      this.ax[s] = a.x; this.ay[s] = a.y; this.bx[s] = b.x; this.by[s] = b.y; this.half[s] = half;
       minX = Math.min(minX, a.x, b.x); minY = Math.min(minY, a.y, b.y);
       maxX = Math.max(maxX, a.x, b.x); maxY = Math.max(maxY, a.y, b.y);
     });
@@ -51,11 +58,22 @@ export class RoadIndex {
   }
 
   nearestWithin(x: number, y: number, reach: number): number {
+    const best = this.scan(x, y, reach, false);
+    return best < reach ? best : Infinity;
+  }
+
+  edgeWithin(x: number, y: number, reach: number): number {
+    const best = this.scan(x, y, reach, true);
+    return best < reach ? best : Infinity;
+  }
+
+  private scan(x: number, y: number, reach: number, fromEdge: boolean): number {
     const cell = this.cell;
-    const c0 = Math.max(0, Math.floor((x - reach - this.minX) / cell));
-    const c1 = Math.min(this.cols - 1, Math.floor((x + reach - this.minX) / cell));
-    const r0 = Math.max(0, Math.floor((y - reach - this.minY) / cell));
-    const r1 = Math.min(this.rows - 1, Math.floor((y + reach - this.minY) / cell));
+    const span = fromEdge ? reach + this.maxHalf : reach;
+    const c0 = Math.max(0, Math.floor((x - span - this.minX) / cell));
+    const c1 = Math.min(this.cols - 1, Math.floor((x + span - this.minX) / cell));
+    const r0 = Math.max(0, Math.floor((y - span - this.minY) / cell));
+    const r1 = Math.min(this.rows - 1, Math.floor((y + span - this.minY) / cell));
     if (c0 > c1 || r0 > r1) return Infinity;
     if (this.stamp === 0xffffffff) {
       this.seen.fill(0);
@@ -70,11 +88,12 @@ export class RoadIndex {
           const s = list[k];
           if (this.seen[s] === stamp) continue;
           this.seen[s] = stamp;
-          best = Math.min(best, segmentDistXY(x, y, this.ax[s], this.ay[s], this.bx[s], this.by[s]));
+          const d = segmentDistXY(x, y, this.ax[s], this.ay[s], this.bx[s], this.by[s]);
+          best = Math.min(best, fromEdge ? d - this.half[s] : d);
         }
       }
     }
-    return best < reach ? best : Infinity;
+    return best;
   }
 }
 
@@ -86,4 +105,4 @@ function segmentDistXY(px: number, py: number, ax: number, ay: number, bx: numbe
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-export const ROAD_INDEX = new RoadIndex(REGION.roads, INDEX_CELL);
+export const ROAD_INDEX = new RoadIndex(REGION.roads.map((points, i) => ({ points, half: roadClassHalf(REGION.roadKinds[i]) })), INDEX_CELL);

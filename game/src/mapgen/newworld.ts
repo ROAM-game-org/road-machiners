@@ -1,4 +1,5 @@
-import { REGION } from '../data/region';
+import { REGION, ROAD_HALVES } from '../data/region';
+import { ROAD_CLASS_MAX_HALF } from '../data/roads';
 import { HOLLOW } from '../data/sunward';
 import { hollowReach } from '../sim/hollow-layout';
 import { siteGap } from '../sim/sites';
@@ -53,7 +54,6 @@ export function newWorldLayer(seed: number, d: MapDraft): MapDraft {
   return d;
 }
 
-const HALF = REGION.roadWidth / 2;
 const O = REGION.obstacles;
 const TURN = Math.PI * 2;
 const FENCE_R = NEW_WORLD.fenceLength / 2;
@@ -275,7 +275,7 @@ function ruinCampSpots(d: MapDraft, rng: Rng, rules: CampRules): Vec[] {
 }
 
 function junctionCampSpots(d: MapDraft, rng: Rng, rules: CampRules): Vec[] {
-  const near = HALF + rules.roadGap + rules.radius;
+  const near = ROAD_CLASS_MAX_HALF + rules.roadGap + rules.radius;
   return roadJunctions()
     .filter(() => chance(rng, rules.junctionChance))
     .map((j) => spotAround(d, rng, rules, j, [near, near + rules.junctionReach]))
@@ -415,15 +415,15 @@ export function carWrecks(seed: number, d: MapDraft, settled: Camp[], rules: Car
 }
 
 function roadsideWrecks(d: MapDraft, rng: Rng, rules: CarWreckRules): void {
-  for (const road of REGION.roads) {
+  REGION.roads.forEach((road, r) => {
     const line = new RoadLine(road);
     for (const s of stations(line.length, rules.roadStep).filter(() => chance(rng, rules.roadChance))) {
       const dir = line.dirAt(s);
-      const pos = offset(line.pointAt(s), sideOf(dir, chance(rng, 0.5) ? 1 : -1), HALF + range(rng, rules.shoulder) + rules.radius);
+      const pos = offset(line.pointAt(s), sideOf(dir, chance(rng, 0.5) ? 1 : -1), ROAD_HALVES[r] + range(rng, rules.shoulder) + rules.radius);
       const yaw = facing(dir) + randRange(rng, -rules.skew, rules.skew) * DEG + (chance(rng, 0.5) ? Math.PI : 0);
       settle(d, prop('carWreck', pos, rules.radius, yaw), 0);
     }
-  }
+  });
 }
 
 function oldRoadWrecks(d: MapDraft, rng: Rng, rules: CarWreckRules): void {

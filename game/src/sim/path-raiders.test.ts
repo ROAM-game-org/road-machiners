@@ -1,3 +1,4 @@
+import { roadClassHalf, roadClassWidth } from "../data/roads";
 import { START_KITS } from '../data/start';
 import { describe, expect, it } from 'vitest';
 import { REGION } from '../data/region';
@@ -22,7 +23,7 @@ function roadWorld(...roads: Vec[][]): World {
   const w = emptyWorld();
   const t = editableTerrain(w);
   for (let y = 0; y < t.size; y++)
-    for (let x = 0; x < t.size; x++) t.types[y * t.size + x] = roads.some((r) => polylineDist({ x: x + 0.5, y: y + 0.5 }, r) < REGION.roadWidth / 2) ? 'road' : 'hardpan';
+    for (let x = 0; x < t.size; x++) t.types[y * t.size + x] = roads.some((r) => polylineDist({ x: x + 0.5, y: y + 0.5 }, r) < roadClassHalf("road")) ? 'road' : 'hardpan';
   return w;
 }
 
@@ -68,7 +69,7 @@ describe('raiders that keep off roads', () => {
     const off = route(w, a, b, 0.6, [], v);
     expect(total(roadRuns(w, a, plain))).toBeGreaterThan(50);
     expect(Math.max(0, ...roadRuns(w, a, off).slice(1, -1))).toBe(0);
-    expect(total(roadRuns(w, a, off))).toBeLessThan(REGION.roadWidth + 2);
+    expect(total(roadRuns(w, a, off))).toBeLessThan(roadClassWidth("road") + 2);
     expect(off.at(-1)).toEqual(plain.at(-1));
   });
 
@@ -80,7 +81,7 @@ describe('raiders that keep off roads', () => {
     flee(v);
     const runs = roadRuns(w, a, route(w, a, b, 0.6, [], v));
     expect(runs).toHaveLength(1);
-    expect(runs[0]).toBeLessThan(REGION.roadWidth + 1.5);
+    expect(runs[0]).toBeLessThan(roadClassWidth("road") + 1.5);
   });
 
   it('keeps away from a cliff beside the road as a plain route does', () => {
@@ -98,7 +99,7 @@ describe('raiders that keep off roads', () => {
       for (let k = 0; k <= 20; k++) expect(isCliff(t, tileAt(t, { x: prev.x + ((p.x - prev.x) * k) / 20, y: prev.y + ((p.y - prev.y) * k) / 20 }))).toBe(false);
       prev = p;
     }
-    expect(total(roadRuns(w, a, off))).toBeLessThan(REGION.roadWidth + 2);
+    expect(total(roadRuns(w, a, off))).toBeLessThan(roadClassWidth("road") + 2);
   });
 
   it('turns off the road toward its camp on the real map', () => {
@@ -114,7 +115,7 @@ describe('raiders that keep off roads', () => {
     const plainRoad = total(roadRuns(w, start, plain)) / routeLength(start, plain);
     const offRuns = roadRuns(w, start, off);
     expect(total(offRuns) / routeLength(start, off)).toBeLessThan(plainRoad / 2);
-    expect(Math.max(0, ...offRuns.slice(1))).toBeLessThan(REGION.roadWidth * 2);
+    expect(Math.max(0, ...offRuns.slice(1))).toBeLessThan(roadClassWidth("road") * 2);
     expect(dist(off.at(-1)!, plain.at(-1)!)).toBeLessThan(0.01);
   });
 

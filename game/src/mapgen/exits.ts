@@ -349,7 +349,7 @@ function coreClear(r: Ramp): boolean {
 
 function keptGround(p: Vec, margin: number): boolean {
   if (KEPT_SITES.some((site) => siteGap(site, p) < margin)) return true;
-  return ROAD_INDEX.nearestWithin(p.x, p.y, REGION.roadWidth / 2 + margin) < REGION.roadWidth / 2 + margin;
+  return ROAD_INDEX.edgeWithin(p.x, p.y, margin) < margin;
 }
 
 function planCut(d: MapDraft, e: Escape, r: Ramp): Map<number, number> {

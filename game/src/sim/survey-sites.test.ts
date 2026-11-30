@@ -1,3 +1,4 @@
+import { ROAD_CLASS_MAX_HALF } from "../data/roads";
 import { describe, expect, it } from 'vitest';
 import { CONTRACTS, SHOPS } from '../data/market';
 import { REGION } from '../data/region';
@@ -50,7 +51,7 @@ describe('survey sites', () => {
       for (const prop of s.props) {
         const roadGap = dist(prop.pos, nearestRoadPoint(prop.pos));
         expect(roadGap).toBeGreaterThanOrEqual(rules.roadGap);
-        expect(roadGap - (prop.reach + ECONOMY.useRange) * ECONOMY.interactionScale).toBeGreaterThan(REGION.roadWidth);
+        expect(roadGap - (prop.reach + ECONOMY.useRange) * ECONOMY.interactionScale).toBeGreaterThan((2 * ROAD_CLASS_MAX_HALF));
         for (const site of [...REGION.towns, ...REGION.locations]) expect(siteGap(site, prop.pos)).toBeGreaterThanOrEqual(rules.siteGap);
       }
     }

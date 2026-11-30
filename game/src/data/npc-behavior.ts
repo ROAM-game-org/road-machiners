@@ -64,7 +64,7 @@ export const NPC_BEHAVIOR = {
     riskyRam: 0.001,
     dodge: 0.3,
   },
-  visibleSalvage: 10,
+  visibleSalvage: 3,
   robStronger: 0.015,
   robNearGuards: 0.015,
   lootAppeal: {

@@ -1,3 +1,4 @@
+import { modeRules } from "../../sim/settings";
 import { inkGround } from "./inkPaint";
 import * as THREE from "three";
 import { HIGHWAY } from "../../data/modes";
@@ -170,7 +171,7 @@ export function cachedGround(w: World, writes: DrawnGround, cache: GroundCacheUn
 }
 
 export function drawnGroundSteps(w: World): Generator<string, DrawnGround> {
-  return drawnGroundPieces(() => mapCanvas(w, TEXTURE_SIDE), w.terrain, hollowSitesFor(w), () => landformTexture(w));
+  return drawnGroundPieces(() => mapCanvas(w, TEXTURE_SIDE), w.terrain, hollowSitesFor(w), () => landformTexture(w), modeRules(w).roadEdgeLine);
 }
 
 export function drawnGroundOf(w: World): DrawnGround {
