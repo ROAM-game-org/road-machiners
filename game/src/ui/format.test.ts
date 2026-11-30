@@ -291,7 +291,8 @@ describe("contract text", () => {
     expect(eventText(emptyWorld(), { t: "claimRival", contract: claim.id, vehicle: rival.id })).toBeNull();
     const lost = eventText(w, { t: "contract", contract: claim, outcome: "lapsed", cause: "rival" })!;
     expect(en(lost.text)).toBe("Contract lapsed: Jed Cobb brought the MG turret to Bowl first");
-    expect(isNotable({ t: "contract", contract: claim, outcome: "lapsed", cause: "rival" })).toBe(true);
+    expect(isNotable({ t: "contract", contract: claim, outcome: "lapsed", cause: "rival" })).toBe(false);
+    expect(isNotable({ t: "claimRival", contract: claim.id, vehicle: rival.id })).toBe(false);
     expect(isNotable({ t: "contract", contract: claim, outcome: "lapsed" })).toBe(false);
   });
 
@@ -1114,10 +1115,10 @@ describe("survey contract text", () => {
     }
   });
 
-  it("raises a met survey to a toast, and keeps a found place and a surveyed site to the log", () => {
+  it("keeps a found place, a surveyed site and a met survey to the log", () => {
     const c = survey([true, false]);
     expect(isNotable({ t: "contract", contract: c, outcome: "found", site: first.id })).toBe(false);
-    expect(isNotable({ t: "contract", contract: survey([true, true]), outcome: "fulfilled" })).toBe(true);
+    expect(isNotable({ t: "contract", contract: survey([true, true]), outcome: "fulfilled" })).toBe(false);
     expect(isNotable({ t: "contract", contract: c, outcome: "surveyed", site: first.id })).toBe(false);
     expect(isNotable({ t: "contract", contract: c, outcome: "accepted" })).toBe(false);
     expect(isNotable({ t: "guardEnded", merc: "guard", end: "dismissed" })).toBe(true);

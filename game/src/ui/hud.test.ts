@@ -67,7 +67,7 @@ describe('held contract line', () => {
     expect(line.text()).toContain(' left');
   });
 
-  it('toasts the completed survey, while keeping a found and a surveyed place in the log', () => {
+  it('keeps a found, a surveyed and a finished survey in the log without a toast', () => {
     const w = emptyWorld();
     const [site] = surveySites(TEST_MAP);
     const contract: Contract = {
@@ -89,8 +89,8 @@ describe('held contract line', () => {
 
     hud.pushEvents(w);
 
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toContain('Survey done: report at Bowl');
+    expect(toasts).toHaveLength(0);
+    expect(logged.some((text) => text.includes('Survey done: report at Bowl'))).toBe(true);
     expect(logged).toContain(`This is the ${site.type} Bowl asked about.`);
     expect(logged).toContain(`${site.type.charAt(0).toUpperCase()}${site.type.slice(1)} surveyed, 1 of 1`);
   });

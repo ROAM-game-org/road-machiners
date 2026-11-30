@@ -139,8 +139,8 @@ const coolKey = new THREE.Group();
 }
 
 const SW_W = 28, SW_HALF_H = 19;
-const SW_CENTER_Y = 703;
-const LABEL_ROW = [661, 673], ON_ROW = [674, 685], OFF_ROW = [719.5, 729];
+const SW_CENTER_Y = 690;
+const ON_ROW = [661, 672], OFF_ROW = [706.5, 716], LABEL_ROW = [717.5, 729];
 const PRINT_HALF_W = 13, ON_HALF_W = 8, LAMP_R = 5, LAMP_GAP = 2;
 const SW_BASE = '#9a9a92';
 const SW_SCALE = 1.5, SW_LEVER_SCALE = 2.3 / 1.75;

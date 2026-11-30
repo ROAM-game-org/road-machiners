@@ -622,10 +622,10 @@ function escortContractText(c: Extract<Contract, { kind: 'escort' }>, outcome: k
   throw new Error(`An escort is never ${outcome}`);
 }
 
-const NOTABLE_EVENTS = new Set<GameEvent['t']>(['skillUp', 'discover', 'claimRival', 'claimRivalQuit', 'guardEnded', 'wake']);
+const NOTABLE_EVENTS = new Set<GameEvent['t']>(['skillUp', 'discover', 'guardEnded', 'wake']);
 
 export function isNotable(e: GameEvent): boolean {
-  if (e.t === 'contract') return e.outcome === 'fulfilled' || e.cause === 'rival';
+  if (e.t === 'contract') return e.outcome === 'fulfilled' && e.contract.kind !== 'survey' && e.cause !== 'rival';
   return NOTABLE_EVENTS.has(e.t);
 }
 
