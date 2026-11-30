@@ -19,6 +19,10 @@ export class CardGesture {
     return this.dragging;
   }
 
+  get touching(): boolean {
+    return this.fingers.size > 0;
+  }
+
   down(id: number, x: number, y: number): void {
     this.fingers.set(id, { x, y, startX: x, startY: y });
   }
@@ -36,6 +40,11 @@ export class CardGesture {
     const wasDragging = this.dragging;
     if (this.fingers.size === 0) this.dragging = false;
     return wasDragging;
+  }
+
+  cancel(): void {
+    this.fingers.clear();
+    this.dragging = false;
   }
 
   private drag(finger: Finger, x: number, y: number): boolean {
