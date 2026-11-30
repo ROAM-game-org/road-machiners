@@ -10,9 +10,13 @@ import { declareFeud } from './states';
 import { beginTimedCombat, endTimedCombat, launchTimedRound, newTimedCombat, stepTimedCombat } from './timed-combat';
 import { getResources } from './resources';
 
-function fight() {
+const MG_ROUNDS = PARTS.mg.kind === 'weapon' ? PARTS.mg.rounds : 0;
+const LATER_ROUNDS = MG_ROUNDS - 1;
+const FIRST_LAUNCH_STEPS = Math.ceil(60 * 0.5 / MG_ROUNDS) + 1;
+
+function fight(gunId = 'mg') {
   const world = emptyWorld();
-  const a = addVehicle(world, 'player', 'buggy', ['mg', 'stockEngine'], { x: 30, y: 30 });
+  const a = addVehicle(world, 'player', 'buggy', [gunId, 'stockEngine'], { x: 30, y: 30 });
   const b = addVehicle(world, 'scrapjaw', 'buggy', ['mg', 'stockEngine'], { x: 35, y: 30 }, Math.PI);
   world.vehicles = [a, b];
   world.player.vehicleId = a.id;
@@ -23,7 +27,7 @@ function fight() {
 }
 
 it('carries a real round over the turn boundary and lands it once', () => {
-  const f = fight();
+  const f = fight('grenadeLauncher');
   f.b.pos.x += 3;
   refreshVision(f.world);
   beginTimedCombat(f.world, f.state, 1000);
@@ -43,48 +47,48 @@ it('cancels early attempts without packing them into a later valid window', () =
   f.a.heading = Math.PI - facing;
   beginTimedCombat(f.world, f.state, 1000);
   for (let i = 0; i < 60; i++) {
-    if (i === 48) f.a.heading = -facing;
+    if (i === 30) f.a.heading = -facing;
     stepTimedCombat(f.world, f.state, 1000 / 60);
   }
   endTimedCombat(f.world, f.state);
-  expect(f.state.records.filter(r => r.kind === 'cancel')).toHaveLength(5);
+  expect(f.state.records.filter(r => r.kind === 'cancel')).toHaveLength(LATER_ROUNDS);
   expect(f.state.records.filter(r => r.kind === 'launch')).toHaveLength(1);
-  expect(f.state.records.find(r => r.kind === 'launch')!.at).toBeGreaterThan(900);
+  expect(f.state.records.find(r => r.kind === 'launch')!.at).toBeGreaterThan(700);
 });
 
 it('cancels later attempts after a gun breaks without canceling its launched round', () => {
   const f = fight(); beginTimedCombat(f.world, f.state, 1000);
-  for (let i = 0; i < 7; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
+  for (let i = 0; i < FIRST_LAUNCH_STEPS; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
   expect(f.state.records.filter(r => r.kind === 'launch')).toHaveLength(1);
   f.gun.hp = 0;
-  for (let i = 7; i < 60; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
+  for (let i = FIRST_LAUNCH_STEPS; i < 60; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
   endTimedCombat(f.world, f.state);
   expect(f.state.records.filter(r => r.kind === 'launch')).toHaveLength(1);
   expect(f.state.records.filter(r => r.kind === 'impact')).toHaveLength(1);
-  expect(f.state.records.filter(r => r.kind === 'cancel')).toHaveLength(5);
+  expect(f.state.records.filter(r => r.kind === 'cancel')).toHaveLength(LATER_ROUNDS);
 });
 
 it('cancels attempts after the firing order ends and preserves shots already airborne', () => {
   const f = fight(); beginTimedCombat(f.world, f.state, 1000);
-  for (let i = 0; i < 7; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
+  for (let i = 0; i < FIRST_LAUNCH_STEPS; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
   expect(f.state.records.filter(r => r.kind === 'launch')).toHaveLength(1);
   f.a.weaponOrders = {};
-  for (let i = 7; i < 60; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
+  for (let i = FIRST_LAUNCH_STEPS; i < 60; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
   endTimedCombat(f.world, f.state);
   expect(f.state.records.filter(r => r.kind === 'launch')).toHaveLength(1);
   expect(f.state.records.filter(r => r.kind === 'impact')).toHaveLength(1);
-  expect(f.state.records.filter(r => r.kind === 'cancel')).toHaveLength(5);
+  expect(f.state.records.filter(r => r.kind === 'cancel')).toHaveLength(LATER_ROUNDS);
 });
 
 it('records destruction on the impact step and cancels later shots at the removed target', () => {
   const f = fight(); beginTimedCombat(f.world, f.state, 1000);
-  for (let i = 0; i < 7; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
+  for (let i = 0; i < FIRST_LAUNCH_STEPS; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
   const flight = f.state.flights[0];
   expect(flight).toBeDefined();
   flight.impactAt = { ...f.b.pos };
   flight.roll = { hit: true, error: 0, crit: false };
   f.b.resources!.health = 0;
-  for (let i = 7; i < 60; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
+  for (let i = FIRST_LAUNCH_STEPS; i < 60; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
   endTimedCombat(f.world, f.state);
   const impact = f.state.records.find(r => r.kind === 'impact')!;
   expect(f.state.destroyedAt[f.b.id]).toBe(impact.at);
@@ -105,13 +109,13 @@ it('repeats the same launch and impact results from the same seed', () => {
 
 it('lets a launched round land after its shooter leaves the world', () => {
   const f = fight(); beginTimedCombat(f.world, f.state, 1000);
-  for (let i = 0; i < 7; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
+  for (let i = 0; i < FIRST_LAUNCH_STEPS; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
   const flight = f.state.flights[0];
   expect(flight).toBeDefined();
   f.world.player.vehicleId = addVehicle(f.world, 'player', 'buggy', ['stockEngine'], { x: 80, y: 80 }).id;
   f.world.vehicles = f.world.vehicles.filter(v => v !== f.a);
   f.world.removed.push(f.a);
-  for (let i = 7; i < 60; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
+  for (let i = FIRST_LAUNCH_STEPS; i < 60; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
   endTimedCombat(f.world, f.state);
   expect(f.state.records.filter(r => r.kind === 'impact' && r.flight === flight)).toHaveLength(1);
   expect(f.state.records.filter(r => r.kind === 'launch')).toHaveLength(1);
@@ -125,13 +129,13 @@ it('supports every registered weapon in the game combat schedule', () => {
 it('continues serialized flight facts with the same impacts and random state', async () => {
   const { cloneWorld } = await import('./world');
   const f = fight(); beginTimedCombat(f.world, f.state, 1000);
-  for (let i = 0; i < 7; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
+  for (let i = 0; i < FIRST_LAUNCH_STEPS; i++) stepTimedCombat(f.world, f.state, 1000 / 60);
   expect(f.state.flights.length).toBeGreaterThan(0);
   const encoded = JSON.stringify(f.state);
   expect(encoded).not.toContain('chassisId');
   const restored: typeof f.state = JSON.parse(encoded);
   const world = cloneWorld(f.world);
-  for (let i = 7; i < 60; i++) {
+  for (let i = FIRST_LAUNCH_STEPS; i < 60; i++) {
     stepTimedCombat(f.world, f.state, 1000 / 60);
     stepTimedCombat(world, restored, 1000 / 60);
   }

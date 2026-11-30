@@ -556,6 +556,10 @@ function countSpread(w: World, c: Count): void {
 
 function keepArenaFight(w: World, ids: Ids): void {
   const live = new Set([...inFight(w, ids.a), ...inFight(w, ids.b)].map((v) => v.id));
+  for (const v of w.vehicles) if (live.has(v.id)) {
+    v.strandedTurns = 0;
+    delete v.strandedAt;
+  }
   for (const [xId, yId] of ids.pairs) {
     if (!live.has(xId) || !live.has(yId)) continue;
     const [x, y] = [vehicleOf(w, xId), vehicleOf(w, yId)];

@@ -6,6 +6,7 @@ import { EFFORT, SHOPS, type ItemKind, type Tier } from "./market";
 import { TIER_VALUE } from "./units";
 import { goodBasePrice, partPristineBuyPrice } from "../sim/market";
 import { PARTS, type PartDef, type PartKind, type WeaponDef } from "./parts";
+import { PROJECTILE_FLIGHT } from "./weapons";
 import { REGION } from "./region";
 import { TERRITORIES, WRECK_LOOKS } from "./territory";
 import { OLD_TABLES, SALVAGE, type LootTable } from "./salvage";
@@ -77,6 +78,14 @@ describe("equipment variety", () => {
       expect(Number.isInteger(part.magazine) && part.magazine > 0, `${part.id} magazine`).toBe(true);
       expect(Number.isInteger(part.reload) && part.reload > 0, `${part.id} reload`).toBe(true);
       expect(Number.isInteger(part.cooldown) && part.cooldown > 0, `${part.id} cooldown`).toBe(true);
+    }
+  });
+
+  it("fires at most a short burst per turn", () => {
+    for (const part of Object.values(PARTS)) {
+      if (part.kind !== "weapon") continue;
+      const limit = PROJECTILE_FLIGHT[part.id]?.pellets ? 4 : 3;
+      expect(part.rounds, `${part.id} rounds`).toBeLessThanOrEqual(limit);
     }
   });
 

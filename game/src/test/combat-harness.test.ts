@@ -151,7 +151,7 @@ it('counts destroyed truck damage from the recorded impacts', async () => {
   const deathChance = RULES.npcDeathChance;
   setNumber('RULES.npcDeathChance=1');
   try {
-    const report = runFight({ ...FIGHT, a: parseLineup('merc:snowball'), b: parseLineup('buggy:standard'), seed: 1, maxTurns: 140, arena: 9 }, w => {
+    const report = runFight({ ...FIGHT, a: parseLineup('merc:snowball'), b: parseLineup('buggy:standard'), seed: 2, maxTurns: 140, arena: 9 }, w => {
       for (const [id, hits] of turnPartHits(w)) totals.set(id, (totals.get(id) ?? 0) + hits.reduce((sum, hit) => sum + hit.damage, 0));
       for (const event of w.events) if (event.t === 'destroyed') destroyed = event.vehicle;
     });
@@ -165,7 +165,7 @@ it('waits for a launched shot after its shooter is destroyed', async () => {
   const { wreckVehicle } = await import('../sim/combat');
   let removed: string | null = null;
   let laterImpacts = 0, pending = -1;
-  const fight = { ...FIGHT, a: parseLineup('buggy:mg/bare@hauler~0'), b: parseLineup('buggy:cannon/bare@hauler~0'), seed: 1337, maxTurns: 5 };
+  const fight = { ...FIGHT, a: parseLineup('buggy:mg/bare@hauler~0'), b: parseLineup('buggy:cannon/bare@hauler~0'), seed: 2, maxTurns: 5 };
   const report = runFight(fight, (w, turn) => {
     if (turn === 1) {
       const flight = w.combat.flights.find(f => f.shooterId !== w.player.vehicleId);
@@ -185,7 +185,7 @@ it('settles pending shots without steering a scripted driver toward a defeated o
   const { wreckVehicle } = await import('../sim/combat');
   let pending = -1;
   let wreckedOn = 0;
-  const report = runFight({ ...FIGHT, a: parseLineup('stand:mg/bare~0'), b: parseLineup('buggy:cannon/bare~0'), seed: 1, maxTurns: 5 }, (w, turn) => {
+  const report = runFight({ ...FIGHT, a: parseLineup('stand:grenadeLauncher/bare~0'), b: parseLineup('buggy:cannon/bare~0'), seed: 1, maxTurns: 5 }, (w, turn) => {
     const flight = w.combat.flights.find(f => f.shooterId === w.player.vehicleId);
     if (wreckedOn === 0 && flight) {
       wreckedOn = turn;

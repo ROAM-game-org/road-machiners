@@ -64,6 +64,10 @@ function lineHolds(world: World, line: HarpoonLine): boolean {
   return ends !== null && !inTruce(world, ends.from, ends.to);
 }
 
+export function onLine(world: World, vehicleId: string): boolean {
+  return world.lines.some((line) => line.from === vehicleId || line.to === vehicleId);
+}
+
 export function endLines(world: World): void {
   world.lines = world.lines.filter((line) => lineHolds(world, line));
 }
