@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sourceHash } from "../../../tools/hud-bake/source-hash.mjs";
-import { BakedPart, artSet, bakeView, homography, mapPoint, warpTransform, type BakedMeta, type Quad } from "./baked";
+import { BakedPart, artSet, bakeView, pickScale, homography, mapPoint, warpTransform, type BakedMeta, type Quad } from "./baked";
 
 const BOXES = new URL("./baked/", import.meta.url);
 const PICTURES = new URL("../../../public/hud/baked/", import.meta.url);
@@ -144,5 +144,13 @@ describe("key cap art preload", () => {
     const { preloadPieceArt } = await import("./baked");
     await expect(preloadPieceArt(["keycap-up", "keycap-down"])).resolves.toBeUndefined();
     expect(requested).toHaveLength(2);
+  });
+});
+
+describe("pickScale", () => {
+  it("takes the smallest scale that covers the pixel ratio, else the largest", () => {
+    expect(pickScale([1, 2, 3], 1)).toBe(1);
+    expect(pickScale([1, 2, 3], 1.5)).toBe(2);
+    expect(pickScale([1, 2, 3], 4)).toBe(3);
   });
 });
