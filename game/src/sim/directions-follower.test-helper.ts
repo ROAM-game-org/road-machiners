@@ -3,6 +3,7 @@ import { atlasOf, atlasSites } from './atlas';
 import { headingAlong, roadName } from './direction-cues';
 import { exitsAt, isJunction, nearestRoadPoints, otherEnd, roadNetworkOf, splitAt, type RoadExit, type RoadGraph } from './road-network';
 import { propsAround } from './prop-index';
+import { propReach } from './mapgen';
 import { gridEntries, sameGridSquare } from './map-grid';
 import { siteGap } from './sites';
 import type { Cue, DirectionStep, LandmarkCue, Octant, RoadName, World } from './types';
@@ -24,7 +25,7 @@ function landmarkGap(world: World, cue: LandmarkCue, pos: Vec): number {
   const atlas = atlasOf(world.terrain);
   if (cue.kind === 'site') return Math.min(...atlasSites(atlas).filter((s) => s.id === cue.id).map((s) => siteGap(s, pos)));
   if (cue.kind === 'deck') return Math.min(...atlas.decks.decks.filter((d) => d.id === cue.id).map((d) => Math.min(dist(pos, d.from), dist(pos, d.to), dist(pos, { x: (d.from.x + d.to.x) / 2, y: (d.from.y + d.to.y) / 2 }))));
-  return Math.min(...propsAround(world, 'sight', pos, DIRECTIONS.cueReach).filter((o) => o.kind === 'landmark' && o.look === cue.look).map((o) => dist(o.pos, pos) - o.r));
+  return Math.min(...propsAround(world, 'sight', pos, DIRECTIONS.cueReach).filter((o) => o.kind === 'landmark' && o.look === cue.look).map((o) => dist(o.pos, pos) - propReach(o)));
 }
 
 function sampled(line: readonly Vec[]): Vec[] {

@@ -171,7 +171,7 @@ function onMap(world: World, map: PostMap, p: Vec): boolean {
 }
 
 function clearOfRoads(p: Vec): boolean {
-  return ROAD_INDEX.nearestWithin(p.x, p.y, REGION.roadWidth / 2 + HUNT.postRoadGap) === Infinity;
+  return ROAD_INDEX.edgeWithin(p.x, p.y, HUNT.postRoadGap) === Infinity;
 }
 
 function clearOfPlaces(map: PostMap, p: Vec): boolean {

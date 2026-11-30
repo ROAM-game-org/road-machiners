@@ -1,5 +1,6 @@
 
-import { REGION } from '../data/region';
+import { REGION, ROAD_HALVES } from '../data/region';
+import { ROAD_CLASS_MAX_HALF } from '../data/roads';
 import {
   GEOLOGY,
   OLD_WORLD,
@@ -83,7 +84,6 @@ export class RoadLine {
   }
 }
 
-const HALF = REGION.roadWidth / 2;
 const O = REGION.obstacles;
 const SITES = [...REGION.towns, ...REGION.locations];
 const PAD_REACH = Math.hypot(REGION.sites.pad.length / 2, REGION.sites.pad.width / 2);
@@ -113,9 +113,9 @@ export function ruleRng(seed: number, offset: number): Rng {
 
 export function clearGround(size: number, pos: Vec, r: number, roadGap: number): boolean {
   if (Math.min(pos.x, pos.y, size - pos.x, size - pos.y) < O.edgeMargin + r) return false;
-  const reach = HALF + roadGap + r;
-  if (ROAD_INDEX.nearestWithin(pos.x, pos.y, reach) < reach) return false;
-  return clearOfSites(icarusAtlas(), pos, r) && !onDeck(icarusAtlas(), pos, HALF + r);
+  const reach = roadGap + r;
+  if (ROAD_INDEX.edgeWithin(pos.x, pos.y, reach) < reach) return false;
+  return clearOfSites(icarusAtlas(), pos, r) && !onDeck(icarusAtlas(), pos, ROAD_CLASS_MAX_HALF + r);
 }
 
 export function place(d: MapDraft, p: BakedProp, roadGap: number): boolean {
@@ -136,7 +136,7 @@ export function onReservedTrack(d: MapDraft, p: BakedProp): boolean {
 
 export function builtGround(c: Vec): boolean {
   if (deckAt(ICARUS_DECKS, c.x, c.y) !== null) return true;
-  return ROAD_INDEX.nearestWithin(c.x, c.y, HALF) < HALF || SITES.some((s) => siteGap(s, c) < TERRAIN.types.siteMargin || onPad(s, c));
+  return ROAD_INDEX.edgeWithin(c.x, c.y, 0) < 0 || SITES.some((s) => siteGap(s, c) < TERRAIN.types.siteMargin || onPad(s, c));
 }
 
 export function onPad(site: Site, c: Vec): boolean {
@@ -323,27 +323,27 @@ function viewFrom(d: MapDraft, rules: OverlookRules, i: number, j: number): View
   return { pos, score: drops.length, yaw: Math.atan2(toward.y, toward.x) };
 }
 
-type Bend = Scored & { outer: Vec };
+type Bend = Scored & { outer: Vec; half: number };
 
 export function bendBuildings(seed: number, d: MapDraft, rules: BendRules): void {
   const rng = ruleRng(seed, rules.seedOffset);
-  const bends = REGION.roads.flatMap((road) => sharpBends(new RoadLine(road), rules));
+  const bends = REGION.roads.flatMap((road, i) => sharpBends(new RoadLine(road), rules, ROAD_HALVES[i]));
   for (const bend of spaced(bends, rules.spacing, Infinity)) {
     if (!chance(rng, rules.chance)) continue;
     const kind = chance(rng, rules.gasShare) ? 'gasStation' : 'house';
     const r = range(rng, rules.radius);
-    placeOld(d, prop(kind, offset(bend.pos, bend.outer, HALF + rules.gap + r), r, facing({ x: -bend.outer.x, y: -bend.outer.y })), 0);
+    placeOld(d, prop(kind, offset(bend.pos, bend.outer, bend.half + rules.gap + r), r, facing({ x: -bend.outer.x, y: -bend.outer.y })), 0);
   }
 }
 
-function sharpBends(line: RoadLine, rules: BendRules): Bend[] {
+function sharpBends(line: RoadLine, rules: BendRules, half: number): Bend[] {
   const out: Bend[] = [];
   for (let s = rules.reach; s <= line.length - rules.reach; s += rules.sample) {
     const back = line.pointAt(s - rules.reach);
     const p = line.pointAt(s);
     const ahead = line.pointAt(s + rules.reach);
     const turn = Math.abs(angleDiff(bearing(back, p), bearing(p, ahead)));
-    if (turn >= rules.angle * DEG) out.push({ pos: p, score: turn, outer: unit({ x: (back.x + ahead.x) / 2, y: (back.y + ahead.y) / 2 }, p) });
+    if (turn >= rules.angle * DEG) out.push({ pos: p, score: turn, half, outer: unit({ x: (back.x + ahead.x) / 2, y: (back.y + ahead.y) / 2 }, p) });
   }
   return out;
 }
@@ -673,19 +673,19 @@ export function powerLines(seed: number, d: MapDraft, rules: PowerLineRules): vo
       if (hashRandom(seed, rules.seedOffset, r, step, 2) < rules.missingShare) continue;
       const s = rules.spacing / 2 + step * rules.spacing;
       const dir = line.dirAt(s);
-      const pos = offset(line.pointAt(s), sideOf(dir, side), HALF + rules.gap + rules.radius);
+      const pos = offset(line.pointAt(s), sideOf(dir, side), ROAD_HALVES[r] + rules.gap + rules.radius);
       placeOld(d, prop('pole', pos, rules.radius, facing(dir), r + 1, step), 0);
     }
   });
 }
 
-type RoadSpot = Scored & { dir: Vec };
+type RoadSpot = Scored & { dir: Vec; half: number };
 
 export function billboards(seed: number, d: MapDraft, rules: BillboardRules): void {
   const spots = spaced([...approachSpots(rules), ...straightSpots(seed, rules)], rules.spacing, Infinity);
   spots.forEach((spot, k) => {
     const out = sideOf(spot.dir, hashRandom(seed, rules.seedOffset, k) < 0.5 ? 1 : -1);
-    const pos = offset(spot.pos, out, HALF + rules.gap + rules.radius);
+    const pos = offset(spot.pos, out, spot.half + rules.gap + rules.radius);
     placeOld(d, prop('billboard', pos, rules.radius, facing({ x: -out.x, y: -out.y })), 0);
   });
 }
@@ -693,11 +693,11 @@ export function billboards(seed: number, d: MapDraft, rules: BillboardRules): vo
 function approachSpots(rules: BillboardRules): RoadSpot[] {
   const out: RoadSpot[] = [];
   for (const town of REGION.towns) {
-    for (const road of REGION.roads) {
+    REGION.roads.forEach((road, r) => {
       const line = new RoadLine(dist(road[0], town.pos) < 0.01 ? road : [...road].reverse());
-      if (dist(line.points[0], town.pos) >= 0.01) continue;
-      for (const a of rules.approach) out.push({ pos: line.pointAt(town.radius + a), dir: line.dirAt(town.radius + a), score: 2 });
-    }
+      if (dist(line.points[0], town.pos) >= 0.01) return;
+      for (const a of rules.approach) out.push({ pos: line.pointAt(town.radius + a), dir: line.dirAt(town.radius + a), score: 2, half: ROAD_HALVES[r] });
+    });
   }
   return out;
 }
@@ -708,7 +708,7 @@ function straightSpots(seed: number, rules: BillboardRules): RoadSpot[] {
     const line = new RoadLine(road);
     for (let s = rules.straightReach, k = 0; s <= line.length - rules.straightReach; s += rules.straightStep, k++) {
       const chord = dist(line.pointAt(s - rules.straightReach), line.pointAt(s + rules.straightReach)) / (2 * rules.straightReach);
-      if (chord >= rules.straightness && hashRandom(seed, rules.seedOffset, r, k, 1) < rules.straightChance) out.push({ pos: line.pointAt(s), dir: line.dirAt(s), score: chord });
+      if (chord >= rules.straightness && hashRandom(seed, rules.seedOffset, r, k, 1) < rules.straightChance) out.push({ pos: line.pointAt(s), dir: line.dirAt(s), score: chord, half: ROAD_HALVES[r] });
     }
   });
   return out;

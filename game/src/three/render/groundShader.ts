@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { PHYSICS } from "../../data/physics";
+import { ROAD_CLASSES } from "../../data/roads";
 import { TERRAIN_TYPES } from "../../data/terrain";
-import { EDGE_LOOKS, GROUND_MATERIAL_IDS, groundLooks, groundMaterial, MARK_KINDS, ROAD_PLAIN, ROAD_SAND, TERRAIN_MARGIN, type LookType, type PaintCanvas } from "../../render/groundPaint";
-import { CENTER_GAP, HALF as WEAR_HALF, LINE_HALF, WEAR_NEUTRAL } from "../../render/highwayWear";
+import { EDGE_LOOKS, GROUND_MATERIAL_IDS, groundLooks, groundMaterial, MARK_KINDS, ROAD_PLAIN, ROAD_SAND, TERRAIN_MARGIN, type LookType, type MarkKind, type PaintCanvas } from "../../render/groundPaint";
+import { CENTER_GAP, LINE_HALF, WEAR_MAX_HALF, WEAR_NEUTRAL } from "../../render/roadWear";
 import { mix, PAL } from "../../render/palette";
-import { DRAWN_ROAD_HALF, TRACK_FIELD_REACH } from "../../render/roadPaint";
+import { TRACK_FIELD_REACH } from "../../render/roadPaint";
 import type { Site } from "../../sim/sites";
 import type { Terrain } from "../../sim/terrain";
 import { TOWARD_CAMERA } from "./camera";
@@ -24,8 +25,6 @@ const TRACK_REACH = TRACK_FIELD_REACH;
 const TRACK_RUT_DEPTHS = [1.4, 2.8];
 const TRACK_RUT_WIDTH = 0.1;
 const TRACK_RUT_BREAK = 7;
-const BAND_FROM = "0.1";
-const BAND_FULL = "0.25";
 const GLASS_PLATE = 2;
 const GLASS_TINT = 0.16;
 const GLASS_SEAM = 0.25;
@@ -41,9 +40,11 @@ const GLASS_BASE = mix(TERRAIN_TYPES.glass.color, PAL.sand[3], 0.07);
 const GLASS_DUST = mix(PAL.glass.top, 0xb9a47c, 0.6);
 const GLASS_SEAM_COLOR = mix(PAL.glass.top, 0xffffff, 0.45);
 const WEAR_YELLOW = mix(0xd9a93a, PAL.sand[3], 0.2);
-const WEAR_RIM_FROM = 0.925;
+const WEAR_RIM_DEPTH = 0.075 * WEAR_MAX_HALF;
 const WEAR_RIM_WANDER = 0.25;
 const WEAR_PAINT_FROM = 0.109;
+const WEAR_MARK_FROM = 0.55;
+const WEAR_MARK_FULL = 0.95;
 const WEAR_SAND_MIX_FROM = 0.765;
 const WEAR_SAND_FULL_FROM = 0.965;
 const WEAR_SAND_MIX = 0.35;
@@ -132,22 +133,23 @@ const DRAWN_RISE_RING = 8;
 const DRAWN_RISE_REACH_TILES = 8;
 const DRAWN_EDGE_LINE = 0.8;
 const CACHE_EDGE_PX = 2;
+const DRAWN_MARK_DARK = 0.45;
 const DRAWN_SCRATCH_LONG = 0.6;
 const DRAWN_SCRATCH_ACROSS = 0.07;
 const DRAWN_SCRATCH_SHARE = 0.05;
-const DRAWN_MARK_DARK = 0.45;
+const LANE_LINE_WIDTH = 0.1;
+const LANE_LINE_FROM = 0.0;
+const LANE_LINE_STRETCH = 35;
+const LANE_LINE_WORN = 0.0;
+const LANE_LINE_GRAIN = 0.05;
+const LANE_LINE_PAINT = "0.62, 0.72, 0.85";
+const LANE_LINE_FADE = 0.75;
+const LANE_LINE_AT = ROAD_CLASSES.highway.laneWidth;
+const LANE_DASH_EVERY = 6;
+const LANE_DASH_KEPT = 1.0;
 const ROAD_ALBEDO = "0.186, 0.222, 0.284";
 const EDGE_HANDOVER_TILES = 1;
 export const ASPHALT_MATERIAL = materialId("asphalt");
-const CENTER_LINE_WIDTH = 0.05;
-const CENTER_LINE_FROM = 0.56;
-const CENTER_LINE_STRETCH = 35;
-const CENTER_LINE_WORN = 0.1;
-const CENTER_LINE_GRAIN = 0.05;
-const CENTER_LINE_PAINT = "0.62, 0.72, 0.85";
-const CENTER_LINE_FADE = 0.5;
-const DASH_EVERY = 6;
-const DASH_KEPT = 0.5;
 
 export type LandUniforms = LandformUniforms & CrestUniforms;
 
@@ -173,20 +175,26 @@ export type GroundCacheUniforms = {
   groundCacheReach: THREE.IUniform<number>;
 };
 
-export function* drawnGroundPieces(newMask: () => PaintCanvas, t: Terrain, shelters: readonly Site[], newLandforms: () => THREE.Texture | null): Generator<string, DrawnGround> {
+export function* drawnGroundPieces(newMask: () => PaintCanvas, t: Terrain, shelters: readonly Site[], newLandforms: () => THREE.Texture | null, roadEdgeLine: boolean): Generator<string, DrawnGround> {
   yield "reading the ground looks";
   groundLooks(t);
   const { uniforms: fields, tilesFilled } = yield* groundFieldPieces(newMask, t, shelters);
   yield "painting the landforms";
   const landforms = newLandforms();
   const land = yield* landPieces(t, S);
-  const worn = fields.highwayWear !== undefined;
+  const looks = { roadEdgeLine, driftFromGround: t.atlas.kind === "icarus", landforms: landforms !== null };
   return {
-    uniforms: { ...fields, ...(landforms ? { groundLandforms: { value: landforms } } : {}), ...lookUniforms(), ...materialUniforms(), ...(worn ? wearLook() : {}), drawnDetailPx: { value: Number.NaN }, drawnEdgeSamples: { value: DRAWN_EDGE_SAMPLES }, drawnRoundSteps: { value: DRAWN_ROUND_STEPS } },
+    uniforms: { ...fields, ...(landforms ? { groundLandforms: { value: landforms } } : {}), ...lookUniforms(), ...materialUniforms(), ...wearLook(), drawnDetailPx: { value: Number.NaN }, drawnEdgeSamples: { value: DRAWN_EDGE_SAMPLES }, drawnRoundSteps: { value: DRAWN_ROUND_STEPS } },
     land,
-    header: `#define PAD_COUNT ${fields.padCenters.value.length}\n${worn ? "#define HIGHWAY_WEAR\n" : ""}${landforms ? "#define GROUND_LANDFORMS\n" : ""}${GROUND_DECLARATIONS}`,
-    key: `|roads${worn ? "|wear" : ""}${landforms ? "|landforms" : ""}`, tilesFilled,
+    header: `#define PAD_COUNT ${fields.padCenters.value.length}\n${looks.roadEdgeLine ? "#define ROAD_EDGE_LINE\n" : ""}${looks.driftFromGround ? "#define ROAD_DRIFT_FROM_GROUND\n" : ""}${looks.landforms ? "#define GROUND_LANDFORMS\n" : ""}${GROUND_DECLARATIONS}`,
+    key: groundKey(looks), tilesFilled,
   };
+}
+
+type GroundLooks = { roadEdgeLine: boolean; driftFromGround: boolean; landforms: boolean };
+
+function groundKey(looks: GroundLooks): string {
+  return ["", "roads", ...Object.entries(looks).filter(([, on]) => on).map(([name]) => name)].join("|");
 }
 
 export function drawGround(material: THREE.MeshLambertMaterial, ground: DrawnGround): void {
@@ -391,8 +399,7 @@ uniform float drawnHaloAmount;
 uniform float drawnEdgeSoft;
 `;
 
-const WEAR_FUNCTIONS = `#ifdef HIGHWAY_WEAR
-uniform sampler2D highwayWear;
+const WEAR_FUNCTIONS = `uniform sampler2D roadWear;
 uniform float wearBaseLuma;
 uniform vec3 wearYellow;
 uniform vec3 wearSand;
@@ -400,15 +407,14 @@ float wearStep(float value, float edge) {
   float soft = max(fwidth(value), 0.0001) * ${WEAR_EDGE_AA};
   return smoothstep(edge - soft, edge + soft, value);
 }
-float wearAcross(vec4 wear) {
-  return (wear.b - 0.5) * 2.0 * ${WEAR_HALF.toFixed(2)};
+float wearMarkWeight(vec4 wear) {
+  return smoothstep(${WEAR_MARK_FROM.toFixed(2)}, ${WEAR_MARK_FULL.toFixed(2)}, wear.b);
 }
-vec3 wearPaint(vec3 color, vec4 wear, float wander) {
-  float across = wearAcross(wear);
+vec3 wearPaint(vec3 color, vec4 wear, float across, float wander) {
   float soft = max(fwidth(across), 0.0001) * ${WEAR_EDGE_AA};
   float stripe = 1.0 - smoothstep(${LINE_HALF.toFixed(2)} - soft, ${LINE_HALF.toFixed(2)} + soft, abs(abs(across) - ${CENTER_GAP.toFixed(2)}));
   vec3 paintShade = vec3(0.82 + 0.18 * wander);
-  return mix(color, wearYellow * paintShade, stripe * wearStep(wear.r, ${WEAR_PAINT_FROM}));
+  return mix(color, wearYellow * paintShade, stripe * wearMarkWeight(wear) * wearStep(wear.r, ${WEAR_PAINT_FROM}));
 }
 vec3 wearPatch(vec3 color, vec4 wear) {
   float field = wear.a - ${(WEAR_NEUTRAL / 255).toFixed(5)};
@@ -416,17 +422,16 @@ vec3 wearPatch(vec3 color, vec4 wear) {
   float light = wearStep(field, ${WEAR_PATCH_EDGE.toFixed(5)});
   return color * mix(1.0, ${WEAR_DARK}, dark) * mix(1.0, ${WEAR_LIGHT}, light);
 }
-vec3 wearSandOver(vec3 color, vec4 wear, float wander) {
-  vec3 sand = wearSand * (0.92 + 0.12 * wander);
+vec3 wearSandOver(vec3 color, vec4 wear, vec3 sandBase, float wander) {
+  vec3 sand = sandBase * (0.92 + 0.12 * wander);
   color = mix(color, sand, ${WEAR_SAND_MIX} * wearStep(wear.g, ${WEAR_SAND_MIX_FROM}));
   return mix(color, sand, wearStep(wear.g, ${WEAR_SAND_FULL_FROM}));
 }
-vec3 wearRim(vec3 color, vec4 wear, float wander) {
-  float edge = ${WEAR_RIM_FROM} + (wander - 0.5) * ${WEAR_RIM_WANDER} / ${WEAR_HALF.toFixed(2)};
-  vec3 sand = wearSand * (0.92 + 0.12 * wander);
-  return mix(color, sand, wearStep(abs(wear.b - 0.5) * 2.0, edge));
+vec3 wearRim(vec3 color, float signedEdge, vec3 sandBase, float wander) {
+  float edge = -${WEAR_RIM_DEPTH.toFixed(3)} + (wander - 0.5) * ${WEAR_RIM_WANDER};
+  vec3 sand = sandBase * (0.92 + 0.12 * wander);
+  return mix(color, sand, wearStep(signedEdge, edge));
 }
-#endif
 `;
 
 const NOISE = `float noiseHash(vec2 p) {
@@ -974,7 +979,6 @@ const GLASS_BODY = `
 const ROAD_BODY = `
   vec3 roadMaskAt = textureLod(roadMask, (vWorldXZ - roadOrigin) / roadMaskMeters, 0.0).rgb;
   float trackEdge = (roadMaskAt.g * 255.0 - 128.0) / 127.0 * ${TRACK_REACH.toFixed(1)};
-  float bandMask = roadMaskAt.b;
   vec4 roadLook = vec4(textureLod(roadDetail, (vWorldXZ - roadOrigin) / roadDetailMeters, 8.0).rgb, 0.5);
   float roadWander = textureLod(roadTone, (vWorldXZ - roadOrigin) / roadToneMeters, 0.0).r;
   float roadSand = texture(groundTiles, vec3(vWorldXZ / groundTileMeters, ${TILE_LAYER.tiles}.0)).g;
@@ -983,32 +987,20 @@ const ROAD_BODY = `
   float paintedLuma = dot(paintedGround, vec3(0.299, 0.587, 0.114));
   vec3 roadColor = vec3(${ROAD_ALBEDO}) * (0.94 + 0.12 * roadWander) * groundShade;
   vec3 roadFrame = textureLod(roadField, (vWorldXZ / facetSide + 0.5) / heightSide, 0.0).rgb;
-  float centerLineAa = fwidth(roadFrame.z);
-  float centerLine = 1.0 - smoothstep(${CENTER_LINE_WIDTH.toFixed(3)} - centerLineAa, ${CENTER_LINE_WIDTH.toFixed(3)} + centerLineAa, abs(roadFrame.z));
-  float dashId = floor(roadFrame.y / ${DASH_EVERY.toFixed(1)});
-  float dashAt = fract(roadFrame.y / ${DASH_EVERY.toFixed(1)});
-  float dashStart = markHash(vec2(dashId, 13.1)) * 0.45;
-  centerLine *= step(dashStart, dashAt) * step(dashAt, dashStart + 0.12 + 0.4 * markHash(vec2(dashId, 29.3)));
-  centerLine *= step(markHash(vec2(dashId, 5.7)), ${DASH_KEPT.toFixed(2)});
-  centerLine *= 0.45 + 0.55 * markHash(vec2(dashId, 37.9));
-  centerLine *= smoothstep(${CENTER_LINE_FROM.toFixed(2)}, ${CENTER_LINE_FROM.toFixed(2)} + 0.06, valueNoise(vec2(roadFrame.y / ${CENTER_LINE_STRETCH.toFixed(1)}, 21.0)));
-  centerLine *= step(${CENTER_LINE_WORN.toFixed(2)} + 0.35 * valueNoise(vWorldXZ / facetSide / 0.9), markHash(floor(vWorldXZ / facetSide / ${CENTER_LINE_GRAIN.toFixed(3)})));
-  roadColor = mix(roadColor, vec3(${CENTER_LINE_PAINT}) * groundShade, centerLine * ${CENTER_LINE_FADE.toFixed(2)});
   vec3 dirtColor = roadLook.rgb * (0.94 + 0.12 * roadWander) * clamp(paintedLuma / dirtGroundLuma, 0.7, 1.2) * dirtTint;
-  float roadEdge = ${DRAWN_ROAD_HALF.toFixed(2)};
   float roadEdgeAa = fwidth(roadFrame.x) * 1.2;
-  float roadIn = 1.0 - smoothstep(roadEdge - roadEdgeAa, roadEdge + roadEdgeAa, roadFrame.x);
+  float roadIn = 1.0 - smoothstep(-roadEdgeAa, roadEdgeAa, roadFrame.x);
   float trackEdgeAa = max(fwidth(trackEdge), 0.0001) * 1.2;
   float trackIn = 1.0 - smoothstep(-trackEdgeAa, trackEdgeAa, trackEdge);
   float drawnPaved = drawnMaterial == ${ASPHALT_MATERIAL} ? 1.0 : 0.0;
   trackIn *= 1.0 - drawnPaved;
   diffuseColor.rgb = mix(diffuseColor.rgb, dirtColor, trackIn);
-  diffuseColor.rgb = mix(diffuseColor.rgb, roadColor, roadIn);
-  vec2 drawnScratchCell = floor(vec2(roadFrame.y / ${DRAWN_SCRATCH_LONG.toFixed(1)}, roadFrame.z / ${DRAWN_SCRATCH_ACROSS.toFixed(2)}));
-  float drawnScratch = step(markHash(drawnScratchCell + 7.7), ${DRAWN_SCRATCH_SHARE.toFixed(2)}) * (1.0 - smoothstep(0.1, 0.25, abs(fract(roadFrame.z / ${DRAWN_SCRATCH_ACROSS.toFixed(2)}) - 0.5)));
-  diffuseColor.rgb *= 1.0 - ${DRAWN_MARK_DARK.toFixed(2)} * drawnScratch * 0.6 * roadIn;
   inkSurface.road = roadIn;
-  float roadSigned = roadFrame.x - roadEdge;
+#ifdef ROAD_EDGE_LINE
+  float roadSigned = roadFrame.x;
+#else
+  float roadSigned = 10000.0;
+#endif
   float drawnRoadEdge = min(roadSigned, trackEdge);
   float drawnEdgePx = abs(drawnRoadEdge) / max(fwidth(drawnRoadEdge), 0.0001);
   float drawnEdgeStrength = mix(drawnTrackEdge, 1.0, smoothstep(-${EDGE_HANDOVER_TILES.toFixed(1)}, ${EDGE_HANDOVER_TILES.toFixed(1)}, trackEdge - roadSigned));
@@ -1067,23 +1059,41 @@ const RELIEF_BODY = `
 `;
 
 const BAND_BODY = `
-  float bandCover = smoothstep(${BAND_FROM}, ${BAND_FULL}, bandMask);
-#ifdef HIGHWAY_WEAR
+  float bandCover = roadIn * (1.0 - roadMaskAt.r);
   if (bandCover > 0.0) {
-    vec4 wear = texture2D(highwayWear, (vWorldXZ - roadOrigin) / roadMaskMeters);
+    vec4 wear = texture2D(roadWear, (vWorldXZ - roadOrigin) / roadMaskMeters);
     float grain = dot(roadLook.rgb, vec3(0.299, 0.587, 0.114)) / wearBaseLuma;
+#ifdef ROAD_DRIFT_FROM_GROUND
+    vec3 driftSand = blurredGround;
+#else
+    vec3 driftSand = wearSand;
+#endif
     vec3 worn = asphaltColor * (0.94 + 0.12 * roadWander) * (1.0 + (grain - 1.0) * ${WEAR_GRAIN.toFixed(1)});
-    worn = mix(worn, wearSand, ${WEAR_DUST} + 0.1 * roadWander);
+    worn = mix(worn, driftSand, ${WEAR_DUST} + 0.1 * roadWander);
     worn = wearPatch(worn, wear);
+    vec2 drawnScratchCell = floor(vec2(roadFrame.y / ${DRAWN_SCRATCH_LONG.toFixed(1)}, roadFrame.z / ${DRAWN_SCRATCH_ACROSS.toFixed(2)}));
+    float drawnScratch = step(markHash(drawnScratchCell + 7.7), ${DRAWN_SCRATCH_SHARE.toFixed(2)}) * (1.0 - smoothstep(0.1, 0.25, abs(fract(roadFrame.z / ${DRAWN_SCRATCH_ACROSS.toFixed(2)}) - 0.5)));
+    worn *= 1.0 - ${DRAWN_MARK_DARK.toFixed(2)} * drawnScratch * wearMarkWeight(wear);
+    worn *= groundShade;
     worn *= 1.0 - ${DRAWN_MARK_DARK.toFixed(2)} * drawnAsphaltCracks(vWorldXZ, drawnPx);
-    worn = wearPaint(worn, wear, roadWander);
-    worn = wearSandOver(worn, wear, roadWander);
-    worn = wearRim(worn, wear, roadWander);
+    worn = wearPaint(worn, wear, roadFrame.z, roadWander);
+    float laneHalf = abs(roadFrame.z) - roadFrame.x;
+    float laneAa = fwidth(roadFrame.z);
+    float laneLine = (1.0 - smoothstep(${LANE_LINE_WIDTH.toFixed(3)} - laneAa, ${LANE_LINE_WIDTH.toFixed(3)} + laneAa, abs(abs(roadFrame.z) - ${LANE_LINE_AT.toFixed(1)}))) * step(${LANE_LINE_AT.toFixed(1)} + 2.0, laneHalf);
+    float dashId = floor(roadFrame.y / ${LANE_DASH_EVERY.toFixed(1)});
+    float dashAt = fract(roadFrame.y / ${LANE_DASH_EVERY.toFixed(1)});
+    float dashStart = markHash(vec2(dashId, 13.1)) * 0.45;
+    laneLine *= wearMarkWeight(wear);
+    laneLine *= step(dashStart, dashAt) * step(dashAt, dashStart + 0.12 + 0.4 * markHash(vec2(dashId, 29.3)));
+    laneLine *= step(markHash(vec2(dashId, 5.7)), ${LANE_DASH_KEPT.toFixed(2)});
+    laneLine *= 0.45 + 0.55 * markHash(vec2(dashId, 37.9));
+    laneLine *= smoothstep(${LANE_LINE_FROM.toFixed(2)}, ${LANE_LINE_FROM.toFixed(2)} + 0.06, valueNoise(vec2(roadFrame.y / ${LANE_LINE_STRETCH.toFixed(1)}, 21.0)));
+    laneLine *= step(${LANE_LINE_WORN.toFixed(2)} + 0.35 * valueNoise(vWorldXZ / facetSide / 0.9), markHash(floor(vWorldXZ / facetSide / ${LANE_LINE_GRAIN.toFixed(3)})));
+    worn = mix(worn, vec3(${LANE_LINE_PAINT}) * groundShade, laneLine * ${LANE_LINE_FADE.toFixed(2)});
+    worn = wearSandOver(worn, wear, driftSand, roadWander);
+    worn = wearRim(worn, roadFrame.x, driftSand, roadWander);
     diffuseColor.rgb = mix(diffuseColor.rgb, worn, bandCover);
   }
-#else
-  if (bandCover > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, asphaltColor * (0.94 + 0.12 * roadWander) * (0.96 + 0.08 * roadLook.a), bandCover);
-#endif
 `;
 
 const PADS_BODY = `

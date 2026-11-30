@@ -119,7 +119,7 @@ describe('the orchard farm', () => {
       for (let k = 1; k < road.points.length; k++) {
         for (const t of [0.25, 0.5, 0.75]) {
           const p = { x: lerp(abs(road.points[k - 1]).x, abs(road.points[k]).x, t), y: lerp(abs(road.points[k - 1]).y, abs(road.points[k]).y, t) };
-          const onNewRoad = ROAD_INDEX.nearestWithin(p.x, p.y, REGION.roadWidth / 2) < REGION.roadWidth / 2;
+          const onNewRoad = ROAD_INDEX.edgeWithin(p.x, p.y, 0) < 0;
           const built = baked.built[tileOf(baked.size, p)];
           expect(onNewRoad || built === code || built === BUILT_OLD_ROAD || built === BUILT_TRACK, `road at ${p.x},${p.y}`).toBe(true);
           if (!onNewRoad && road === farm.roads[0]) expect(built, `old road at ${p.x},${p.y}`).toBe(BUILT_OLD_ROAD);
@@ -153,7 +153,7 @@ describe('the orchard farm', () => {
       const where = `${p.kind} at ${p.pos.x},${p.pos.y}`;
       expect(siteGap(orchard, p.pos), where).toBeLessThan(-p.r);
       if (!segments.includes(p)) for (const tile of footprint(baked, p)) expect([BUILT_OLD_ROAD, BUILT_TRACK, BUILT_CANAL, BUILT_PAD], where).not.toContain(baked.built[tile]);
-      expect(ROAD_INDEX.nearestWithin(p.pos.x, p.pos.y, REGION.roadWidth / 2 + p.r), where).toBe(Infinity);
+      expect(ROAD_INDEX.edgeWithin(p.pos.x, p.pos.y, p.r), where).toBe(Infinity);
       expect(tileSteepness(baked.heights, baked.size, tileOf(baked.size, p.pos)), where).toBeLessThanOrEqual(TERRAIN.drive.maxSlope);
     }
     for (const p of [...loose, ...trees]) {

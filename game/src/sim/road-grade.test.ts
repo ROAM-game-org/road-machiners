@@ -74,10 +74,10 @@ describe('road grades', () => {
     const size = REGION.size;
     const heights = TEST_MAP.terrain.heights;
     const graded = gradeRoads({ size, heights, types: [], atlas: ICARUS_KEY });
-    const reach = REGION.roadWidth / 2 + TERRAIN.flattenMargin;
+    const reach = TERRAIN.flattenMargin;
     let checked = 0;
     for (let j = 0; j <= size; j += 7) for (let i = 0; i <= size; i += 7) {
-      if (ROAD_INDEX.nearestWithin(i, j, reach) < reach) continue;
+      if (ROAD_INDEX.edgeWithin(i, j, reach) < reach) continue;
       expect(graded[j * (size + 1) + i]).toBe(heights[j * (size + 1) + i]);
       checked++;
     }

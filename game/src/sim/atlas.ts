@@ -1,5 +1,6 @@
 import { REGION, type LocationDef, type TownDef } from '../data/region';
-import { decksOf, type DeckSet } from './bridge';
+import { ROAD_CLASSES, roadClassWidth, type RoadClassId } from '../data/roads';
+import { checkDeckWidths, decksOf, type DeckSet } from './bridge';
 import { highwayAtlas } from './highway';
 import { ICARUS_KEY, type AtlasKey } from './terrain';
 
@@ -8,11 +9,10 @@ import { ROAD_INDEX, type RoadIndex } from './road-index';
 import { hazardZones, type HazardZone } from './territory';
 import type { Vec } from './vec';
 
-export type AtlasRoad = { points: readonly Vec[]; width: number; lanes: number };
+export type AtlasRoad = { points: readonly Vec[]; kind: RoadClassId; width: number; lanes: number };
 
 export type Atlas = {
   roads: readonly AtlasRoad[];
-  roadWidth: number;
   roadIndex: RoadIndex;
   towns: readonly TownDef[];
   locations: readonly LocationDef[];
@@ -49,18 +49,22 @@ export function atlasOf(t: { atlas: AtlasKey }): Atlas {
 }
 
 export function icarusAtlas(): Atlas {
-  return (icarus ??= {
-    roads: REGION.roads.map((points) => ({ points, width: REGION.roadWidth, lanes: 0 })),
-    roadWidth: REGION.roadWidth,
+  if (icarus) return icarus;
+  const roads = REGION.roads.map((points, i) => ({ points, kind: REGION.roadKinds[i], width: roadClassWidth(REGION.roadKinds[i]), lanes: ROAD_CLASSES[REGION.roadKinds[i]].lanes }));
+  const decks = decksOf(ICARUS_KEY);
+  checkDeckWidths(decks, roads);
+  icarus = {
+    roads,
     roadIndex: ROAD_INDEX,
     towns: REGION.towns,
     locations: REGION.locations,
-    decks: decksOf(ICARUS_KEY),
+    decks,
     hazards: hazardZones(),
     oldSpots: true,
     landforms: true,
     origin: { x: 0, y: 0 },
-  });
+  };
+  return icarus;
 }
 
 export function atlasSites(atlas: Atlas): readonly (TownDef | LocationDef)[] {
@@ -68,5 +72,5 @@ export function atlasSites(atlas: Atlas): readonly (TownDef | LocationDef)[] {
 }
 
 export function roadEdgeGap(atlas: Atlas, p: Vec, reach: number): number {
-  return atlas.roadIndex.nearestWithin(p.x, p.y, reach + atlas.roadWidth / 2) - atlas.roadWidth / 2;
+  return atlas.roadIndex.edgeWithin(p.x, p.y, reach);
 }

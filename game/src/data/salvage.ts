@@ -52,7 +52,7 @@ export const OLD_PLACES = {
   boatGap: 14,
   wreckageGap: 20,
   roadGap: 5,
-  chance: scaledChance({ homestead: 0.4, hamlet: 0.3, lookout: 0.8, hulks: 0.3, boats: 0.4, wreckage: WRECKAGE_PICK_SHARE }),
+  chance: scaledChance({ homestead: 0.23, hamlet: 0.15, lookout: 0.46, hulks: 0.155, boats: 0.2, wreckage: WRECKAGE_PICK_SHARE }),
   npcShare: 0.3,
   npcRange: 120,
 };

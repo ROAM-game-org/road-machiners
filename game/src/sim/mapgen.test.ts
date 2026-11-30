@@ -1,3 +1,4 @@
+import { roadClassHalf } from "../data/roads";
 import { FORT_MODELS } from './fortress';
 import { describe, expect, it } from 'vitest';
 import { BROKEN_WING, BROKEN_WING_POINT, REGION } from '../data/region';
@@ -144,8 +145,7 @@ describe('world from the baked map', () => {
     const landmarks = baked.filter((o): o is Landmark => o.kind === 'landmark' && !isFortPiece(o) && !isNoseRock(o) && o.look !== 'shipWing');
     expect(landmarks.length).toBeGreaterThan(0);
     for (const o of landmarks) {
-      const reach = REGION.roadWidth / 2 + o.r;
-      expect(ROAD_INDEX.nearestWithin(o.pos.x, o.pos.y, reach)).toBe(Infinity);
+      expect(ROAD_INDEX.edgeWithin(o.pos.x, o.pos.y, o.r)).toBe(Infinity);
       expect(sites.every((s) => dist(o.pos, s.pos) > s.radius + o.r)).toBe(true);
     }
   });
@@ -452,7 +452,7 @@ const HULL_PIECES = new Set<string>(Object.values(TERRITORIES).flatMap((t) => t.
 
 describe('Broken Wing on the baked map', () => {
   const M = PHYSICS.metersPerTile;
-  const HALF = REGION.roadWidth / 2;
+  const HALF = roadClassHalf("road");
   const hoop = mapObstacles(TEST_MAP).find((o) => o.kind === 'landmark' && o.look === 'shipWing');
   if (hoop === undefined) throw new Error('The baked map has no hoop');
   const boxes = propBoxes(hoop);

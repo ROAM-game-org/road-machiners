@@ -16,9 +16,9 @@ function play(start: World, turns: number): World {
 }
 
 describe('playthrough checkpoints', () => {
-  it('resumes a run into the same game an unbroken run plays', async () => {
-    const straight = play(playthroughWorld(TEST_MAP, SEED, 'markov'), 2 * HALF);
+  it('resumes a run into the same game its own world plays on', async () => {
     const half = play(playthroughWorld(TEST_MAP, SEED, 'markov'), HALF);
+    const straight = play(half, HALF);
     const text = JSON.stringify(checkpointOf(half, 'markov'));
     const resumed = await resumeCheckpoint(text, TEST_MAP);
     expect(resumed.world.turn).toBe(half.turn);

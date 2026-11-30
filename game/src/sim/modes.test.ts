@@ -25,9 +25,10 @@ function fingerprint(w: World): object {
 describe('game mode rules', () => {
   it('keeps every Roaming rule on and plays no run', () => {
     const world = standardWorld(7);
-    const { run, ...open } = modeRules(world);
+    const { run, roadEdgeLine, ...open } = modeRules(world);
 
     expect(run).toBe(false);
+    expect(roadEdgeLine).toBe(false);
     expect(Object.values(open).every((on) => on)).toBe(true);
   });
 
@@ -42,13 +43,13 @@ describe('game mode rules', () => {
 
   it('names each mode difference in its row', () => {
     expect(GAME_MODES.roaming).toEqual({
-      rules: { traffic: true, looting: true, npcKnockouts: true, playerKnockouts: true, yielding: true, radio: true, rescue: true, roadWrecks: true, run: false, standing: true, bounties: true },
+      rules: { traffic: true, looting: true, npcKnockouts: true, playerKnockouts: true, yielding: true, radio: true, rescue: true, roadWrecks: true, run: false, standing: true, bounties: true, roadEdgeLine: false },
       kit: null,
       map: 'icarus',
       opening: null,
     });
     expect(GAME_MODES.chaosHighway).toEqual({
-      rules: { traffic: false, looting: false, npcKnockouts: true, playerKnockouts: false, yielding: false, radio: false, rescue: false, roadWrecks: false, run: true, standing: false, bounties: false },
+      rules: { traffic: false, looting: false, npcKnockouts: true, playerKnockouts: false, yielding: false, radio: false, rescue: false, roadWrecks: false, run: true, standing: false, bounties: false, roadEdgeLine: false },
       kit: 'chaosHighway',
       map: 'highway',
       opening: 'chaos_highway_intro',

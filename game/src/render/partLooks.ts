@@ -195,13 +195,13 @@ export type WeaponPool = { mount: ModelName[]; receiver: ModelName[]; barrel: Mo
 
 export const WEAPON_POOLS: Record<string, WeaponPool> = {
   mg: {
-    mount: ['wmount_ring_small', 'wmount_pintle'],
+    mount: ['wmount_ring_small'],
     receiver: ['wrec_mg_a', 'wrec_mg_b'],
     barrel: ['wbar_mg'],
     extra: [],
   },
   shotgun: {
-    mount: ['wmount_ring_small', 'wmount_pintle'],
+    mount: ['wmount_ring_small'],
     receiver: ['wrec_shotgun'],
     barrel: ['wbar_shotgun'],
     extra: ['wext_shield'],
@@ -249,7 +249,7 @@ export const WEAPON_POOLS: Record<string, WeaponPool> = {
     extra: ['wext_fuel_tanks'],
   },
   pneumobolter: {
-    mount: ['wmount_ring_small', 'wmount_pintle'],
+    mount: ['wmount_ring_small'],
     receiver: ['wrec_autocannon'],
     barrel: ['wbar_autocannon'],
     extra: ['wext_air_tank'],
@@ -303,7 +303,7 @@ export const WEAPON_POOLS: Record<string, WeaponPool> = {
     extra: [],
   },
   harpoon: {
-    mount: ['wmount_pintle', 'wmount_ring_small'],
+    mount: ['wmount_pintle'],
     receiver: ['wrec_harpoon'],
     barrel: ['wbar_harpoon'],
     extra: [],
@@ -547,7 +547,7 @@ export type IconEntry = {
 
 export const ICON_WEAPON_PICKS: Record<string, WeaponLook> = {
   mg: { mount: 'wmount_ring_small', receiver: 'wrec_mg_a', barrel: 'wbar_mg', extra: null },
-  shotgun: { mount: 'wmount_pintle', receiver: 'wrec_shotgun', barrel: 'wbar_shotgun', extra: 'wext_shield' },
+  shotgun: { mount: 'wmount_ring_small', receiver: 'wrec_shotgun', barrel: 'wbar_shotgun', extra: 'wext_shield' },
   longRifle: { mount: 'wmount_pintle', receiver: 'wrec_mg_b', barrel: 'wbar_mg_long', extra: null },
   flamer: { mount: 'wmount_ring_small', receiver: 'wrec_shotgun', barrel: 'wbar_flamer', extra: 'wext_fuel_tanks' },
   pneumobolter: { mount: 'wmount_ring_small', receiver: 'wrec_autocannon', barrel: 'wbar_autocannon', extra: 'wext_air_tank' },
