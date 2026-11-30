@@ -1,10 +1,11 @@
 
+import { roadClassHalf } from "../data/roads";
 import { REGION } from "../data/region";
 import { HIGHWAY } from "../data/modes";
 import { atlasSites, type Atlas, type AtlasRoad } from "../sim/atlas";
 import { bridgeCut, deckAt } from "../sim/bridge";
 import { isTerritory, siteGap } from "../sim/sites";
-import { fullRoadEnds, territoryTracks, type TrackLine } from "../sim/territory";
+import { territoryTracks, type TrackLine } from "../sim/territory";
 import { dist, type Vec } from "../sim/vec";
 import type { PaintCanvas } from "./groundPaint";
 import { hash2 } from "./noise";
@@ -13,11 +14,11 @@ import { PAL, mix, shade } from "./palette";
 export const ROAD_DETAIL_SIDE = 256;
 export const ROAD_TONE_SIDE = 64;
 export const ROAD_TONE_PIXELS = 12;
-const WIDTH = REGION.roadWidth * 0.9;
-const BLUR = 2.4;
 export const TRACK_FIELD_REACH = 4;
-export const DRAWN_ROAD_HALF = 2.7;
+export const PAVED_ROAD_HALF = roadClassHalf("road");
+export const DRAWN_ROAD_HALF = roadClassHalf("road") + HIGHWAY.road.paint.bandSpread;
 export const TRACK_MOUTH = { tiles: 3, inset: 0.25 };
+export const HOLE_STYLE = "rgb(255, 0, 0)";
 const TRACK_FIELD_MID = 128;
 const TRACK_FIELD_SPAN = 127;
 const TRACK_FIELD_OUTSIDE = 255;
@@ -29,34 +30,28 @@ const STONE_SHARE = 0.012;
 
 export type RoadImage = { side: number; pixels: Uint8ClampedArray };
 
-export const REGION_ROAD_STYLE = "#f00";
-
 export type RoadHole = { pos: Vec; radius: number };
 
-export function regionRoadRuns(atlas: Atlas): Vec[][] {
-  return atlas.roads.filter((road) => road.lanes === 0).flatMap((road) => runsWhere(evenPoints(road.points), (p) => drawn(atlas, p)));
+export type RoadRun = { points: Vec[]; half: number; from: number; road: number };
+
+export function drawnHalf(road: Pick<AtlasRoad, "width">): number {
+  return road.width / 2 + HIGHWAY.road.paint.bandSpread;
+}
+
+export function roadRuns(atlas: Atlas): RoadRun[] {
+  return atlas.roads.flatMap((road, index) => {
+    const runs = atlas.landforms ? runsWhere(evenPoints(road.points), (p) => drawn(atlas, p)) : [{ points: [...road.points], from: 0 }];
+    return runs.map((run) => ({ points: run.points, half: drawnHalf(road), from: run.from, road: index }));
+  });
 }
 
 export function paintRoadMask(c: PaintCanvas, atlas: Atlas, holes: readonly RoadHole[] = []): void {
   const ctx = c.ctx;
+  ctx.globalCompositeOperation = "source-over";
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, c.size, c.size);
-  ctx.lineJoin = "round";
-  ctx.strokeStyle = REGION_ROAD_STYLE;
-  const dirt = atlas.roads.filter((road) => road.lanes === 0);
-  strokeRuns(c, dirt.flatMap((road) => runsWhere(evenPoints(road.points), (p) => drawn(atlas, p))), WIDTH);
-  ctx.filter = `blur(${BLUR * c.res}px)`;
-  ctx.globalCompositeOperation = "copy";
-  ctx.drawImage(ctx.canvas, 0, 0);
-  ctx.filter = "none";
-  paintHighways(c, atlas.roads.filter((r) => r.lanes > 0), holes);
+  paintHoles(c, holes);
   writeTrackField(c, drawnTrackLines(atlas), (p) => deckAt(atlas.decks, p.x, p.y) === null);
-}
-
-export const SQUARE_END_STEEPNESS = 8;
-
-export function joinedRoadEnds(atlas: Atlas): Vec[] {
-  return atlas.landforms ? REGION.locations.filter(isTerritory).flatMap(fullRoadEnds) : [];
 }
 
 export function drawnTrackLines(atlas: Atlas): TrackLine[] {
@@ -85,7 +80,7 @@ function segmentEdge(line: TrackLine, left: readonly number[], i: number, p: Vec
 
 export function mouthHalf(line: TrackLine, fromStart: number, fromEnd: number): number {
   const lane = line.width / 2;
-  const open = (along: number) => DRAWN_ROAD_HALF - TRACK_MOUTH.inset + (lane - DRAWN_ROAD_HALF + TRACK_MOUTH.inset) * smooth(Math.min(1, along / TRACK_MOUTH.tiles));
+  const open = (along: number) => PAVED_ROAD_HALF - TRACK_MOUTH.inset + (lane - PAVED_ROAD_HALF + TRACK_MOUTH.inset) * smooth(Math.min(1, along / TRACK_MOUTH.tiles));
   const atStart = line.joins.start ? open(fromStart) : lane;
   const atEnd = line.joins.end ? open(fromEnd) : lane;
   return Math.max(atStart, atEnd);
@@ -128,43 +123,14 @@ function writeTrackField(c: PaintCanvas, lines: readonly TrackLine[], onGround: 
   c.ctx.putImageData(image, 0, 0);
 }
 
-function paintHighways(c: PaintCanvas, roads: readonly AtlasRoad[], holes: readonly RoadHole[]): void {
-  for (const road of roads) {
-    paintAsphalt(c, road);
-  }
-  c.ctx.globalCompositeOperation = "source-over";
-  paintHoles(c, holes);
-}
-
-export const ASPHALT_STYLE = `rgb(0, 0, ${Math.round(HIGHWAY.road.paint.band * 255)})`;
-
-function paintAsphalt(c: PaintCanvas, road: AtlasRoad): void {
-  const ctx = c.ctx;
-  ctx.globalCompositeOperation = "lighten";
-  ctx.strokeStyle = ASPHALT_STYLE;
-  ctx.lineCap = "butt";
-  strokeRuns(c, [evenPoints(road.points)], road.width + 2 * HIGHWAY.road.paint.bandSpread);
-}
-
 function paintHoles(c: PaintCanvas, holes: readonly RoadHole[]): void {
   const ctx = c.ctx;
-  ctx.fillStyle = "#000";
+  ctx.fillStyle = HOLE_STYLE;
   for (const hole of holes) {
     ctx.beginPath();
     ctx.arc(c.toPx(hole.pos.x), c.toPx(hole.pos.y), hole.radius * c.res, 0, Math.PI * 2);
     ctx.fill();
   }
-}
-
-function strokeRuns(c: PaintCanvas, runs: Vec[][], width: number): void {
-  const ctx = c.ctx;
-  ctx.globalAlpha = 1;
-  ctx.lineWidth = width * c.res;
-  ctx.lineCap = "butt";
-  const lines = runs.map((run) => run.map((p) => ({ x: c.toPx(p.x), y: c.toPx(p.y) })));
-  ctx.beginPath();
-  for (const line of lines) line.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-  ctx.stroke();
 }
 
 function tilesToEnd(points: readonly Vec[]): number[] {
@@ -173,13 +139,19 @@ function tilesToEnd(points: readonly Vec[]): number[] {
   return out;
 }
 
-function runsWhere(points: Vec[], keep: (p: Vec) => boolean): Vec[][] {
-  const runs: Vec[][] = [[]];
-  for (const p of points) {
-    if (keep(p)) runs[runs.length - 1].push(p);
-    else runs.push([]);
-  }
-  return runs.filter((run) => run.length > 1);
+function runsWhere(points: Vec[], keep: (p: Vec) => boolean): { points: Vec[]; from: number }[] {
+  const runs: { points: Vec[]; from: number }[] = [{ points: [], from: 0 }];
+  let along = 0;
+  points.forEach((p, i) => {
+    if (i > 0) along += dist(points[i - 1], p);
+    const open = runs[runs.length - 1];
+    if (!keep(p)) runs.push({ points: [], from: along });
+    else {
+      if (open.points.length === 0) open.from = along;
+      open.points.push(p);
+    }
+  });
+  return runs.filter((run) => run.points.length > 1);
 }
 
 function drawn(atlas: Atlas, p: Vec): boolean {

@@ -935,7 +935,7 @@ export function propHash(map: BakedMap, o: Obstacle): number {
 }
 
 export function offRoad(o: Obstacle): boolean {
-  return ROAD_INDEX.nearestWithin(o.pos.x, o.pos.y, REGION.roadWidth / 2 + OLD_PLACES.roadGap + propReach(o)) === Infinity;
+  return ROAD_INDEX.edgeWithin(o.pos.x, o.pos.y, OLD_PLACES.roadGap + propReach(o)) === Infinity;
 }
 
 export function reachable(layer: NavLayer, o: Obstacle, climb: number): boolean {

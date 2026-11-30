@@ -9,9 +9,8 @@ import type { Terrain } from './terrain';
 import { dist, segmentDist, type Vec } from './vec';
 
 const SITES = [...REGION.towns, ...REGION.locations];
-const HALF_WIDTH = REGION.roadWidth / 2;
-const REACH = HALF_WIDTH + TERRAIN.flattenMargin;
-const SURFACE = HALF_WIDTH + 1;
+const REACH = TERRAIN.flattenMargin;
+const SURFACE = 1;
 const STEPS: [number, number][] = [
   [1, 0], [-1, 0], [0, 1], [0, -1],
   [1, 1], [1, -1], [-1, 1], [-1, -1],
@@ -55,14 +54,14 @@ function roadCorners(raw: Terrain): Corners {
   const falloff: number[] = [];
   const surface: number[] = [];
   for (let y = 0; y <= size; y++) for (let x = 0; x <= size; x++) {
-    const d = ROAD_INDEX.nearestWithin(x, y, REACH);
+    const d = ROAD_INDEX.edgeWithin(x, y, REACH);
     if (d === Infinity) continue;
     const k = y * (size + 1) + x;
     const onSurface = isSurface(x, y, d);
     corner[k] = at.length;
     at.push(k);
     target.push(onSurface ? raw.heights[k] : null);
-    falloff.push(flattenFalloff(d - HALF_WIDTH));
+    falloff.push(flattenFalloff(d));
     surface.push(onSurface ? 1 : 0);
   }
   return { size, corner, at: Int32Array.from(at), target, pad: new Int32Array(at.length).fill(-1), falloff: Float64Array.from(falloff), surface: Uint8Array.from(surface), slope: new Float64Array(at.length).fill(TERRAIN.roadGrade) };

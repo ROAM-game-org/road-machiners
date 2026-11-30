@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { REGION, type SiteLocationDef, type TownDef } from '../../data/region';
+import { roadClassHalf } from '../../data/roads';
 import { FORTRESS_LAMPS, FORTRESS_STYLES, type FortressKind, type FortressLampMount, type FortressLampPiece } from '../../data/fortress';
 import { fortressGates, fortressOutline, fortressPieces, fortressProps, fortressStyle, insideCurtain, onFortressRock, type FortGate, type FortressPiece } from '../../sim/fortress';
 import { PHYSICS } from '../../data/physics';
@@ -164,7 +165,7 @@ export class SiteBuilder {
   }
   offRoad(x: number, z: number, clearance: number): void {
     const pos = { x: this.site.pos.x + x, y: this.site.pos.y + z };
-    if (REGION.roads.some((road) => road.some((point, i) => i > 0 && segmentDist(pos, road[i - 1], point) < REGION.roadWidth / 2 + clearance))) {
+    if (REGION.roads.some((road, r) => road.some((point, i) => i > 0 && segmentDist(pos, road[i - 1], point) < roadClassHalf(REGION.roadKinds[r]) + clearance))) {
       throw new Error(`Site prop at ${x},${z} of ${this.site.id} stands on a road`);
     }
   }

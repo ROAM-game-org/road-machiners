@@ -256,8 +256,7 @@ function clearOfPieces(g: Ground, pos: Vec, r: number): boolean {
 function standable(d: MapDraft, p: BakedProp, relief: number | null): boolean {
   const { pos, r } = p;
   if (Math.min(pos.x, pos.y, d.size - pos.x, d.size - pos.y) < REGION.obstacles.edgeMargin + r) return false;
-  const reach = REGION.roadWidth / 2 + r;
-  if (ROAD_INDEX.nearestWithin(pos.x, pos.y, reach) < reach) return false;
+  if (ROAD_INDEX.edgeWithin(pos.x, pos.y, r) < r) return false;
   if (touchesMarks(d, pos, r)) return false;
   if (tileSteepness(d.heights, d.size, tileOf(d.size, pos)) > TERRAIN.drive.maxSlope) return false;
   return relief === null || seatedWithin(d, p, relief);

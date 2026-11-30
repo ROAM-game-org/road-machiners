@@ -1,3 +1,4 @@
+import { ROAD_CLASSES, roadClassHalf, roadClassWidth } from "../data/roads";
 import { describe, expect, it } from 'vitest';
 import { REGION } from '../data/region';
 import { TEST_MAP } from '../test/map';
@@ -13,7 +14,7 @@ describe('the Icarus atlas', () => {
 
     expect(atlas).toBe(icarusAtlas());
     expect(atlas.roads.map((r) => r.points)).toEqual(REGION.roads);
-    expect(atlas.roads.every((r) => r.lanes === 0 && r.width === REGION.roadWidth)).toBe(true);
+    expect(atlas.roads.map((r) => [r.kind, r.width, r.lanes])).toEqual(REGION.roadKinds.map((k) => [k, roadClassWidth(k), ROAD_CLASSES[k].lanes]));
     expect(atlas.roadIndex).toBe(ROAD_INDEX);
     expect(atlas.towns).toBe(REGION.towns);
     expect(atlas.locations).toBe(REGION.locations);
@@ -27,7 +28,7 @@ describe('the Icarus atlas', () => {
   it('measures the gap to a road edge', () => {
     const on = REGION.roads[0][1];
 
-    expect(roadEdgeGap(icarusAtlas(), on, 1)).toBe(-REGION.roadWidth / 2);
+    expect(roadEdgeGap(icarusAtlas(), on, 1)).toBe(-roadClassHalf(REGION.roadKinds[0]));
     expect(roadEdgeGap(icarusAtlas(), { x: -500, y: -500 }, 1)).toBe(Infinity);
   });
 

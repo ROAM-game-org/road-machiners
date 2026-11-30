@@ -14,7 +14,7 @@ import { deckHeight, deckSegments, groundAt, heightAt, heightNear, isCliff, mark
 import { newWorld } from './world';
 import { TEST_MAP } from '../test/map';
 import { defaultSetup } from './settings';
-import { decksOf, ICARUS_DECKS } from './bridge';
+import { checkDeckWidths, deckSet, decksOf, ICARUS_DECKS } from './bridge';
 import { randRange } from './rng';
 
 const B = deckById('canyon-bridge');
@@ -450,5 +450,18 @@ describe('marks beside a deck that climbs, runs level and comes down', () => {
       }
     }
     expect(lifted).toBeGreaterThan(5000);
+  });
+});
+
+describe('the deck width check', () => {
+  const canyon = deckSet([DECKS[0]]);
+  const across = (width: number) => [{ width, points: [at(-4, 0), at(4, 0)] }];
+
+  it('throws when a road wider than a deck crosses it', () => {
+    expect(() => checkDeckWidths(canyon, across(DECKS[0].width + 2))).toThrow(/canyon-bridge is \d+ wide but a road \d+ wide crosses it/);
+  });
+
+  it('accepts a road no wider than the deck', () => {
+    expect(() => checkDeckWidths(canyon, across(DECKS[0].width))).not.toThrow();
   });
 });

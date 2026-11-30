@@ -3,8 +3,10 @@ import { HIGHWAY } from "../../data/modes";
 import { PHYSICS } from "../../data/physics";
 import { REGION } from "../../data/region";
 import { glassOf,GROUND_MATERIAL_IDS, groundLooks, groundMaterialIndex, LOOK_DESERT, LOOK_NAMES, shownLooks, type PaintCanvas } from "../../render/groundPaint";
-import { paintHighwayWear } from "../../render/highwayWear";
-import { paintRoadDetail, joinedRoadEnds, paintRoadMask, paintRoadTone, regionRoadRuns, SQUARE_END_STEEPNESS, ROAD_DETAIL_SIDE, ROAD_TONE_PIXELS, ROAD_TONE_SIDE, type RoadHole, type RoadImage } from "../../render/roadPaint";
+import { sampleCorners, seamField, type CornerField, type SeamField } from "../../render/roadSeams";
+import { RoadSurface } from "../../render/roadSurface";
+import { paintRoadWear } from "../../render/roadWear";
+import { paintRoadDetail, paintRoadMask, paintRoadTone, roadRuns, ROAD_DETAIL_SIDE, ROAD_TONE_PIXELS, ROAD_TONE_SIDE, type RoadHole, type RoadImage, type RoadRun } from "../../render/roadPaint";
 import { atlasOf, atlasSites } from "../../sim/atlas";
 import { dist, type Vec } from "../../sim/vec";
 import { fromRoad } from "../../sim/highway";
@@ -18,6 +20,8 @@ const S = PHYSICS.metersPerTile;
 const PIXEL_SPLIT = 3;
 const PAD_BORDER = 2;
 const ROAD_FIELD_REACH = 10;
+const SEAM_CAP = 12;
+const ICARUS_WEAR_SEED = 1877;
 const TILE_MATERIAL = 0;
 const TILE_DESERT = 1;
 const TILE_GLASS = 2;
@@ -60,7 +64,7 @@ export function* groundFieldPieces(newMask: () => PaintCanvas, t: Terrain, shelt
     roadDetailMeters: { value: ROAD_DETAIL_SIDE * pixel },
     roadToneMeters: { value: ROAD_TONE_SIDE * ROAD_TONE_PIXELS * pixel },
     ...padUniforms([...atlasSites(atlasOf(t)), ...shelters], pixel),
-    ...wearUniforms(mask, t),
+    roadWear: { value: wearTexture(mask, t) },
   };
   return { uniforms, tilesFilled: tiles.filled };
 }
@@ -189,64 +193,32 @@ function writeBlock(lead: Uint8Array, rest: Uint8Array, at: number, count: numbe
   rest[at + 3] = masks[1] >> 8;
 }
 
-function roadFieldTexture(t: Terrain): THREE.DataTexture {
+type RoadBake = { runs: RoadRun[]; surface: RoadSurface; corners: CornerField; seams: SeamField };
+
+const bakes = new WeakMap<Terrain, RoadBake>();
+
+export function roadBakeOf(t: Terrain): RoadBake {
+  const held = bakes.get(t);
+  if (held) return held;
+  const runs = roadRuns(atlasOf(t));
+  const surface = new RoadSurface(runs);
+  const corners = sampleCorners(surface, t.size + 1, ROAD_FIELD_REACH);
+  const bake = { runs, surface, corners, seams: seamField(corners, SEAM_CAP) };
+  bakes.set(t, bake);
+  return bake;
+}
+
+export function roadFieldTexture(t: Terrain): THREE.DataTexture {
   const side = t.size + 1;
+  const { corners } = roadBakeOf(t);
   const data = new Float32Array(side * side * 4);
-  const nearest = new Float32Array(side * side).fill(Infinity);
   for (let i = 0; i < side * side; i++) {
-    data[i * 4] = ROAD_FIELD_REACH * 2;
-    data[i * 4 + 2] = ROAD_FIELD_REACH * 2;
+    data[i * 4] = corners.union[i];
+    data[i * 4 + 1] = corners.along[i];
+    data[i * 4 + 2] = corners.across[i];
     data[i * 4 + 3] = t.heights[i];
   }
-  const atlas = atlasOf(t);
-  const runs = regionRoadRuns(atlas);
-  for (const run of runs) markRun(run, side, data, nearest);
-  const joined = joinedRoadEnds(atlas);
-  for (const run of runs) squareJoinedEnds(run, joined, side, data);
   return linear(new THREE.DataTexture(data, side, side, THREE.RGBAFormat, THREE.FloatType));
-}
-
-function markRun(run: readonly { x: number; y: number }[], side: number, data: Float32Array, nearest: Float32Array): void {
-  let along = 0;
-  run.forEach((p, n) => {
-    const next = run[Math.min(n + 1, run.length - 1)];
-    const last = run[Math.max(n - 1, 0)];
-    const length = Math.hypot(next.x - last.x, next.y - last.y);
-    const dir = { x: (next.x - last.x) / length, y: (next.y - last.y) / length };
-    for (let y = Math.max(0, Math.floor(p.y - ROAD_FIELD_REACH)); y <= Math.min(side - 1, Math.ceil(p.y + ROAD_FIELD_REACH)); y++)
-      for (let x = Math.max(0, Math.floor(p.x - ROAD_FIELD_REACH)); x <= Math.min(side - 1, Math.ceil(p.x + ROAD_FIELD_REACH)); x++) {
-        const dx = x - p.x;
-        const dy = y - p.y;
-        const far = dx * dx + dy * dy;
-        const k = y * side + x;
-        if (far >= nearest[k]) continue;
-        nearest[k] = far;
-        data[k * 4] = Math.sqrt(far);
-        data[k * 4 + 1] = along + dx * dir.x + dy * dir.y;
-        data[k * 4 + 2] = dx * -dir.y + dy * dir.x;
-      }
-    if (n < run.length - 1) along += Math.hypot(next.x - p.x, next.y - p.y);
-  });
-}
-
-function squareJoinedEnds(run: readonly Vec[], joined: readonly Vec[], side: number, data: Float32Array): void {
-  const first = run[0];
-  const last = run[run.length - 1];
-  if (joined.some((end) => dist(end, last) < 1e-6)) squareEnd(last, run[run.length - 2], side, data);
-  if (joined.some((end) => dist(end, first) < 1e-6)) squareEnd(first, run[1], side, data);
-}
-
-function squareEnd(end: Vec, inward: Vec, side: number, data: Float32Array): void {
-  const length = dist(end, inward);
-  const out = { x: (end.x - inward.x) / length, y: (end.y - inward.y) / length };
-  for (let y = Math.max(0, Math.floor(end.y - ROAD_FIELD_REACH)); y <= Math.min(side - 1, Math.ceil(end.y + ROAD_FIELD_REACH)); y++)
-    for (let x = Math.max(0, Math.floor(end.x - ROAD_FIELD_REACH)); x <= Math.min(side - 1, Math.ceil(end.x + ROAD_FIELD_REACH)); x++) {
-      const beyond = (x - end.x) * out.x + (y - end.y) * out.y;
-      if (beyond <= 0) continue;
-      const across = (x - end.x) * -out.y + (y - end.y) * out.x;
-      const k = y * side + x;
-      data[k * 4] = Math.max(data[k * 4], Math.hypot(across, beyond * SQUARE_END_STEEPNESS));
-    }
 }
 
 function linear<T extends THREE.DataTexture | THREE.DataArrayTexture>(texture: T): T {
@@ -273,12 +245,12 @@ function padUniforms(sites: readonly Site[], pixel: number) {
   };
 }
 
-function wearUniforms(mask: PaintCanvas, t: Terrain): { highwayWear?: { value: THREE.DataTexture } } {
-  const key = t.atlas;
-  if (key.kind !== "highway") return {};
-  const pixels = paintHighwayWear(mask, atlasOf(t).roads[0].points, key.seed);
-  const texture = linear(new THREE.DataTexture(pixels, mask.size, mask.size, THREE.RGBAFormat));
-  return { highwayWear: { value: texture } };
+function wearTexture(mask: PaintCanvas, t: Terrain): THREE.DataTexture {
+  const seed = t.atlas.kind === "highway" ? t.atlas.seed : ICARUS_WEAR_SEED;
+  const { runs, surface, seams } = roadBakeOf(t);
+  const pixels = paintRoadWear(mask, runs, surface, seams, seed);
+  bakes.delete(t);
+  return linear(new THREE.DataTexture(pixels, mask.size, mask.size, THREE.RGBAFormat));
 }
 
 function maskTexture(c: PaintCanvas): THREE.CanvasTexture {

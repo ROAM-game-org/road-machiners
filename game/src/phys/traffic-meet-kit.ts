@@ -153,6 +153,14 @@ const HAULER_GAP = 7;
 const SCOUT_BACK = 14;
 const OVERTAKE_TURNS = 25;
 const HAULER_LOAD = 1000;
+const HAULER_ROUTE_REACH = 150;
+
+function onHaulerRoad(hauler: Vehicle): Vec {
+  const points = hauler.brain?.farRoute?.points ?? [];
+  const far = points.find((p) => dist(p, hauler.pos) >= HAULER_ROUTE_REACH);
+  if (!far) throw new Error('The hauler has no far route to share');
+  return { ...far };
+}
 
 export function overtake(haulers: number): Overtake {
   const bumps: Bump[] = [];
@@ -183,7 +191,7 @@ export function overtake(haulers: number): Overtake {
   me.heading = rear.heading;
   me.speed = 3;
   d = buildDrive(w);
-  w = setMoveOrder(w, { kind: 'through', dest: { ...nose.pos } });
+  w = setMoveOrder(w, { kind: 'through', dest: onHaulerRoad(lead) });
   bumps.length = 0;
   const ahead = (id: string) => {
     const h = haulerOf(id);

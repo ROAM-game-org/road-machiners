@@ -1,3 +1,4 @@
+import { roadClassHalf, roadClassWidth } from "../data/roads";
 import { describe, expect, it } from 'vitest';
 import { REGION } from '../data/region';
 import { TERRAIN_TYPES } from '../data/terrain';
@@ -24,7 +25,7 @@ describe('routes prefer roads', () => {
     const w = emptyWorld();
     const t = editableTerrain(w);
     for (let y = 0; y < t.size; y++)
-      for (let x = 0; x < t.size; x++) t.types[y * t.size + x] = polylineDist({ x: x + 0.5, y: y + 0.5 }, road) < REGION.roadWidth / 2 ? 'road' : 'hardpan';
+      for (let x = 0; x < t.size; x++) t.types[y * t.size + x] = polylineDist({ x: x + 0.5, y: y + 0.5 }, road) < roadClassHalf("road") ? 'road' : 'hardpan';
     return w;
   }
 
@@ -77,8 +78,8 @@ describe('routes prefer roads', () => {
     const nav = terrainNav(w.terrain);
     const site = REGION.locations.find((l) => l.kind !== 'territory')!;
     const at = (d: number) => nav.tileCost[tileIndex(nav.size, site.pos.x + d, site.pos.y)];
-    expect(at(site.radius + REGION.roadWidth - 1)).toBeCloseTo(1 / TERRAIN_TYPES.hardpan.speed, 9);
-    expect(at(site.radius + REGION.roadWidth + 1)).toBeCloseTo(REGION.navigation.offRoadCost / TERRAIN_TYPES.hardpan.speed, 9);
+    expect(at(site.radius + roadClassWidth("road") - 1)).toBeCloseTo(1 / TERRAIN_TYPES.hardpan.speed, 9);
+    expect(at(site.radius + roadClassWidth("road") + 1)).toBeCloseTo(REGION.navigation.offRoadCost / TERRAIN_TYPES.hardpan.speed, 9);
   });
 
   it('goes around a steep hill that it could climb', () => {
@@ -159,8 +160,8 @@ describe('routes prefer roads', () => {
       const hunting = route(w, a, b, 0.6, [], raider);
       const trading = route(w, a, b, 0.6, [], trader);
 
-      expect(onRoadLength(w, a, hunting)).toBeLessThan(3 * REGION.roadWidth);
-      expect(onRoadLength(w, a, trading)).toBeGreaterThan(3 * REGION.roadWidth);
+      expect(onRoadLength(w, a, hunting)).toBeLessThan(3 * roadClassWidth("road"));
+      expect(onRoadLength(w, a, trading)).toBeGreaterThan(3 * roadClassWidth("road"));
     });
 
     it("keeps the trader's taste, cache key and route, and keys the hunting style apart", () => {

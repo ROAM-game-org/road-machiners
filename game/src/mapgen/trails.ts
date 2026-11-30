@@ -14,7 +14,6 @@ type Link = [Vec, Vec];
 type Carve = { gap: number; target: number };
 
 const SITES = [...REGION.towns, ...REGION.locations];
-const HALF_ROAD = REGION.roadWidth / 2;
 const STEPS: [number, number, number][] = [
   [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
   [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2],
@@ -252,7 +251,7 @@ function cornersWithin(size: number, p: Vec, reach: number): Vec[] {
 }
 
 function carvable(p: Vec): boolean {
-  return ROAD_INDEX.nearestWithin(p.x, p.y, HALF_ROAD + 1) >= HALF_ROAD + 1 && SITES.every((s) => siteGap(s, p) >= 0);
+  return ROAD_INDEX.edgeWithin(p.x, p.y, 1) === Infinity && SITES.every((s) => siteGap(s, p) >= 0);
 }
 
 function carvedHeight(h: number, c: Carve): number {

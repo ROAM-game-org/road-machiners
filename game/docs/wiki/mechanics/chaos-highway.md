@@ -26,7 +26,7 @@ Each stretch between two outposts has its own length, drawn from the seed: any w
 
 The road winds, so a sprinter has no long straight run. It runs straight for 40 tiles after each outpost and before the next one. Between them it is cut into bend cells of at least 40 tiles, 3 on the shortest stretch and 5 on the longest. At each cell end it swings 4 to 7 tiles off its line, to alternating sides, starting on a side drawn from the seed. One stretch in ten stays straight. Every bend keeps a radius of at least 22 tiles. The heading stays within 35° of north. The bend numbers live in `HIGHWAY`.
 
-- The road is one carriageway of four northbound lanes, 2 tiles each, with a 1-tile shoulder on each side, 10 tiles of asphalt in all. It carries no lane paint.
+- The road is one carriageway of four northbound lanes, 2 tiles each, with a 1-tile shoulder on each side, 10 tiles of asphalt in all. It wears like every Roaming road, with a faded, broken double yellow centre line, patches, cracks, drifted sand and a grit rim, and carries no other lane paint. It is the same road class as the Roaming north trunk.
 - A flat verge of hardpan and sand runs 13 tiles beside the asphalt on each side, so the drivable corridor is 36 tiles wide. The verge and badlands cut top speed by 10%, so the asphalt is the fast lane.
 - Past the verge come badlands of gravel, scrub and scree with rocks, crags and dead trees, then a ridge too steep to climb.
 - Poles, the odd ditched car and billboards stand near the road. An Old World power line runs along one verge of each stretch.
