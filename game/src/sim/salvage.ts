@@ -562,9 +562,8 @@ export function lootKindOf(stock: SalvageStock): LootKind | null {
 
 export function lootValue(stock: SalvageStock): number {
   const parts = [...stock.parts, ...stock.hidden.parts].filter((p) => !isRelic(p)).reduce((sum, p) => sum + partValue(p), 0);
-  const goods = Object.entries({ ...stock.goods }).reduce((sum, [good, n]) => sum + n * goodValue(good), 0);
-  const hidden = Object.entries(stock.hidden.goods).reduce((sum, [good, n]) => sum + n * goodValue(good), 0);
-  return parts + goods + hidden;
+  const goodsValue = (goods: Record<string, number | undefined>) => Object.entries(goods).reduce((sum, [good, n]) => sum + (n ?? 0) * goodValue(good), 0);
+  return parts + goodsValue(stock.goods) + goodsValue(stock.hidden.goods);
 }
 
 export function restockShareOf(stock: SalvageStock): number {
