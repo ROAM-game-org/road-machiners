@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sourceHash } from "../../../tools/hud-bake/source-hash.mjs";
-import { BakedPart, artSet, bakeView, homography, mapPoint, warpTransform, type BakedMeta, type Quad } from "./baked";
+import { BakedPart, artSet, bakeView, pickScale, homography, mapPoint, warpTransform, type BakedMeta, type Quad } from "./baked";
 
 const BOXES = new URL("./baked/", import.meta.url);
 const PICTURES = new URL("../../../public/hud/baked/", import.meta.url);
@@ -110,5 +110,47 @@ describe("baked part zones", () => {
     const c = fakeNode();
     baked.zone(c, "slot0");
     expect(placed.map((p) => p.node)).toEqual([b, c]);
+  });
+});
+
+describe("key cap art preload", () => {
+  const stubImage = (decode: () => Promise<void>) => {
+    const requested: string[] = [];
+    class FakeImage {
+      decode = decode;
+      set src(url: string) {
+        requested.push(url);
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+    vi.stubGlobal("window", { devicePixelRatio: 1 });
+    vi.stubGlobal("document", { baseURI: "http://localhost/" });
+    return requested;
+  };
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("starts one load for each key cap picture when the skin is painted", async () => {
+    const requested = stubImage(() => Promise.resolve());
+    const { paintSkin } = await import("./skin");
+    paintSkin({ style: { setProperty: () => undefined } } as unknown as HTMLElement);
+    for (const name of ["keycap-up", "keycap-down", "keycapLit-up", "keycapLit-down", "keycapRed-up", "keycapRed-down"]) {
+      expect(requested.filter((url) => url.includes(`/${name}@`))).toHaveLength(1);
+    }
+  });
+
+  it("keeps loading the other pictures when one fails to decode", async () => {
+    const requested = stubImage(() => Promise.reject(new Error("bad image")));
+    const { preloadPieceArt } = await import("./baked");
+    await expect(preloadPieceArt(["keycap-up", "keycap-down"])).resolves.toBeUndefined();
+    expect(requested).toHaveLength(2);
+  });
+});
+
+describe("pickScale", () => {
+  it("takes the smallest scale that covers the pixel ratio, else the largest", () => {
+    expect(pickScale([1, 2, 3], 1)).toBe(1);
+    expect(pickScale([1, 2, 3], 1.5)).toBe(2);
+    expect(pickScale([1, 2, 3], 4)).toBe(3);
   });
 });
