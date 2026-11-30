@@ -30,7 +30,7 @@ import { claimInvalid, resolveClaim } from './claim-run';
 import { remember, rememberSightings } from './memory';
 import { charCodes, hashRandom, randInt, randRange } from './rng';
 import { sampleWeighted } from './npc-loadout';
-import { canLootTruck, canReachSalvage, canTakeAny, CANNOT_HOLD, CLAIMED, claimOnly, hasSalvage, isStockGoal, lootTruckTurn, searchTarget, STRIPPED, oldSpotOf } from './salvage';
+import { canLootTruck, canReachSalvage, canTakeAny, CANNOT_HOLD, CLAIMED, claimOnly, hasSalvage, isStockGoal, lootTruckTurn, searchTarget, STRIPPED, isFixedSpot } from './salvage';
 import { beginSearch } from './search';
 import { onNeedySeen } from './aid';
 import { onRelicSeen } from './claim-contest';
@@ -38,12 +38,12 @@ import { onStrangerSeen } from './encounters';
 import { vehicleById } from './damage';
 import { demandsFirst, judgeStrandedFoe, plead, warnedOff } from './parley';
 import { heldByLooter } from './loot-warning';
-import { scavengeGoal, visibleDowned, visibleSalvage, workSpotGoal } from './loot-picks';
+import { leavesFixedLoot, scavengeGoal, visibleDowned, visibleSalvage, workSpotGoal } from './loot-picks';
 import { addState, declareFeud, endState, stateOf, statesHeld } from './states';
 import { isStranded, suppliesCap, vehicleStats } from './stats';
 import type { Contact, GoalReason, Job, NpcActivity, NpcBrain, NpcState, RefitJob, SalvageStock, Track, Vehicle, World } from './types';
 import { canUseSite, GOAL_REACH, isTerritory, nearestPad, parkedOn, type Site } from './sites';
-import { territoryOfStock, tripGoal } from './territory';
+import { tripGoal } from './territory';
 import { clamp, dist, leadsAwayBy, pointsAway, type Vec } from './vec';
 import { roadNetworkOf, roadPointAt } from './road-network';
 import { canVehicleSee } from './vision';
@@ -350,13 +350,18 @@ function investigateInvalid(world: World, vehicle: Vehicle, goal: NpcActivity): 
   return holdsOffRobbery(world, vehicle, target) ? GAVE_UP_ROBBERY : null;
 }
 
+function leftFixedSpot(world: World, vehicle: Vehicle, goal: NpcActivity): GoalReason | null {
+  const stock = world.salvage.find((s) => s.id === goal.targetId);
+  return stock && isFixedSpot(stock) && leavesFixedLoot(vehicle) ? 'choseNew' : null;
+}
+
 function scavengeInvalid(world: World, vehicle: Vehicle, goal: NpcActivity): GoalReason | null {
-  return lootPassedUp(vehicle, goal.targetId) ?? scavengeTargetInvalid(world, vehicle, goal);
+  return leftFixedSpot(world, vehicle, goal) ?? lootPassedUp(vehicle, goal.targetId) ?? scavengeTargetInvalid(world, vehicle, goal);
 }
 
 function scavengeTargetInvalid(world: World, vehicle: Vehicle, goal: NpcActivity): GoalReason | null {
   if (goal.targetId === null || [...REGION.towns, ...REGION.locations].some((site) => site.id === goal.targetId)) return null;
-  const known = world.salvage.some((stock) => stock.id === goal.targetId && (territoryOfStock(stock) || oldSpotOf(stock)));
+  const known = world.salvage.some((stock) => stock.id === goal.targetId && isFixedSpot(stock));
   if (known) return lootTaken(world, vehicle, goal.targetId);
   const seen = world.salvage.some((stock) => stock.id === goal.targetId && canVehicleSee(world, vehicle, stock.pos));
   return lootTaken(world, vehicle, goal.targetId) ?? (seen ? null : 'lostSalvage');
@@ -364,7 +369,7 @@ function scavengeTargetInvalid(world: World, vehicle: Vehicle, goal: NpcActivity
 
 function lootInvalid(world: World, vehicle: Vehicle, goal: NpcActivity): GoalReason | null {
   const truck = world.vehicles.find((v) => v.id === goal.targetId);
-  return lootPassedUp(vehicle, goal.targetId) ?? lootTaken(world, vehicle, goal.targetId) ?? (truck ? truckLootInvalid(vehicle, truck) : stockLootInvalid(world, vehicle, goal));
+  return leftFixedSpot(world, vehicle, goal) ?? lootPassedUp(vehicle, goal.targetId) ?? lootTaken(world, vehicle, goal.targetId) ?? (truck ? truckLootInvalid(vehicle, truck) : stockLootInvalid(world, vehicle, goal));
 }
 
 function towInvalid(world: World, vehicle: Vehicle, goal: NpcActivity): GoalReason | null {
