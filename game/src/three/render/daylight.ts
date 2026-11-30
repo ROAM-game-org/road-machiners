@@ -380,6 +380,22 @@ export class VehicleLights {
     }
   }
 
+  withNightPools(compile: () => void): void {
+    const shadowed = this.shadowed.length;
+    const plain = this.plain.length;
+    const glow = this.glow !== null;
+    this.aim(this.shadowed, [], true, 0, SHADOW_BEAMS);
+    this.aim(this.plain, [], false, 0, PLAIN_BEAMS);
+    this.addGlow();
+    try {
+      compile();
+    } finally {
+      this.trim(this.shadowed, shadowed);
+      this.trim(this.plain, plain);
+      if (!glow) this.removeGlow();
+    }
+  }
+
   sync(world: World, frames: Record<string, VehicleFrame>, lightTurn: number, reaches: (pos: V3) => boolean, truck: V3): void {
     const lit = world.vehicles
       .filter((v) => frames[v.id] && reaches(frames[v.id].pos))
@@ -403,11 +419,15 @@ export class VehicleLights {
     this.aim(this.shadowed, order.slice(0, SHADOW_BEAMS), true, beam, night ? SHADOW_BEAMS : 0);
     this.aim(this.plain, plainBeams, false, beam, night ? PLAIN_BEAMS : 0);
     if (!night) return;
+    this.addGlow().position.set(truck.x, truck.y + GLOW_HEIGHT, truck.z);
+  }
+
+  private addGlow(): THREE.PointLight {
     if (!this.glow) {
       this.glow = new THREE.PointLight(PAL.truckGlow, GLOW_INTENSITY, GLOW_RANGE, GLOW_DECAY);
       this.scene.add(this.glow);
     }
-    this.glow.position.set(truck.x, truck.y + GLOW_HEIGHT, truck.z);
+    return this.glow;
   }
 
   private trim(pool: THREE.SpotLight[], n: number): void {

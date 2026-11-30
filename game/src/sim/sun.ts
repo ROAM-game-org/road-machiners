@@ -39,14 +39,19 @@ export function inShade(world: World, pos: Vec, sun: Sun, near: Obstacle[] = sha
     const px = pos.x + sun.dir.x * d;
     const py = pos.y + sun.dir.y * d;
     const rayHeight = base + rise * d;
-    if (heightAt(world.terrain, px, py) > rayHeight) return true;
-    for (const o of near) if (obstacleBlocks(world, o, px, py, rayHeight)) return true;
+    if (heightAt(world.terrain, px, py) > rayHeight || castersBlock(world, near, px, py, rayHeight)) return true;
   }
   return false;
 }
 
-function obstacleBlocks(world: World, o: Obstacle, px: number, py: number, rayHeight: number): boolean {
-  return Math.hypot(px - o.pos.x, py - o.pos.y) <= o.r && propBase(world.terrain, o) + TIME.obstacleShade[o.kind] > rayHeight;
+function castersBlock(world: World, near: readonly Obstacle[], px: number, py: number, rayHeight: number): boolean {
+  for (let n = 0; n < near.length; n++) {
+    const o = near[n];
+    const dx = px - o.pos.x;
+    const dy = py - o.pos.y;
+    if (dx * dx + dy * dy <= o.r * o.r && propBase(world.terrain, o) + TIME.obstacleShade[o.kind] > rayHeight) return true;
+  }
+  return false;
 }
 
 export function heatAt(world: World, pos: Vec): number {

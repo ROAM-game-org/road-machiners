@@ -112,6 +112,18 @@ class Variants {
 
 const READY_BUDGET_MS = 2;
 
+export function compileForEveryOutput<T>(renderer: THREE.WebGLRenderer, offscreen: THREE.WebGLRenderTarget, compile: () => T): T[] {
+  const before = renderer.getRenderTarget();
+  try {
+    renderer.setRenderTarget(null);
+    const screen = compile();
+    renderer.setRenderTarget(offscreen);
+    return [screen, compile()];
+  } finally {
+    renderer.setRenderTarget(before);
+  }
+}
+
 export class ShaderWarmup {
   private compiled = new Variants();
   private compiling = new Variants();
@@ -126,6 +138,7 @@ export class ShaderWarmup {
   private waves: () => readonly PulseWave[] = () => [];
   private groundCache: GroundCache | null = null;
   private inkLayer: InkLayer | null = null;
+  private readonly offscreen = new THREE.WebGLRenderTarget(1, 1);
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -138,6 +151,14 @@ export class ShaderWarmup {
     this.crt = new CrtPass(renderer);
     this.wave = new PulseWavePass(renderer);
     gpu.onRestored(() => this.forget());
+  }
+
+  compileScene(): void {
+    compileForEveryOutput(this.renderer, this.offscreen, () => this.renderer.compile(this.scene, this.camera));
+  }
+
+  private compileAsync(root: THREE.Object3D): Promise<unknown> {
+    return Promise.all(compileForEveryOutput(this.renderer, this.offscreen, () => this.renderer.compileAsync(root, this.camera, this.scene)));
   }
 
   drawGroundThrough(cache: GroundCache): void {
@@ -170,12 +191,22 @@ export class ShaderWarmup {
     if (worldFrozen && view === this.drawnView && !this.groundSettling()) return;
     this.drawnView = view;
     this.holdUncompiled();
+    const programs = this.programCount();
+    this.drawHeld();
+    if (this.programCount() > programs) this.compileAsync(this.scene).catch(this.onError);
+  }
+
+  private drawHeld(): void {
     try {
       this.drawView();
     } finally {
       for (const o of this.held) o.visible = true;
       this.held = [];
     }
+  }
+
+  private programCount(): number {
+    return this.renderer.info.programs?.length ?? 0;
   }
 
   private groundSettling(): boolean {
@@ -241,7 +272,7 @@ export class ShaderWarmup {
     if (fresh.length === 0) return this.seal(root);
     for (const [m, variant] of fresh) this.compiling.add(m, variant);
     const generation = this.generation;
-    this.renderer.compileAsync(root, this.camera, this.scene).then(() => {
+    this.compileAsync(root).then(() => {
       if (generation !== this.generation) return;
       for (const [m, variant] of fresh) {
         this.compiling.delete(m, variant);
@@ -310,7 +341,7 @@ export class ShaderWarmup {
     if (fresh.length === 0) return;
     for (const m of fresh) this.compiling.add(m, variant);
     const generation = this.generation;
-    this.renderer.compileAsync(o, this.camera, this.scene).then(() => {
+    this.compileAsync(o).then(() => {
       if (generation !== this.generation) return;
       for (const m of fresh) {
         this.compiling.delete(m, variant);

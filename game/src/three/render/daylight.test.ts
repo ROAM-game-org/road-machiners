@@ -285,3 +285,23 @@ describe('lightScene shadow box', () => {
     expect(() => snapToShadowTexels({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 1 }, 0)).toThrow();
   });
 });
+
+describe('VehicleLights night rehearsal', () => {
+  const lightSet = (scene: THREE.Scene) => {
+    const lights = scene.children.filter((c): c is THREE.Light => c instanceof THREE.Light);
+    return lights.map((l) => `${l.type}:${l.castShadow}`).sort();
+  };
+
+  it('compiles with the same lights the night brings, then leaves the day lights as they were', () => {
+    const night = new THREE.Scene();
+    new VehicleLights(night, true).update(true, 1, origin, [litAt(10)]);
+    const scene = new THREE.Scene();
+    const lights = new VehicleLights(scene, true);
+    lights.update(false, 0.5, origin, [litAt(10)]);
+    const day = lightSet(scene);
+    let seen: string[] = [];
+    lights.withNightPools(() => (seen = lightSet(scene)));
+    expect(seen).toEqual(lightSet(night));
+    expect(lightSet(scene)).toEqual(day);
+  });
+});
