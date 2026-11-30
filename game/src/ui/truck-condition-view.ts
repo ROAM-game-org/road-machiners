@@ -286,6 +286,11 @@ export class TruckConditionView {
     this.apply();
   }
 
+  endGesture(): void {
+    this.gesture?.cancel();
+    this.swallowClick = false;
+  }
+
   private listenForZoom(box: HTMLElement): void {
     box.style.touchAction = "pan-y";
     box.style.userSelect = "none";
