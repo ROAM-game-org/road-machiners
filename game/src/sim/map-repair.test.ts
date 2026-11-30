@@ -391,6 +391,25 @@ describe('repairMap references to dropped stocks and sites', () => {
     expect(w.events.flatMap((e) => (e.t === 'contract' ? [[e.contract.id, e.outcome]] : []))).toEqual([['ct-stray', 'lapsed']]);
   });
 
+  it('keeps held old spot stocks and stocks the picks added since, awarding nothing', () => {
+    const w = base();
+    const picks = oldSpotPicks(TEST_MAP);
+    const added = picks.slice(Math.ceil(picks.length / 2));
+    expect(added.length).toBeGreaterThan(0);
+    const held = w.salvage.filter((s) => picks.some((p) => oldStockId(p) === s.id) && !added.some((p) => oldStockId(p) === s.id));
+    w.salvage = w.salvage.filter((s) => !added.some((p) => oldStockId(p) === s.id));
+    const money = w.player.money;
+    const events = w.events.length;
+
+    fitBake(w, TEST_MAP);
+    stockOldSpots(w, TEST_MAP);
+
+    for (const stock of held) expect(w.salvage.find((s) => s.id === stock.id)).toEqual(stock);
+    for (const p of added) expect(w.salvage.some((s) => s.id === oldStockId(p))).toBe(true);
+    expect(w.player.money).toBe(money);
+    expect(w.events).toHaveLength(events);
+  });
+
   it('drops the scavenged, rumored, stripped, goal, job and warning references to a dropped stock', () => {
     const w = base();
     const gone = 'deadTruck-999999';
