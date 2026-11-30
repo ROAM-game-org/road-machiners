@@ -7,6 +7,7 @@ import { WORLD_MAP } from "../data/minimap";
 import { wheelZoomFactor } from "./map-geometry";
 import { uiSize } from "./ui-size";
 import { t } from "../text/msg";
+import { endWhenDetached } from "./gesture-host";
 
 export type ZoomHost = {
   redraw: () => void;
@@ -34,6 +35,7 @@ export class ScreenZoom {
   private box: Size | null = null;
   private frame = 0;
   private moved = false;
+  private disarm: (() => void) | null = null;
   fitting = false;
   reserve = 0;
 
@@ -198,6 +200,14 @@ export class ScreenZoom {
       this.moved = true;
     }
     this.gesture.down(e.pointerId, e.clientX, e.clientY);
+    this.disarm ??= endWhenDetached(this.root, () => this.forgetFingers());
+  }
+
+  private forgetFingers(): void {
+    this.disarm = null;
+    this.fingers.clear();
+    this.gesture.cancel();
+    this.moved = false;
   }
 
   private capture(pointerId: number): void {
@@ -222,5 +232,8 @@ export class ScreenZoom {
   private pointerUp(e: PointerEvent): void {
     this.fingers.delete(e.pointerId);
     this.gesture.up(e.pointerId);
+    if (this.gesture.touching) return;
+    this.disarm?.();
+    this.disarm = null;
   }
 }

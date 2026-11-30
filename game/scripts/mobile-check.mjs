@@ -155,7 +155,7 @@ async function selfCheck(session, orientation) {
     document.body.append(cover);
   });
   const faults = await faultsIn(page);
-  const covered = faults.some((f) => f.kind === 'covered-control' && f.path.includes('radio-plate'));
+  const covered = faults.some((f) => f.kind === 'covered-control' && f.path.includes('hud-radio'));
   const before = await page.evaluate(() => JSON.stringify(window.__ROAM__.state.vehicles.find((v) => v.faction === 'player').order));
   await touch.tap(SIZES[orientation].width * 0.7, SIZES[orientation].height * 0.5);
   const after = await page.evaluate(() => JSON.stringify(window.__ROAM__.state.vehicles.find((v) => v.faction === 'player').order));

@@ -1,5 +1,6 @@
 
 import { keyPress } from "./control-sound";
+import { endWhenDetached } from "./gesture-host";
 import { filteredStock, stockFilterChips, storageFilterAfter, storageOrder, type StockFilter } from "./garage-tabs";
 import { runCommand } from "./run-command";
 import { chassisDef } from "../data/chassis";
@@ -141,6 +142,7 @@ export class InventoryView {
   private pressedCell: { x: number; y: number } | null = null;
   private lastPointer: PointerEvent | null = null;
   private holdId: number | null = null;
+  private disarm: (() => void) | null = null;
   private stopScroll: ((e: TouchEvent) => void) | null = null;
   private error: Msg | null = null;
   private gridEl: HTMLElement | null = null;
@@ -890,7 +892,7 @@ export class InventoryView {
     grab: { x: number; y: number },
   ): void {
     if (e.button !== 0 || this.selectWhileLooking(source, id, item)) return;
-    if (this.look()) return;
+    if (this.look() || this.drag !== null) return;
     if (dragStartOf(e.pointerType, false) === "hold") return this.startPress(e, source, id, item, grab);
     e.preventDefault();
     e.stopPropagation();
@@ -904,7 +906,7 @@ export class InventoryView {
   }
 
   private startPress(e: PointerEvent, source: ItemSource, id: string, item: GridItem, grab: Press["grab"]): void {
-    if (this.selectWhileLooking(source, id, item) || this.look()) return;
+    if (this.selectWhileLooking(source, id, item) || this.look() || this.drag !== null) return;
     e.preventDefault();
     e.stopPropagation();
     this.endPress();
@@ -919,6 +921,17 @@ export class InventoryView {
     this.press = { timer, source, id, item, grab };
     this.holdId = e.pointerId;
     this.lastPointer = e;
+    this.watchGesture();
+  }
+
+  private watchGesture(): void {
+    this.disarm ??= endWhenDetached(this.root, () => this.cancelGestures());
+  }
+
+  private settleGesture(): void {
+    if (this.drag !== null || this.press !== null || this.tap !== null) return;
+    this.disarm?.();
+    this.disarm = null;
   }
 
   private holdTouch(target: HTMLElement, pointerId: number): void {
@@ -945,8 +958,10 @@ export class InventoryView {
   }
 
   private beginDrag(at: PointerEvent, source: Drag["source"], id: string, item: GridItem, grab: { x: number; y: number }): void {
+    if (this.drag !== null) throw new Error("A part is already held");
     const ghost = el("div", { class: "inv-ghost" });
     uiRoot().append(ghost);
+    this.watchGesture();
     this.drag = {
       source,
       id,
@@ -1007,6 +1022,7 @@ export class InventoryView {
   private beginGridTap(e: PointerEvent): boolean {
     if (e.pointerType !== "touch" || this.selectedItem === null || this.look() || !this.gridEl?.contains(e.target as Node)) return false;
     this.tap = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+    this.watchGesture();
     return true;
   }
 
@@ -1155,10 +1171,12 @@ export class InventoryView {
     this.root.querySelectorAll(".holding").forEach((node) => node.classList.remove("holding"));
     const d = this.drag;
     this.endHold();
-    if (!d) return;
-    this.drag = null;
-    d.ghost.remove();
-    this.onChange();
+    if (d) {
+      this.drag = null;
+      d.ghost.remove();
+    }
+    this.settleGesture();
+    if (d) this.onChange();
   }
 
   private cancelPressOf(pointerId: number): void {
@@ -1169,21 +1187,32 @@ export class InventoryView {
       this.pressedCell = null;
       this.root.querySelectorAll(".holding").forEach((node) => node.classList.remove("holding"));
     }
+    this.settleGesture();
   }
 
   private onCancel(e: PointerEvent): void {
     if (this.tap?.pointerId === e.pointerId) this.tap = null;
-    if (!this.ownsPointer(e)) return;
+    if (!this.ownsPointer(e)) return this.settleGesture();
     this.endPress();
     const d = this.drag;
     this.endHold();
-    if (!d) return;
-    this.drag = null;
-    d.ghost.remove();
-    this.onChange();
+    if (d) {
+      this.drag = null;
+      d.ghost.remove();
+    }
+    this.settleGesture();
+    if (d) this.onChange();
   }
 
   private onDrop(e: PointerEvent): void {
+    try {
+      this.finishDrop(e);
+    } finally {
+      this.settleGesture();
+    }
+  }
+
+  private finishDrop(e: PointerEvent): void {
     const tap = this.tap;
     if (tap?.pointerId === e.pointerId) {
       this.tap = null;
