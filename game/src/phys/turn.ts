@@ -17,7 +17,7 @@ import { playerVehicle } from '../sim/damage';
 import { advanceFar, isNear, settleWoken } from '../sim/far';
 import { setThinning } from '../sim/fidelity';
 import { applyContactCrash, applyGroundCrash, applyLanding } from '../sim/crash-contact';
-import { tearLine } from '../sim/harpoon';
+import { onLine, tearLine } from '../sim/harpoon';
 import { breakProp } from '../sim/salvage';
 import { isOnRope } from '../sim/tow';
 import { burnFuel } from '../sim/resources';
@@ -463,6 +463,7 @@ function heldTurn(w: World, r: TurnResult, v: Vehicle, s: ReturnType<typeof body
   const started = (v.strandedTurns ?? 0) > 0;
   if (started !== (v.strandedAt !== undefined)) throw new Error(`Vehicle ${v.id} has a stranded count without an anchor, or an anchor without a count`);
   if (v.strandedAt && dist(v.pos, v.strandedAt) >= RULES.stranded.reach) return false;
+  if (onLine(w, v.id)) return false;
   if (!s.upright || hangsOffGround(w, r, v)) return true;
   if (!unmetOrder(v, r.results[v.id])) return false;
   return started || isHung(last) || isPinned(w, v, r.results[v.id]);

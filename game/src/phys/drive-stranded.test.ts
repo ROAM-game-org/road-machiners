@@ -49,6 +49,40 @@ describe('stranded trucks', () => {
     expect(strandedRun(w, d, RULES.stranded.turns + 1).counts).toEqual(expected);
   });
 
+  function flippedOnLine(): World {
+    const w = emptyWorld({ x: 40, y: 40 });
+    const harpooner = addVehicle(w, 'independent', 'hauler', ['stockEngine', 'harpoon'], { x: 46, y: 40 });
+    const held = mountedParts(w.vehicles[0], 'engine')[0];
+    const harpoon = mountedParts(harpooner, 'weapon').find((p) => p.defId === 'harpoon')!;
+    w.lines = [{ id: 'l1', from: harpooner.id, fromPart: harpoon.id, to: w.vehicles[0].id, toPart: held.id, length: 60, turnsLeft: 30 }];
+    return w;
+  }
+
+  function flip(w: World, d: Drive): void {
+    d.world.getRigidBody(d.bodies[w.vehicles[0].id]).setRotation({ x: 1, y: 0, z: 0, w: 0 }, true);
+  }
+
+  it('never counts a truck on a harpoon line as held', () => {
+    const w = flippedOnLine();
+    const d = buildDrive(w);
+    flip(w, d);
+    const { w: after, counts } = strandedRun(w, d, RULES.stranded.turns + 1);
+    expect(counts).toEqual(Array(RULES.stranded.turns + 1).fill(0));
+    expect(after.lines).toHaveLength(1);
+  });
+
+  it('sets a flipped truck down once its harpoon line is gone', () => {
+    const w = flippedOnLine();
+    const d = buildDrive(w);
+    flip(w, d);
+    const first = strandedRun(w, d, 1);
+    first.w.lines = [];
+    const d2 = buildDrive(first.w);
+    flip(first.w, d2);
+    const { counts } = strandedRun(first.w, d2, RULES.stranded.turns + 1);
+    expect(counts).toEqual(expected);
+  });
+
   it('sets a flipped truck in a closed ring of rocks upright outside the ring', () => {
     const w = emptyWorld({ x: 60, y: 60 });
     w.obstacles = Array.from({ length: 16 }, (_, i): Obstacle => {
