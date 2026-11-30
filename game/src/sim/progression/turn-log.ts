@@ -15,6 +15,7 @@ import { dist } from '../vec';
 import { playerSees } from '../vision';
 import { maxHp } from '../wear';
 import { hostileToPlayer } from '../world';
+import { lootKindOf, lootValue, type LootKind } from '../salvage';
 import type { Ledger } from './orders';
 import { netWorth } from './record';
 import type { NpcLedger } from './npc-ledger';
@@ -86,13 +87,29 @@ function runField(world: World): { run?: string } {
 const SNAPSHOT_TURNS = 10;
 
 export type Aim = { vehicle: string; activity: string; target: string | null; reason: string };
-export type WorldLine = { t: number; events?: GameEvent[]; aims?: Aim[]; money?: NpcLedger; trucks?: TruckSnap[] };
+export type LootLeft = Record<LootKind, { stocks: number; value: number }>;
+export type WorldLine = { t: number; events?: GameEvent[]; aims?: Aim[]; money?: NpcLedger; trucks?: TruckSnap[]; loot?: LootLeft };
 export type TruckSnap = { id: string; who: string; faction: string; chassis: string; pos: [number, number]; speed: number; order: string | null; goals: string[]; money: number; fuel: number; sup: number; stranded: boolean; hp: number; states: string[]; style: RouteStyle; onRoad: boolean; roadGap: number };
 
 export function worldLine(world: World, events: readonly GameEvent[], npcMoney: NpcLedger = {}): WorldLine | null {
   const line: WorldLine = { t: world.turn, ...eventsField(events), ...aimsField(world, events), ...moneyField(npcMoney) };
-  if (world.turn % SNAPSHOT_TURNS === 0) line.trucks = world.vehicles.map((v) => snap(world, v));
+  if (world.turn % SNAPSHOT_TURNS === 0) {
+    line.trucks = world.vehicles.map((v) => snap(world, v));
+    line.loot = lootLeft(world);
+  }
   return Object.keys(line).length > 1 ? line : null;
+}
+
+export function lootLeft(world: World): LootLeft {
+  const left: LootLeft = { road: { stocks: 0, value: 0 }, territory: { stocks: 0, value: 0 }, offRoad: { stocks: 0, value: 0 }, old: { stocks: 0, value: 0 } };
+  for (const stock of world.salvage) {
+    const kind = lootKindOf(stock);
+    const value = kind ? lootValue(stock) : 0;
+    if (!kind || value <= 0) continue;
+    left[kind].stocks++;
+    left[kind].value = Math.round((left[kind].value + value) * 10) / 10;
+  }
+  return left;
 }
 
 function eventsField(events: readonly GameEvent[]): Pick<WorldLine, 'events'> {

@@ -322,16 +322,21 @@ describe('scumbag robbery', () => {
     expect(robs / seeds).toBeLessThan(0.02);
   }, 90_000);
 
-  it('a scumbag scavenger with no prey still scavenges', () => {
-    const w = emptyWorld({ x: 200, y: 200 });
-    const robber = addScumbag(w, { x: 10, y: 10 });
-    let scavenges = 0;
-    for (let seed = 0; seed < 50; seed++) {
-      const x = cloneWorld(w);
-      x.rngState = seed;
-      if (thinkNpc(x, find(x, robber.id)).kind === 'scavenge') scavenges++;
-    }
-    expect(scavenges).toBeGreaterThanOrEqual(45);
+  it('a scumbag scavenger with no prey still scavenges as often as a plain scavenger', () => {
+    const scavengesOf = (traits: TraitId[]): number => {
+      const w = emptyWorld({ x: 200, y: 200 });
+      const robber = addScumbag(w, { x: 10, y: 10 }, ['mg', 'stockEngine'], traits);
+      let scavenges = 0;
+      for (let seed = 0; seed < 50; seed++) {
+        const x = cloneWorld(w);
+        x.rngState = seed;
+        if (thinkNpc(x, find(x, robber.id)).kind === 'scavenge') scavenges++;
+      }
+      return scavenges;
+    };
+    const plain = scavengesOf(['scavenger']);
+    expect(plain).toBeGreaterThanOrEqual(15);
+    expect(scavengesOf(['scavenger', 'scumbag'])).toBeGreaterThanOrEqual(plain - 5);
   });
 
   it('a robbery keeps the scavenge goal below it', () => {

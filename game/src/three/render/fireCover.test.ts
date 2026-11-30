@@ -11,6 +11,7 @@ import { VehicleView } from './vehicle';
 
 const CHASSIS = 'bus';
 const RISE_TOLERANCE = 0.1;
+const FIRST_LOOK_PART_ID = 'p902';
 
 function aloneOnDeck(defId: string) {
   const g = baseGrid(CHASSIS);
@@ -19,6 +20,7 @@ function aloneOnDeck(defId: string) {
       const { world, v } = bare(CHASSIS);
       if (!place(world, v, defId, null, x, y, 0)) continue;
       const item = v.items[v.items.length - 1];
+      if (item.kind === 'part') item.part.id = FIRST_LOOK_PART_ID;
       if (isMounted(CHASSIS, item)) return { v, item, floor: highestUnder(CHASSIS, cellRect(CHASSIS, itemCells(item))) };
     }
   }

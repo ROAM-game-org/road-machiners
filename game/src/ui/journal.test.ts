@@ -459,6 +459,144 @@ describe('journal screen', () => {
     expect(places.map((p) => p.all((n) => n.has('way-steps')).length)).toEqual([0, 1, 0]);
   });
 
+  const selectedRows = (root: FakeNode) => rowsOf(root).filter((n) => n.has('selected')).map((n) => n.attrs.get('data-contract'));
+  const openPlaces = (root: FakeNode) => placesOf(root).filter((p) => p.has('open'));
+  const twoSurveys = () => {
+    const w = emptyWorld();
+    const [a, b, c, d] = surveySites(TEST_MAP).slice(-4);
+    w.player.contracts = [{ ...surveyOf([a.id, b.id]), id: 'ct-a' }, { ...surveyOf([c.id, d.id], [{ found: true, done: true }, { found: false, done: false }]), id: 'ct-b' }];
+    return w;
+  };
+
+  it('focuses a held contract on Work from closed, selecting only its row', () => {
+    const w = emptyWorld();
+    w.player.contracts = [haul, claim()];
+    const { screen, root } = journalOf(w);
+    screen.close();
+
+    screen.focus('ct-1', false);
+
+    expect(screen.isOpen()).toBe(true);
+    expect(tabButtons(root)!.map((b) => b.has('on'))).toEqual([true, false, false, false]);
+    expect(selectedRows(root)).toEqual(['ct-1']);
+    expect(root.all((n) => n.className === 'journal-detail claim')).toHaveLength(1);
+  });
+
+  it('switches an open Journal from another tab to Work without closing it', () => {
+    const w = emptyWorld();
+    w.player.contracts = [haul];
+    w.player.notes = [{ id: 'wagonBowl', turn: 10 }];
+    const { screen, root } = journalOf(w);
+    tabButtons(root)!.find((b) => b.text().startsWith('Notes'))!.click();
+
+    screen.focus('ct-h', false);
+
+    expect(screen.isOpen()).toBe(true);
+    expect(tabButtons(root)!.map((b) => b.has('on'))).toEqual([true, false, false, false]);
+    expect(selectedRows(root)).toEqual(['ct-h']);
+  });
+
+  it('moves the selection and the open place to the contract focused last', () => {
+    const w = twoSurveys();
+    const { screen, root } = journalOf(w);
+
+    screen.focus('ct-a', false);
+    expect(selectedRows(root)).toEqual(['ct-a']);
+    screen.focus('ct-b', false);
+
+    expect(selectedRows(root)).toEqual(['ct-b']);
+    const open = openPlaces(root);
+    expect(open).toHaveLength(1);
+    expect(placesOf(root).indexOf(open[0])).toBe(3);
+  });
+
+  it('keeps the place already open when it belongs to the focused survey', () => {
+    const w = twoSurveys();
+    const { screen, root } = journalOf(w);
+    screen.focus('ct-a', false);
+    (placesOf(root)[1].children[0] as FakeNode).click();
+
+    screen.focus('ct-a', false);
+
+    expect(placesOf(root).indexOf(openPlaces(root)[0])).toBe(1);
+  });
+
+  it('opens no place when every place of the focused survey is done', () => {
+    const w = emptyWorld();
+    const [a, b] = surveySites(TEST_MAP).slice(-2);
+    w.player.contracts = [surveyOf([a.id, b.id], [{ found: true, done: true }, { found: true, done: true }])];
+    const { screen, root } = journalOf(w);
+
+    screen.focus('ct-s', false);
+
+    expect(openPlaces(root)).toHaveLength(0);
+    expect(selectedRows(root)).toEqual(['ct-s']);
+  });
+
+  it('moves the selection to a survey whose place head is opened', () => {
+    const w = twoSurveys();
+    const { screen, root } = journalOf(w);
+    screen.focus('ct-a', false);
+
+    (placesOf(root)[3].children[0] as FakeNode).click();
+
+    expect(selectedRows(root)).toEqual(['ct-b']);
+    expect(placesOf(root).indexOf(openPlaces(root)[0])).toBe(3);
+  });
+
+  it('selects a held contract of every kind', () => {
+    const w = emptyWorld();
+    w.player.contracts = everyKind();
+    const { screen, root } = journalOf(w);
+
+    for (const c of w.player.contracts) {
+      screen.focus(c.id, false);
+      expect(selectedRows(root)).toEqual([c.id]);
+    }
+  });
+
+  it('shows no selection after a close and a plain open', () => {
+    const w = emptyWorld();
+    w.player.contracts = [haul];
+    const { screen, root } = journalOf(w);
+    screen.focus('ct-h', false);
+
+    screen.close();
+    screen.toggle();
+
+    expect(selectedRows(root)).toEqual([]);
+  });
+
+  it('opens Work with no selection for a contract no longer held, and never gives it to a later one', () => {
+    const w = emptyWorld();
+    w.player.contracts = [haul];
+    const { screen, root } = journalOf(w);
+
+    screen.focus('ct-gone', false);
+    expect(selectedRows(root)).toEqual([]);
+    w.player.contracts = [{ ...haul, id: 'ct-gone' }];
+    w.turn += 1;
+    screen.render();
+
+    expect(selectedRows(root)).toEqual([]);
+  });
+
+  it('keeps the body scroll across a redraw on the same tab and resets it on a tab change', () => {
+    const w = emptyWorld();
+    w.player.contracts = [haul];
+    w.player.notes = [{ id: 'wagonBowl', turn: 10 }];
+    const { screen, root } = journalOf(w);
+    const body = () => root.all((n) => n.has('journal-body'))[0] as FakeNode & { scrollTop: number };
+    body().scrollTop = 120;
+
+    w.turn += 1;
+    screen.render();
+    expect(body().scrollTop).toBe(120);
+
+    tabButtons(root)!.find((b) => b.text().startsWith('Notes'))!.click();
+    expect(body().scrollTop).toBe(0);
+  });
+
   it('shows a surveyed place as a plain row, not a button', () => {
     const w = emptyWorld();
     const [a, b] = surveySites(TEST_MAP).slice(-2);

@@ -85,7 +85,23 @@ export class ModalScreens {
     const over = this.quest.isOpen() && screen.isOpen();
     screen.root.classList.toggle(OVER_SCENE, over);
     if (screen === this.journal) this.journal.render();
+    this.settle();
+  }
+
+  showContract(id: string): void {
+    this.closeAll(this.journal);
+    this.journal.focus(id, this.quest.isOpen());
     this.moved();
+    this.journal.revealFocus();
+    this.focusQuest();
+  }
+
+  private settle(): void {
+    this.moved();
+    this.focusQuest();
+  }
+
+  private focusQuest(): void {
     if (this.quest.isOpen() && !this.lookOver()) this.quest.focus();
   }
 

@@ -1,4 +1,4 @@
-import { artSet, pieceArt, pieceImage, type BakedMeta } from "./baked";
+import { artSet, pieceArt, pieceImage, preloadPieceArt, type BakedMeta } from "./baked";
 import { BAKED } from "./baked";
 import { bindAttr, say, textNode, unbindAttr, type TextAttr } from "../../text/language";
 import { concat, LINE_BREAK, type Msg, verbatim } from "../../text/msg";
@@ -228,9 +228,13 @@ export function kitPiece(name: keyof typeof PIECES, className: string): HTMLElem
   return el("span", { class: `kit-piece kit-${name} ${className}` }, pieceImage(PIECES[name], "plate-art"));
 }
 
+const SKIN_ART = { "--hud-keycap-art": "keycap-up", "--hud-keycap-down-art": "keycap-down", "--hud-keycap-lit-art": "keycapLit-up", "--hud-keycap-lit-down-art": "keycapLit-down", "--hud-keycap-red-art": "keycapRed-up", "--hud-keycap-red-down-art": "keycapRed-down", "--hud-frame-art": "frame", "--hud-screen-art": "screen", "--hud-tape-art": "tape", "--hud-input-art": "input", "--hud-knob-art": "knob", "--hud-knob-pointer-art": "knobPointer" };
+
+const KEYCAP_ART = Object.entries(SKIN_ART).filter(([name]) => name.startsWith("--hud-keycap")).map(([, file]) => file);
+
 export function paintSkin(root: HTMLElement = document.documentElement): void {
-  const art = { "--hud-keycap-art": "keycap-up", "--hud-keycap-down-art": "keycap-down", "--hud-keycap-lit-art": "keycapLit-up", "--hud-keycap-lit-down-art": "keycapLit-down", "--hud-keycap-red-art": "keycapRed-up", "--hud-keycap-red-down-art": "keycapRed-down", "--hud-frame-art": "frame", "--hud-screen-art": "screen", "--hud-tape-art": "tape", "--hud-input-art": "input", "--hud-knob-art": "knob", "--hud-knob-pointer-art": "knobPointer" };
-  for (const [name, file] of Object.entries(art)) root.style.setProperty(name, pieceArt(file));
+  for (const [name, file] of Object.entries(SKIN_ART)) root.style.setProperty(name, pieceArt(file));
+  void preloadPieceArt(KEYCAP_ART);
   frameVars(root, "--hud-truck-frame", { meta: BAKED.truck.desktop, part: "truck", inset: TRUCK_FRAME_INSET, cssWidth: TRUCK_CARD_CSS_W });
 }
 

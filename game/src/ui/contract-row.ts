@@ -47,9 +47,9 @@ function escortClock(w: World, c: Extract<Contract, { kind: "escort" }>, posted:
   return status ? el("span", { class: "price dim", title: t("contract.noDeadline") }, createIcon("clock"), status) : el("span", {});
 }
 
-export function heldContractRow(w: World, c: Contract): HTMLElement {
+export function heldContractRow(w: World, c: Contract, selected = false): HTMLElement {
   const title = el("span", {}, titleEl(c, dockSummary(c)), ...(c.kind === "survey" ? [SPACE, threatTag(surveyThreat(w, c), GROUND_WORDS)] : []), claimRivalMark(w, c));
-  return el("div", { class: "job held" }, CONTRACT_ICON[c.kind](), el("div", { class: "job-what" }, title), el("div", { class: "job-meta" }, heldClock(w, c), payEl(w, c)));
+  return el("div", { class: selected ? "job held selected" : "job held", "data-contract": c.id }, CONTRACT_ICON[c.kind](), el("div", { class: "job-what" }, title), el("div", { class: "job-meta" }, heldClock(w, c), payEl(w, c)));
 }
 
 function payEl(w: World, c: Contract): HTMLElement {
