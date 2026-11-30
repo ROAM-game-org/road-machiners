@@ -295,6 +295,7 @@ describe('panel placement', () => {
       placeWatch: { observe: (node: HTMLElement) => observed.push(node) },
       wantPortraits: () => {},
       info: { style: { display: '' } },
+      inspected: { endGesture: () => {} },
       ...extra,
     }) as Hud;
     hud.placeSide = (node?: HTMLElement | null) => {

@@ -29,6 +29,18 @@ describe("card gesture", () => {
     expect(gesture.up(1)).toBe(false);
   });
 
+  it("forgets a lost finger on cancel so the next touch pans instead of pinching", () => {
+    const { gesture, pans, zooms } = rig();
+    gesture.down(1, 100, 100);
+    gesture.move(1, 100 + TOUCH.slopPx + 5, 100);
+    gesture.cancel();
+    expect(gesture.active).toBe(false);
+    gesture.down(2, 50, 50);
+    expect(gesture.move(2, 50 + TOUCH.slopPx + 5, 50)).toBe(true);
+    expect(zooms).toEqual([]);
+    expect(pans.length).toBe(2);
+  });
+
   it("zooms by the ratio of finger distances and never aims after", () => {
     const { gesture, zooms } = rig();
     gesture.down(1, 100, 100);
