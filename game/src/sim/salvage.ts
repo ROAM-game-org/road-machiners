@@ -560,6 +560,11 @@ export function lootKindOf(stock: SalvageStock): LootKind | null {
   return isRoadWreck(stock) ? 'road' : null;
 }
 
+export function isFixedSpot(stock: SalvageStock): boolean {
+  const kind = lootKindOf(stock);
+  return kind === 'territory' || kind === 'offRoad' || kind === 'old';
+}
+
 export function lootValue(stock: SalvageStock): number {
   const parts = [...stock.parts, ...stock.hidden.parts].filter((p) => !isRelic(p)).reduce((sum, p) => sum + partValue(p), 0);
   const goodsValue = (goods: Record<string, number | undefined>) => Object.entries(goods).reduce((sum, [good, n]) => sum + (n ?? 0) * goodValue(good), 0);
