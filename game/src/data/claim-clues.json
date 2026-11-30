@@ -1336,43 +1336,15 @@
     "green-pit": "shop"
    }
   },
-  "old-hulks-tank-4972": {
-   "piece": null,
-   "offset": null,
-   "tiers": {
-    "bowl": "shop",
-    "nose": "shop",
-    "salvage-yard": "shop",
-    "granary": "shop",
-    "pump-station": "shop",
-    "dustwell": "shop",
-    "green-pit": "shop"
-   }
-  },
   "old-hulks-tank-4978": {
    "piece": null,
    "offset": null,
-   "tiers": {}
-  },
-  "old-hulks-tank-5009": {
-   "piece": null,
-   "offset": null,
-   "tiers": {}
-  },
-  "old-hulks-tank-5019": {
-   "piece": null,
-   "offset": null,
    "tiers": {
     "bowl": "shop",
-    "nose": "shop",
-    "salvage-yard": "shop",
-    "granary": "shop",
-    "pump-station": "shop",
-    "dustwell": "shop",
-    "green-pit": "shop"
+    "salvage-yard": "shop"
    }
   },
-  "old-hulks-tank-5027": {
+  "old-hulks-tank-5019": {
    "piece": null,
    "offset": null,
    "tiers": {
