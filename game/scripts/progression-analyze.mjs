@@ -24,6 +24,7 @@ const LOOT_GOALS = new Set(['scavenge', 'loot']);
 const LOOT_KINDS = ['road', 'territory', 'offRoad', 'old'];
 const mixBatch = new Map();
 const lootBatch = new Map();
+const aimBatch = new Map();
 const raiderBatch = { runs: 0, counts: Object.fromEntries(RAIDER_COUNTS.map((k) => [k, 0])), asks: new Map(), passes: new Map(), crewSizes: new Map() };
 
 const BROKE_BELOW = Math.min(ECONOMY.supplyPrice.fuel, ECONOMY.supplyPrice.supplies);
@@ -487,9 +488,19 @@ function snapStep(lines) {
 
 
 function noteLootRun(lines) {
+  noteLootAims(lines);
   for (const line of lines.filter((l) => l.trucks)) {
     for (const v of line.trucks.filter((t) => t.who !== 'player')) noteMix(v);
     if (line.loot) noteLoot(line);
+  }
+}
+
+function noteLootAims(lines) {
+  const who = new Map(lines.flatMap((l) => l.trucks ?? []).map((v) => [v.id, v.who]));
+  for (const aim of lines.flatMap((l) => l.aims ?? []).filter((a) => a.loot)) {
+    const kinds = aimBatch.get(who.get(aim.vehicle) ?? 'unknown') ?? new Map();
+    kinds.set(aim.loot, (kinds.get(aim.loot) ?? 0) + 1);
+    aimBatch.set(who.get(aim.vehicle) ?? 'unknown', kinds);
   }
 }
 
@@ -519,6 +530,8 @@ function printLootBatch() {
     const text = [...mix.base.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k} ${Math.round((100 * n) / mix.snaps)}%`).join(', ');
     console.log(`${who}: ${mix.snaps} snapshots, base goal ${text}; holding scavenge or loot ${Math.round((100 * mix.looting) / mix.snaps)}%`);
   }
+  if (aimBatch.size > 0) console.log('\n=== Loot aims by role and target (scavenge and loot goals taken, batch)');
+  for (const [who, kinds] of [...aimBatch.entries()].sort()) console.log(`${who}: ${[...kinds.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);
   if (lootBatch.size > 0) console.log('\n=== Loot left (mean stocks with loot / mean value per snapshot, by day, batch)');
   for (const [day, d] of [...lootBatch.entries()].sort((a, b) => a[0] - b[0])) {
     const text = LOOT_KINDS.map((k) => `${k} ${(d.kinds[k].stocks / d.samples).toFixed(1)} / ${Math.round(d.kinds[k].value / d.samples)}`).join('; ');

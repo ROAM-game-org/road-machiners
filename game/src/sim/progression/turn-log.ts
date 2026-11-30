@@ -86,7 +86,8 @@ function runField(world: World): { run?: string } {
 
 const SNAPSHOT_TURNS = 10;
 
-export type Aim = { vehicle: string; activity: string; target: string | null; reason: string };
+export type LootTarget = LootKind | 'pile' | 'truckWreck' | 'truck' | 'other';
+export type Aim = { vehicle: string; activity: string; target: string | null; reason: string; loot?: LootTarget };
 export type LootLeft = Record<LootKind, { stocks: number; value: number }>;
 export type WorldLine = { t: number; events?: GameEvent[]; aims?: Aim[]; money?: NpcLedger; trucks?: TruckSnap[]; loot?: LootLeft };
 export type TruckSnap = { id: string; who: string; faction: string; chassis: string; pos: [number, number]; speed: number; order: string | null; goals: string[]; money: number; fuel: number; sup: number; stranded: boolean; hp: number; states: string[]; style: RouteStyle; onRoad: boolean; roadGap: number };
@@ -116,7 +117,8 @@ function eventsField(events: readonly GameEvent[]): Pick<WorldLine, 'events'> {
   return events.length > 0 ? { events: [...events] } : {};
 }
 
-const AIMING: readonly (string | null)[] = ['flee', 'fight', 'sizeUp'];
+const AIMING: readonly (string | null)[] = ['flee', 'fight', 'sizeUp', 'scavenge', 'loot'];
+const LOOTING: readonly string[] = ['scavenge', 'loot'];
 
 export function aimsField(world: World, events: readonly GameEvent[]): Pick<WorldLine, 'aims'> {
   const aims = events.flatMap((e) => (e.t === 'activity' && AIMING.includes(e.activity) ? [aimOf(world, e.vehicle, e.activity!, e.reason)] : []));
@@ -125,7 +127,19 @@ export function aimsField(world: World, events: readonly GameEvent[]): Pick<Worl
 
 function aimOf(world: World, vehicleId: string, activity: string, reason: string): Aim {
   const top = world.vehicles.find((v) => v.id === vehicleId)?.brain?.goals.at(-1);
-  return { vehicle: vehicleId, activity, target: top?.targetId ?? null, reason };
+  const target = top?.targetId ?? null;
+  const aim: Aim = { vehicle: vehicleId, activity, target, reason };
+  const loot = LOOTING.includes(activity) ? lootTargetOf(world, target) : null;
+  return loot ? { ...aim, loot } : aim;
+}
+
+export function lootTargetOf(world: World, targetId: string | null): LootTarget | null {
+  if (targetId === null) return null;
+  if (world.vehicles.some((v) => v.id === targetId)) return 'truck';
+  const stock = world.salvage.find((s) => s.id === targetId);
+  if (!stock) return null;
+  if (stock.pile) return 'pile';
+  return lootKindOf(stock) ?? (stock.id.startsWith('wreck-') ? 'truckWreck' : 'other');
 }
 
 function moneyField(npcMoney: NpcLedger): Pick<WorldLine, 'money'> {
