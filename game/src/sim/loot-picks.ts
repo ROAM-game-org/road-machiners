@@ -5,7 +5,7 @@ import { recall } from './memory';
 import { createActivity, createSiteActivity } from './npc-activities';
 import { decide, holdFull, keepsWord, knownUnfit, lootTaken, npcProfile, salvageSitesAway } from './npc-decisions';
 import { chance, randInt } from './rng';
-import { backedOff, canReachSalvage, canTakeAny, canTakeFromTruck, oldSpotsNear, oldStockId, type OldSpotPick } from './salvage';
+import { backedOff, canReachSalvage, canTakeAny, canTakeFromTruck, isFixedSpot, oldSpotsNear, oldStockId, type OldSpotPick } from './salvage';
 import { isTerritory } from './sites';
 import { spotGoal, territoryAt, territorySpots } from './territory';
 import { inTowReach } from './tow';
@@ -15,7 +15,8 @@ import { canVehicleSee } from './vision';
 
 export function visibleSalvage(world: World, vehicle: Vehicle): SalvageStock[] {
   const stripped = strippedStocks(vehicle);
-  const visible = world.salvage.filter((stock) => seesSalvage(world, vehicle, stock, stripped));
+  const leaves = leavesFixedLoot(vehicle);
+  const visible = world.salvage.filter((stock) => seesSalvage(world, vehicle, stock, stripped, leaves));
   return visible.sort((a, b) => dist(vehicle.pos, a.pos) - dist(vehicle.pos, b.pos));
 }
 
@@ -34,15 +35,24 @@ function seesLoot(world: World, vehicle: Vehicle, id: string, pos: Vec): boolean
 }
 
 export function seesStock(world: World, vehicle: Vehicle, stock: SalvageStock): boolean {
-  return seesSalvage(world, vehicle, stock, strippedStocks(vehicle));
+  return seesSalvage(world, vehicle, stock, strippedStocks(vehicle), leavesFixedLoot(vehicle));
 }
 
 function strippedStocks(vehicle: Vehicle): ReadonlySet<string> {
   return new Set(recall(vehicle, 'stripped').map((m) => m.fact.stock));
 }
 
-function seesSalvage(world: World, vehicle: Vehicle, stock: SalvageStock, stripped: ReadonlySet<string>): boolean {
-  return !passesUpStock(vehicle, stock, stripped) && canVehicleSee(world, vehicle, stock.pos) && couldTakeFrom(world, vehicle, stock);
+export function leavesFixedLoot(vehicle: Vehicle): boolean {
+  const traits = vehicle.brain?.traits;
+  return traits !== undefined && traits.length > 0 && npcProfile(vehicle).fixedLoot === 'leave';
+}
+
+function leavesStock(leaves: boolean, stock: SalvageStock): boolean {
+  return leaves && isFixedSpot(stock);
+}
+
+function seesSalvage(world: World, vehicle: Vehicle, stock: SalvageStock, stripped: ReadonlySet<string>, leaves: boolean): boolean {
+  return !leavesStock(leaves, stock) && !passesUpStock(vehicle, stock, stripped) && canVehicleSee(world, vehicle, stock.pos) && couldTakeFrom(world, vehicle, stock);
 }
 
 function passesUpStock(vehicle: Vehicle, stock: SalvageStock, stripped: ReadonlySet<string>): boolean {
@@ -55,7 +65,8 @@ function couldTakeFrom(world: World, vehicle: Vehicle, stock: SalvageStock): boo
 
 export function takeableStocks(world: World, vehicle: Vehicle, stocks: readonly SalvageStock[]): SalvageStock[] {
   const stripped = strippedStocks(vehicle);
-  return stocks.filter((stock) => !passesUpStock(vehicle, stock, stripped) && couldTakeFrom(world, vehicle, stock));
+  const leaves = leavesFixedLoot(vehicle);
+  return stocks.filter((stock) => !leavesStock(leaves, stock) && !passesUpStock(vehicle, stock, stripped) && couldTakeFrom(world, vehicle, stock));
 }
 
 export function workableSpots(world: World, vehicle: Vehicle): SalvageStock[] {
