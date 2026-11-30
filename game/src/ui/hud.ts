@@ -730,6 +730,7 @@ export class Hud {
     this.inspectedId = v?.id ?? null;
     this.wantPortraits(w, v);
     if (!v) {
+      this.inspected.endGesture();
       this.info.style.display = "none";
       if (this.infoPlacedFor !== null) this.placeSide();
       this.infoPlacedFor = null;
