@@ -43,7 +43,8 @@ function strippedStocks(vehicle: Vehicle): ReadonlySet<string> {
 }
 
 export function leavesFixedLoot(vehicle: Vehicle): boolean {
-  return npcProfile(vehicle).fixedLoot === 'leave';
+  const traits = vehicle.brain?.traits;
+  return traits !== undefined && traits.length > 0 && npcProfile(vehicle).fixedLoot === 'leave';
 }
 
 function leavesStock(leaves: boolean, stock: SalvageStock): boolean {
