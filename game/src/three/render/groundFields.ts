@@ -248,7 +248,9 @@ function padUniforms(sites: readonly Site[], pixel: number) {
 function wearTexture(mask: PaintCanvas, t: Terrain): THREE.DataTexture {
   const seed = t.atlas.kind === "highway" ? t.atlas.seed : ICARUS_WEAR_SEED;
   const { runs, surface, seams } = roadBakeOf(t);
-  return linear(new THREE.DataTexture(paintRoadWear(mask, runs, surface, seams, seed), mask.size, mask.size, THREE.RGBAFormat));
+  const pixels = paintRoadWear(mask, runs, surface, seams, seed);
+  bakes.delete(t);
+  return linear(new THREE.DataTexture(pixels, mask.size, mask.size, THREE.RGBAFormat));
 }
 
 function maskTexture(c: PaintCanvas): THREE.CanvasTexture {

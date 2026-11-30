@@ -107,11 +107,12 @@ function sandFrom(spot: Spot, profile: Profile, side: 1 | -1): number {
 function patchField(spot: Spot, profile: Profile): number {
   const slot = Math.floor(spot.s / SLOT);
   let best = 0;
-  for (const patch of [...(profile.patches[slot] ?? []), ...(profile.patches[slot - 1] ?? [])]) {
-    const depth = Math.min(spot.s - patch.s0, patch.s1 - spot.s, spot.t - patch.t0, patch.t1 - spot.t);
-    const share = Math.min(Math.max((depth + PATCH_SOFT / 2) / PATCH_SOFT, 0), 1);
-    if (share > Math.abs(best)) best = patch.light ? share : -share;
-  }
+  for (const patches of [profile.patches[slot], profile.patches[slot - 1]])
+    for (const patch of patches ?? []) {
+      const depth = Math.min(spot.s - patch.s0, patch.s1 - spot.s, spot.t - patch.t0, patch.t1 - spot.t);
+      const share = Math.min(Math.max((depth + PATCH_SOFT / 2) / PATCH_SOFT, 0), 1);
+      if (share > Math.abs(best)) best = patch.light ? share : -share;
+    }
   return best;
 }
 
