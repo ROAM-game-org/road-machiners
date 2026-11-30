@@ -194,7 +194,7 @@ export function* drawnGroundPieces(newMask: () => PaintCanvas, t: Terrain, shelt
 type GroundLooks = { roadEdgeLine: boolean; driftFromGround: boolean; landforms: boolean };
 
 function groundKey(looks: GroundLooks): string {
-  return ["roads", ...Object.entries(looks).filter(([, on]) => on).map(([name]) => name)].join("|");
+  return ["", "roads", ...Object.entries(looks).filter(([, on]) => on).map(([name]) => name)].join("|");
 }
 
 export function drawGround(material: THREE.MeshLambertMaterial, ground: DrawnGround): void {
