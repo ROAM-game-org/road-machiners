@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Callable, NamedTuple, Optional
 from urllib.parse import urlsplit
 
+from .channel import is_channel_sender
 from .public_tools import SCHEMAS
 
 log = logging.getLogger(__name__)
@@ -101,7 +102,7 @@ def sender_of(message: dict) -> str:
 
 def is_skipped(message: dict, text: Optional[str]) -> bool:
     sender = message.get("from") or {}
-    if not text or not sender or sender.get("is_bot"):
+    if not text or not sender or sender.get("is_bot") or is_channel_sender(message):
         return True
     return "forward_origin" in message or "via_bot" in message or text.lstrip().startswith("/")
 
