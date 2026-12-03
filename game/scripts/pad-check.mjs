@@ -481,6 +481,42 @@ async function heldADragsAnItem(pad) {
   await pad.frames(3);
 }
 
+async function bMidDragPutsThePartBack(pad) {
+  const itemsOf = () => pad.page.evaluate(() => {
+    const w = window.__ROAM__.state;
+    return JSON.stringify(w.vehicles.find((v) => v.id === w.player.vehicleId).items);
+  });
+  const grab = async () => {
+    await pad.press('y');
+    await pad.frames(3);
+    const box = await pad.page.locator('.inventory-screen .inv-item[data-item-id]:not(.fixed):not(.mounted)').first().boundingBox();
+    if (!box) return pad.fail('the inventory shows no item to hold');
+    await pad.steerTo(box.x + box.width / 2, box.y + box.height / 2);
+    await pad.setButton('a', true);
+    await pad.page.waitForTimeout(900);
+    await pad.frames(2);
+    return true;
+  };
+  if (!(await grab())) return;
+  const before = await itemsOf();
+  if (!(await pad.page.locator('.inv-ghost').isVisible())) pad.fail('holding A on an item did not pick it up');
+  await pad.tilt([0.6, 0, 0, 0], 4);
+  await pad.press('b');
+  await pad.frames(2);
+  if (await pad.page.locator('.inv-ghost').count()) pad.fail('B mid-drag left the ghost of the held part on screen');
+  await pad.setButton('a', false);
+  await pad.frames(3);
+  if ((await itemsOf()) !== before) pad.fail('letting go of A after B mid-drag changed the truck');
+  if (!(await grab())) return;
+  if (!(await pad.page.locator('.inv-ghost').isVisible())) pad.fail('after closing mid-drag, holding A on the reopened inventory did not pick the part up');
+  await pad.tilt([0.6, 0, 0, 0], 6);
+  await pad.setButton('a', false);
+  await pad.frames(3);
+  if (await pad.page.locator('.inv-ghost').count()) pad.fail('after closing mid-drag, letting go of A did not drop the part');
+  await pad.press('b');
+  await pad.frames(3);
+}
+
 async function partTipClosesWhenTheReticleLeaves(pad) {
   const box = await pad.page.locator('.truck-stack .condition-hit').boundingBox();
   const tip = pad.page.locator('.truck-stack .condition-tip');
@@ -525,7 +561,7 @@ async function termTipOpensUnderTheReticle(pad) {
   await pad.page.evaluate(() => document.querySelector('#term-fixture').remove());
 }
 
-const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialKeepsThePickAsTheStickReturns, radialHonks, dpadStepsSpeed, tipClosesWhenTheReticleLeavesForTheWorld, termTipOpensUnderTheReticle, partTipClosesWhenTheReticleLeaves, radialShowsJournal, dpadZoomsTheMap, driftingTargetsLeaveTheReticle, yOpensInventory, shouldersStepThePanelTabs, keysOpenThePanelOnTheirTabs, heldADragsAnItem, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
+const STEPS = [startsPadMode, bClosesTipFirst, menuButtonOpensMenu, saveLandsOnFirstSlot, radialSwitchesLights, radialKeepsThePickAsTheStickReturns, radialHonks, dpadStepsSpeed, tipClosesWhenTheReticleLeavesForTheWorld, termTipOpensUnderTheReticle, partTipClosesWhenTheReticleLeaves, radialShowsJournal, dpadZoomsTheMap, driftingTargetsLeaveTheReticle, yOpensInventory, shouldersStepThePanelTabs, keysOpenThePanelOnTheirTabs, heldADragsAnItem, bMidDragPutsThePartBack, menuReachesHelp, optionsKeepsTheReticle, aSetsRoute, rtPlaysTurn, mouseLeavesPadMode, wakingPressOnlyWakes, leavingReleasesTurn];
 
 async function bClosesTipFirst(pad) {
   const tip = pad.page.locator('.panel.tip');

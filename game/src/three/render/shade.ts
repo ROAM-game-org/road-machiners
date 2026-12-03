@@ -9,6 +9,7 @@ import { inShade, shadeCasters, sunAt, sunHeatAt, type Sun } from '../../sim/sun
 import type { PlayClock } from '../play-clock';
 import { groundUvPerMeter } from './terrain';
 import { placeInWorld } from './worldPlace';
+import { graphics } from '../../ui/graphics-settings';
 import { heightAt } from '../../sim/terrain';
 import type { Obstacle, World } from '../../sim/types';
 
@@ -107,6 +108,7 @@ export class ShadeView {
     this.mesh.onBeforeRender = () => {
       this.haze.hazeTime.value = play.nowMs() / 1000;
     };
+    graphics().clouds.subscribe(() => this.showHaze(this.lastHaze));
     this.hazeMask.unpackAlignment = 1;
     this.hazeMask.magFilter = THREE.LinearFilter;
     this.hazeMask.minFilter = THREE.LinearFilter;
@@ -139,6 +141,15 @@ export class ShadeView {
     else this.job = newJob(world);
   }
 
+  private lastHaze: Uint8Array = new Uint8Array(SIDE * SIDE);
+
+  private showHaze(cells: Uint8Array): void {
+    this.lastHaze = cells;
+    if (graphics().clouds.value() === 'light') this.hazeCells.fill(0);
+    else this.hazeCells.set(cells);
+    this.hazeMask.needsUpdate = true;
+  }
+
   advance(): void {
     const job = this.job;
     if (!job) return;
@@ -149,7 +160,7 @@ export class ShadeView {
     const alpha = this.mesh.geometry.getAttribute('alpha') as THREE.BufferAttribute;
     (pos.array as Float32Array).set(job.pos);
     (alpha.array as Float32Array).set(job.alpha);
-    this.hazeCells.set(job.haze);
+    this.showHaze(job.haze);
     pos.needsUpdate = true;
     alpha.needsUpdate = true;
     this.haze.hazeOrigin.value.set(job.x0 * S, job.y0 * S);
@@ -186,7 +197,7 @@ function computeRow(job: ShadeJob, j: number): void {
     job.pos[k * 3] = x * S;
     job.pos[k * 3 + 1] = heightAt(world.terrain, x, y) * S + LIFT;
     job.pos[k * 3 + 2] = y * S;
-    const look = Math.hypot(x - me.x, y - me.y) <= REACH && sun ? cornerLook(world, x, y, sun, casters) : { shade: 0, haze: 0 };
+    const look = (x - me.x) ** 2 + (y - me.y) ** 2 <= REACH * REACH && sun ? cornerLook(world, x, y, sun, casters) : { shade: 0, haze: 0 };
     job.alpha[k] = look.shade;
     job.haze[k] = look.haze;
   }

@@ -1,3 +1,4 @@
+import { roadClassWidth } from "../src/data/roads.ts";
 import { REGION } from '../src/data/region.ts';
 import { HOLLOW, SUNWARD, hollowTurn } from '../src/data/sunward.ts';
 import { TERRAIN } from '../src/data/terrain.ts';
@@ -65,7 +66,7 @@ function rideFacts(from, path) {
     for (let k = 0; k < n; k++) {
       const p = { x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n };
       length += Math.hypot(b.x - a.x, b.y - a.y) / n;
-      if (atlas.roadIndex.nearestWithin(p.x, p.y, REGION.roadWidth) <= REGION.roadWidth) onRoad += Math.hypot(b.x - a.x, b.y - a.y) / n;
+      if (atlas.roadIndex.nearestWithin(p.x, p.y, roadClassWidth("road")) <= roadClassWidth("road")) onRoad += Math.hypot(b.x - a.x, b.y - a.y) / n;
       for (const s of inhabited) closest.set(s.id, Math.min(closest.get(s.id), siteGap(s, p)));
     }
   }

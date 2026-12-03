@@ -112,6 +112,18 @@ export class ModalScreens {
   pressTab(tab: PanelTab): void {
     if (this.shownTab() === tab) this.closeAll(null);
     else this.showTab(tab);
+    this.focusQuest();
+  }
+
+  showContract(id: string): void {
+    this.closeAll(this.journal);
+    this.journal.focus(id, this.quest.isOpen());
+    this.moved();
+    this.journal.revealFocus();
+    this.focusQuest();
+  }
+
+  private focusQuest(): void {
     if (this.quest.isOpen() && !this.lookOver()) this.quest.focus();
   }
 

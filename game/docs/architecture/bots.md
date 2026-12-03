@@ -65,6 +65,7 @@ The sprinter turns auto fire off, drives ahead to the next yard through road poi
 ## Reading a run
 
 - Each bot writes the logs described in [Tools](../tools.md#progression-bots).
+- `progression:analyze` ends a batch with the activity mix by role and the loot left per place kind. Read them before and after a change to NPC weights or loot: a scavenger holding a `scavenge` or `loot` goal in about half its snapshots is the intended mix, and the loot left per place kind shows what the player finds.
 - A Chaos Highway run drives on after its outpost services, so it plays on the generated highway, through its hazard scenes, whose windows move at each outpost.
 - A Chaos Highway run also writes `<name>.run.jsonl`. It holds each group as it spawns, each outpost reached with its pay and the truck condition, the player kit as it leaves each outpost, every beaten group truck, and the trucks ranked by damage dealt at a lost run.
 - `npm run escort:report` judges the run logs against the checks in `src/sim/progression/escort-report.ts`. The play check fails the whole report as VOID when the escort did not fight, since a bot that does not play measures nothing.

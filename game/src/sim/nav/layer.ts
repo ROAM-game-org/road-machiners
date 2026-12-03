@@ -1,6 +1,7 @@
 
 import { CHASSIS } from '../../data/chassis';
 import { REGION } from '../../data/region';
+import { ROAD_CLASSES, roadClassWidth } from '../../data/roads';
 import { NPC_BEHAVIOR } from '../../data/npcs';
 import { timed } from '../../perf';
 import { BREAKABLE } from '../../data/rules';
@@ -15,8 +16,10 @@ import { isTerritory, siteGap, type Site } from '../sites';
 import type { Vec } from '../vec';
 import { CellPages } from '../cell-pages';
 import { ObstacleBuckets, type Blocker } from './buckets';
-import { buildPieces, cellOfFine, cellWindow, ensureAll, ensureCell, ensureFine, loadPieces, newGrid, pieceTable, regionAt, type CellGrid, type CellSource, type PieceTable, type Window } from './cells';
+import { buildPieces, cellOfFine, cellWindow, ensureAll, ensureFine, finishPendingCells, loadPieces, newGrid, pieceTable, regionAt, stepCell, type CellGrid, type CellSource, type PieceTable, type Window } from './cells';
 import { ObstacleCache } from './obstacle-cache';
+
+const SITE_ROAD_REACH = roadClassWidth('road');
 
 export const CELL = 0.5;
 export const CLEARANCE = 0.4;
@@ -169,12 +172,12 @@ function bySiteTiles(size: number, sites: readonly Site[]): Uint8Array {
   const near = new Uint8Array(size * size);
   const p = { x: 0, y: 0 };
   for (const s of sites) {
-    const box = siteBox(s, REGION.roadWidth + 1);
+    const box = siteBox(s, SITE_ROAD_REACH + 1);
     for (let y = Math.max(0, box.y0); y <= Math.min(size - 1, box.y1); y++)
       for (let x = Math.max(0, box.x0); x <= Math.min(size - 1, box.x1); x++) {
         p.x = x + 0.5;
         p.y = y + 0.5;
-        if (siteGap(s, p) < REGION.roadWidth) near[y * size + x] = 1;
+        if (siteGap(s, p) < SITE_ROAD_REACH) near[y * size + x] = 1;
       }
   }
   return near;
@@ -368,6 +371,7 @@ function fillCell(layer: NavLayer, cell: number): void {
 }
 
 function restampCostly(layer: NavLayer, statics: StaticSet): void {
+  finishPendingCells(layer.cells);
   const was = layer.statics;
   layer.statics = statics;
   layer.id = nextLayerId++;
@@ -492,7 +496,7 @@ function rulesKey(t: Terrain): number {
   const atlas = atlasOf(t);
   const nav = REGION.navigation;
   const sites = atlasSites(atlas).map((s) => [s.id, s.pos.x, s.pos.y, s.radius]);
-  return hash32(portableJson({ CELL, CLEARANCE, COARSE, SIDE, MAX_GROW, nav: [nav.offRoadCost, nav.slopeCost], road: REGION.roadWidth, terrain: TERRAIN, types: TERRAIN_TYPES, cost: BREAKABLE.routeCost, sites, decks: atlas.decks.boxes }));
+  return hash32(portableJson({ CELL, CLEARANCE, COARSE, SIDE, MAX_GROW, nav: [nav.offRoadCost, nav.slopeCost], roads: ROAD_CLASSES, terrain: TERRAIN, types: TERRAIN_TYPES, cost: BREAKABLE.routeCost, sites, decks: atlas.decks.boxes }));
 }
 
 function summaryHeader(t: Terrain, map: string, radii: number[]): SummaryHeader {
@@ -651,8 +655,7 @@ function buildNearest(layer: NavLayer, center: Vec, until: number, limit: number
   for (let ring = 0; ring <= Math.min(limit, g.m - 1); ring++)
     for (const cell of ringCells(g.m, cx, cy, ring)) {
       if (g.built[cell] === 1) continue;
-      if (performance.now() >= until) return false;
-      ensureCell(layer.cells, cell);
+      if (performance.now() >= until || !stepCell(layer.cells, cell, until)) return false;
     }
   return true;
 }

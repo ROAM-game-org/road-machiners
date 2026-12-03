@@ -144,6 +144,7 @@
   --cond-pad: var(--space-6);
   --cond-panel: rgba(0, 0, 0, 0.3);
   --cond-blur: 6px;
+  --cond-panel-flat: rgba(0, 0, 0, 0.55);
   --cond-edge: #0b0c0d;
   --cond-meter-w: 40px;
   --cond-body-filter: brightness(0.5) drop-shadow(1px 0 0 var(--cond-edge)) drop-shadow(-1px 0 0 var(--cond-edge)) drop-shadow(0 1px 0 var(--cond-edge)) drop-shadow(0 -1px 0 var(--cond-edge));

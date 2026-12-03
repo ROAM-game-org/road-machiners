@@ -232,7 +232,8 @@ export function drawnArmorPlacement(v: Pick<Vehicle, 'chassisId' | 'items'>, ite
   const def = partDef(item.part.defId);
   if (!isRam(def)) return at;
   const side = armorSide(v, item);
-  fitRamToBumper(at, box, body, side, unitBody(v.chassisId, unit).wheelY - PHYSICS.truck.suspensionRest);
+  const hull = unitBody(v.chassisId, unit);
+  fitRamToBumper(at, box, body, side, hull.wheelY - PHYSICS.truck.settledSuspension, hull.wheelRadius);
   clearPlates(at, box, platesBehind(v, item, body), side);
   return at;
 }

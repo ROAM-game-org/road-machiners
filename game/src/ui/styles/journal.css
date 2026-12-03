@@ -96,6 +96,12 @@
 .journal-screen .job.held .job-what {
   font: 700 var(--text-body) / 1.35 var(--font-ui);
 }
+#ui .journal-screen .job.held.selected :is(.tag, .price, .price *, .dim, .good, .bad) {
+  color: inherit;
+  border-color: currentColor;
+  box-shadow: none;
+  text-shadow: none;
+}
 .journal-detail.survey {
   display: grid;
   grid-template-columns: minmax(0, 1fr) max-content max-content;

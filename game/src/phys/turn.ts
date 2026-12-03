@@ -17,7 +17,7 @@ import { playerVehicle } from '../sim/damage';
 import { advanceFar, isNear, settleWoken } from '../sim/far';
 import { setThinning } from '../sim/fidelity';
 import { applyContactCrash, applyGroundCrash, applyLanding } from '../sim/crash-contact';
-import { tearLine } from '../sim/harpoon';
+import { onLine, tearLine } from '../sim/harpoon';
 import { breakProp } from '../sim/salvage';
 import { isOnRope } from '../sim/tow';
 import { burnFuel } from '../sim/resources';
@@ -25,7 +25,7 @@ import { setDown, settleSetSpeed } from '../sim/steering';
 import { clearanceFor } from '../sim/clearance';
 import type { MoveOrder, Obstacle, Pose, Vehicle, World } from '../sim/types';
 import { angleDiff, dist, lerp, type Vec } from '../sim/vec';
-import { seenPropTiles, visibleTiles } from '../sim/vision';
+import { inSortedTiles, seenPropTilesFrom, visibleTileList } from '../sim/vision';
 import { bodyState, buildDrive, GROUND, isLifted, captureDrive, freeDrive, initPhysics, restoreDrive, restWheels, simulateSteps, simulateTurn, syncDrive, toTilesPerTurn, trailFrames, TURN_STEPS, type Drive, type DriveSnapshot, type TurnResult, type VehicleResult } from './drive';
 import { frameBend, headingOf, toMap, type TurnFrames, type VehicleFrame, type WheelFrame } from './frames';
 import { bendField, checkBend, heldBend, poseOf } from '../sim/rig';
@@ -62,9 +62,9 @@ export function sightAlong(world: World, points: readonly Vec[]): LiveSight {
     }
     from = at;
     sight.steps.push(k);
-    const visible = visibleTiles(world, at);
-    sight.tiles.push([...visible].sort((a, b) => a - b));
-    sight.props.push(seenPropTiles(world, at, visible));
+    const { tiles, frame } = visibleTileList(world, at);
+    sight.tiles.push(tiles);
+    sight.props.push(seenPropTilesFrom(world, at, frame, inSortedTiles(tiles)));
   });
   return sight;
 }
@@ -463,6 +463,7 @@ function heldTurn(w: World, r: TurnResult, v: Vehicle, s: ReturnType<typeof body
   const started = (v.strandedTurns ?? 0) > 0;
   if (started !== (v.strandedAt !== undefined)) throw new Error(`Vehicle ${v.id} has a stranded count without an anchor, or an anchor without a count`);
   if (v.strandedAt && dist(v.pos, v.strandedAt) >= RULES.stranded.reach) return false;
+  if (onLine(w, v.id)) return false;
   if (!s.upright || hangsOffGround(w, r, v)) return true;
   if (!unmetOrder(v, r.results[v.id])) return false;
   return started || isHung(last) || isPinned(w, v, r.results[v.id]);

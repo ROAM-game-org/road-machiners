@@ -44,7 +44,7 @@ describe('held contract line', () => {
       points: [{ site: first.id, found: true, done: true }, { site: second.id, found: true, done: false }, { site: third.id, found: false, done: false }],
     };
 
-    const line = heldContractLine(emptyWorld(), contract) as unknown as FakeNode;
+    const line = heldContractLine(emptyWorld(), contract, () => {}) as unknown as FakeNode;
 
     expect(line.text()).toContain('Survey');
     expect(line.text()).toContain('1 of 3 surveyed');
@@ -61,13 +61,13 @@ describe('held contract line', () => {
     });
     const order: Contract = { id: 'c1', kind: 'procure', shop: 'bowl', good: 'salt', units: 5, cratePay: 10, reward: 1, deadline: 100, window: 100, tier: 1 };
 
-    const line = heldContractLine(emptyWorld(), order) as unknown as FakeNode;
+    const line = heldContractLine(emptyWorld(), order, () => {}) as unknown as FakeNode;
 
     expect(line.text()).toContain('Bring 5 crates of Salt to Bowl');
     expect(line.text()).toContain(' left');
   });
 
-  it('toasts the found place and completed survey, while keeping a surveyed place in the log', () => {
+  it('keeps a found, a surveyed and a finished survey in the log without a toast', () => {
     const w = emptyWorld();
     const [site] = surveySites(TEST_MAP);
     const contract: Contract = {
@@ -89,9 +89,9 @@ describe('held contract line', () => {
 
     hud.pushEvents(w);
 
-    expect(toasts).toHaveLength(2);
-    expect(toasts[0]).toBe(`This is the ${site.type} Bowl asked about.`);
-    expect(toasts[1]).toContain('Survey done: report at Bowl');
+    expect(toasts).toHaveLength(0);
+    expect(logged.some((text) => text.includes('Survey done: report at Bowl'))).toBe(true);
+    expect(logged).toContain(`This is the ${site.type} Bowl asked about.`);
     expect(logged).toContain(`${site.type.charAt(0).toUpperCase()}${site.type.slice(1)} surveyed, 1 of 1`);
   });
 });
@@ -295,6 +295,7 @@ describe('panel placement', () => {
       placeWatch: { observe: (node: HTMLElement) => observed.push(node) },
       wantPortraits: () => {},
       info: { style: { display: '' } },
+      inspected: { endGesture: () => {} },
       ...extra,
     }) as Hud;
     hud.placeSide = (node?: HTMLElement | null) => {

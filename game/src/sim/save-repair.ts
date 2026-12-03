@@ -28,6 +28,7 @@ import { isPerkId } from './progress';
 import { modeRules } from './settings';
 import { endState, STATE_KINDS, settleStates } from './states';
 import { DECKS } from './bridge';
+import { fitLoadedWeather } from './weather';
 import type { Call, CallVar, CallVars, Cue, DirectionStep, LeaveCue, RoadName, GridItem, Job, NpcActivity, NpcState, OutpostFacts, PartInstance, RefitJob, RefitPickup, SalvageStock, Vehicle, World, XpSource } from './types';
 import { carryHp, maxHp } from './wear';
 import { wornReload } from './utility';
@@ -56,6 +57,7 @@ export function repairContent(world: World): void {
   fitRoadNews(world);
   fitSites(world);
   fitWaves(world);
+  fitLoadedWeather(world);
   releaseGoneHolders(world);
 }
 

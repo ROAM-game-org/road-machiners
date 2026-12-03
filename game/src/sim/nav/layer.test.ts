@@ -1,3 +1,4 @@
+import { roadClassHalf } from "../../data/roads";
 import { describe, expect, it } from 'vitest';
 import { PHYSICS } from '../../data/physics';
 import { BROKEN_WING, BROKEN_WING_POINT, REGION } from '../../data/region';
@@ -194,7 +195,7 @@ describe('prop footprints', () => {
     const hoop = w.obstacles.find((o) => o.kind === 'landmark' && o.look === 'shipWing');
     if (hoop === undefined) throw new Error('The baked map has no hoop');
     const roof = propBoxes(hoop).filter((b) => b.z0 >= PHYSICS.truckClearance);
-    const open = REGION.roadWidth / 2 - radius - CLEARANCE;
+    const open = roadClassHalf("road") - radius - CLEARANCE;
     for (const along of [-1, 0, 1]) {
       for (const across of [-open, 0, open]) {
         const spot = center(BROKEN_WING_POINT(BROKEN_WING.hoopAt + along, across));

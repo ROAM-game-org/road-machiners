@@ -197,6 +197,7 @@ export const SCREENS: Translation<typeof EN> = {
   'hud.driverHealth': 'Здоровье водителя',
   'hud.driverMarked': 'Водитель !',
   'hud.journal': 'Журнал',
+  'hud.openInJournal': 'Открыть в журнале',
   'hud.driver': 'Водитель',
   'hud.inventoryTitle': 'Грузовик',
   'hud.inventoryLabel': 'Открыть инвентарь грузовика',

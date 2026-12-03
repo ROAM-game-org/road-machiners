@@ -38,6 +38,7 @@ ARCH_SEGMENTS = 8  # straight edges around each arch, for the low-poly look
 ROUND_ARCH_SEGMENTS = 16  # straight edges around an arch that should read round over a round wheel
 FLARE = 0.09  # radial width of the dark fender flare around an arch
 DOOR_GAP = 0.25
+SETTLED_SUSPENSION = 0.25  # PHYSICS.truck.settledSuspension: where a parked truck's hub hangs, so the lowest the ground can reach under a model
 SUSPENSION_REST = 0.4  # PHYSICS.truck.suspensionRest: the wheel hub hangs this far below the wheel mount
 
 

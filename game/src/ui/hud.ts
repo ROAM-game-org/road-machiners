@@ -1,9 +1,8 @@
 
-import { widenShortCard } from "./card-room";
 import { keyPress } from './control-sound';
 import { ESCAPE, keyTip, RECENTER_KEY, touchMode } from "./input-mode";
 import { LOOK_OVER } from "../data/npcs";
-import { uiSize } from "./ui-size";
+import { uiSize, widenShortCard } from "./ui-size";
 import { escortStatus, type EscortContract } from "../sim/escort-job";
 import { callError, DialoguePanel, type DialogueHost } from "./dialogue";
 import { markError } from "../sim/detect";
@@ -171,6 +170,7 @@ type HudActions = {
   openInventory: () => void;
   openCharacter: () => void;
   openJournal: () => void;
+  openContract: (id: string) => void;
   openMap: () => void;
   toggleManual: () => void;
   toggleOverdrive: () => void;
@@ -544,7 +544,7 @@ export class Hud {
     replaceChanged(
       this.contracts,
       panelHead(t("hud.contracts")),
-      screen(...w.player.contracts.map((c) => heldContractLine(w, c)), ...(guard ? [guardLine(w, guard.merc, guard.turnsLeft)] : [])),
+      screen(...w.player.contracts.map((c) => heldContractLine(w, c, (id) => this.actions.openContract(id))), ...(guard ? [guardLine(w, guard.merc, guard.turnsLeft)] : [])),
     );
   }
 
@@ -732,6 +732,7 @@ export class Hud {
     this.inspectedId = v?.id ?? null;
     this.wantPortraits(w, v);
     if (!v) {
+      this.inspected.endGesture();
       this.info.style.display = "none";
       if (this.infoPlacedFor !== null) this.placeSide();
       this.infoPlacedFor = null;
@@ -828,11 +829,11 @@ function shownWork(action: ContextAction | null, work: Work | null): Work | null
   return action && !action.hint && !blocks ? null : work;
 }
 
-export function heldContractLine(w: World, c: Contract): HTMLElement {
+export function heldContractLine(w: World, c: Contract, open: (id: string) => void): HTMLElement {
   const survey = c.kind === 'survey' && !isMet(c);
   return el(
-    'div',
-    { class: 'contract-line' },
+    'button',
+    { type: 'button', class: 'contract-line', 'data-contract': c.id, title: t('hud.openInJournal'), onclick: (e: Event) => { (e.currentTarget as HTMLElement | null)?.blur(); open(c.id); } },
     el('span', {}, survey ? contractSummary(c) : dockSummary(c), survey ? el('span', { class: 'dim' }, SPACE, surveyProgress(c), ...surveyClueLines(c)) : null, claimRivalMark(w, c)),
     c.kind === 'escort' && !isMet(c) ? escortLine(w, c) : heldClockCell(w, c),
   );

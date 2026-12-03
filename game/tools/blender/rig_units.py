@@ -21,16 +21,11 @@ def bounds(kit: Kit) -> tuple[Vector, Vector]:
 
 
 def check_unit(kit: Kit, name: str, front: float, back: float, width: float, ground: float) -> None:
-    """Raises when the unit leaves its stretch of the straight rig frame, its width, or does not stand on the ground."""
+    """Raises when the unit leaves its stretch of the straight rig frame or its width, or reaches below the settled ground. The game draws every tire, so the model has none."""
     lo, hi = bounds(kit)
     print(f"{name} bounds x {lo.x:.3f}..{hi.x:.3f} y {lo.y:.3f}..{hi.y:.3f} z {lo.z:.3f}..{hi.z:.3f}")
-    if abs(hi.x - front) > 0.01 or abs(lo.x - back) > 0.01 or abs(hi.y - lo.y - width) > 0.01 or abs(lo.z - ground) > 0.01:
-        raise RuntimeError(f"{name} spans x {lo.x:.3f}..{hi.x:.3f}, {hi.y - lo.y:.3f} m across from z {lo.z:.3f}, not {back}..{front}, {width} m from {ground}")
-
-
-def unit_wheels(name: str, wheels: int, expected: int, rig_total: int) -> None:
-    if wheels != expected:
-        raise RuntimeError(f"{name} draws {wheels} wheels, not {expected}: with the game's wheels the rig must show {rig_total}")
+    if abs(hi.x - front) > 0.01 or abs(lo.x - back) > 0.01 or abs(hi.y - lo.y - width) > 0.01 or lo.z < ground - 0.01:
+        raise RuntimeError(f"{name} spans x {lo.x:.3f}..{hi.x:.3f}, {hi.y - lo.y:.3f} m across from z {lo.z:.3f}, not {back}..{front}, {width} m, or reaches below the settled ground at {ground}")
 
 
 def move_to_origin(kit: Kit, origin: float) -> None:

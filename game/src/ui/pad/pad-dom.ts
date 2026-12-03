@@ -207,11 +207,21 @@ function loseCapture(id: number): void {
   const holder = captured.get(id);
   if (!holder) return;
   captured.delete(id);
-  holder.dispatchEvent(new PointerEvent("lostpointercapture", { bubbles: true, composed: true, pointerId: id, pointerType: id === PAD_POINTER_ID ? "touch" : "mouse", isPrimary: true }));
+  const reach: EventTarget = holder.isConnected ? holder : document;
+  reach.dispatchEvent(new PointerEvent("lostpointercapture", { bubbles: true, composed: true, pointerId: id, pointerType: id === PAD_POINTER_ID ? "touch" : "mouse", isPrimary: true }));
+}
+
+function holderOf(id: number): Element | null {
+  const holder = captured.get(id) ?? null;
+  if (holder && !holder.isConnected) {
+    loseCapture(id);
+    return null;
+  }
+  return holder;
 }
 
 function receiver(id: number, at: Point): Element {
-  return captured.get(id) ?? under(at);
+  return holderOf(id) ?? under(at);
 }
 
 function pointer(type: string, at: Point, init: PointerEventInit): PointerEvent {
@@ -296,12 +306,12 @@ export class PadDrag {
       surface.dispatchEvent(pointer("pointerdown", this.at, { pointerType: "mouse", pointerId: DRAG_POINTER_ID, button: 2, buttons: 2 }));
     }
     this.at = { x: this.at.x + dx, y: this.at.y + dy };
-    (captured.get(DRAG_POINTER_ID) ?? window).dispatchEvent(pointer("pointermove", this.at, { pointerType: "mouse", pointerId: DRAG_POINTER_ID, button: -1, buttons: 2 }));
+    (holderOf(DRAG_POINTER_ID) ?? window).dispatchEvent(pointer("pointermove", this.at, { pointerType: "mouse", pointerId: DRAG_POINTER_ID, button: -1, buttons: 2 }));
   }
 
   end(): void {
     if (!this.at) return;
-    (captured.get(DRAG_POINTER_ID) ?? window).dispatchEvent(pointer("pointerup", this.at, { pointerType: "mouse", pointerId: DRAG_POINTER_ID, button: 2, buttons: 0 }));
+    (holderOf(DRAG_POINTER_ID) ?? window).dispatchEvent(pointer("pointerup", this.at, { pointerType: "mouse", pointerId: DRAG_POINTER_ID, button: 2, buttons: 0 }));
     loseCapture(DRAG_POINTER_ID);
     this.at = null;
   }

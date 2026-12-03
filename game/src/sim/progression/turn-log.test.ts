@@ -1,10 +1,12 @@
+import { ROAD_CLASS_MAX_HALF } from "../../data/roads";
 import { REGION } from '../../data/region';
 import { describe, expect, it } from 'vitest';
 import { tileAt } from '../terrain';
 import { addVehicle, editableTerrain, emptyWorld, npcBrain } from '../testkit';
 import { NPCS } from '../../data/npcs';
 import type { GameEvent, World } from '../types';
-import { measuredRewardTurns, searchEffort, worldLine, type TruckSnap, type TurnLine } from './turn-log';
+import { emptyHidden } from '../salvage';
+import { measuredRewardTurns, lootTargetOf, searchEffort, worldLine, type TruckSnap, type TurnLine } from './turn-log';
 import { EFFORT } from '../../data/market';
 
 function sandWithOneRoadTile(): World {
@@ -38,7 +40,7 @@ describe('world log snapshot', () => {
     const w = sandWithOneRoadTile();
     const [a, b] = REGION.roads[0];
     const len = Math.hypot(b.x - a.x, b.y - a.y);
-    const at = (gap: number) => ({ x: a.x - ((b.y - a.y) / len) * (REGION.roadWidth / 2 + gap), y: a.y + ((b.x - a.x) / len) * (REGION.roadWidth / 2 + gap) });
+    const at = (gap: number) => ({ x: a.x - ((b.y - a.y) / len) * (ROAD_CLASS_MAX_HALF + gap), y: a.y + ((b.x - a.x) / len) * (ROAD_CLASS_MAX_HALF + gap) });
     const on = addVehicle(w, 'scrapjaw', 'buggy', [], { ...a });
     const near = addVehicle(w, 'scrapjaw', 'buggy', [], at(8));
     const far = addVehicle(w, 'scrapjaw', 'buggy', [], at(60));
@@ -91,5 +93,48 @@ describe('raider aims in the world log', () => {
     const events: GameEvent[] = [{ t: 'activity', vehicle: raider.id, previous: 'raid', activity: 'muster', reason: 'musterCrew' }];
 
     expect(worldLine(w, events)?.aims).toBeUndefined();
+  });
+});
+
+describe('loot aims in the world log', () => {
+  it('tags a scavenge aim with the kind of what it targets', () => {
+    const w = sandWithOneRoadTile();
+    const empty = { goods: {}, parts: [], fuel: 0, supplies: 0 };
+    const stock = (id: string, extra = {}) => ({ id, pos: { x: 50, y: 40 }, radius: 1, hidden: emptyHidden(), ...empty, ...extra });
+    w.salvage = [stock('old-hulks-x1'), stock('wreck-truck7'), stock('wreck12'), stock('pile-1', { pile: { turn: 0 } })] as never;
+    const knocked = addVehicle(w, 'independent', 'scout', [], { x: 52, y: 40 });
+    expect(lootTargetOf(w, 'old-hulks-x1')).toBe('old');
+    expect(lootTargetOf(w, 'wreck12')).toBe('road');
+    expect(lootTargetOf(w, 'wreck-truck7')).toBe('truckWreck');
+    expect(lootTargetOf(w, 'pile-1')).toBe('pile');
+    expect(lootTargetOf(w, knocked.id)).toBe('truck');
+    expect(lootTargetOf(w, 'nothing')).toBeNull();
+    expect(lootTargetOf(w, null)).toBeNull();
+  });
+
+  it('logs the loot kind on scavenge aims only', () => {
+    const w = sandWithOneRoadTile();
+    const npc = addVehicle(w, 'independent', 'scout', [], { x: 50.5, y: 40.5 });
+    npc.brain = npcBrain('scavenger', { x: 50, y: 40 }, ['scavenger']);
+    w.salvage = [{ id: 'old-hulks-x1', pos: { x: 50, y: 40 }, radius: 1, goods: {}, parts: [], hidden: emptyHidden() }];
+    npc.brain.goals.push({ kind: 'scavenge', targetId: 'old-hulks-x1', destination: { x: 50, y: 40 }, phase: 'travel', reason: 'searchOldHulks' });
+    const events: GameEvent[] = [{ t: 'activity', vehicle: npc.id, previous: null, activity: 'scavenge', reason: 'searchOldHulks' }];
+    expect(worldLine(w, events)?.aims).toEqual([{ vehicle: npc.id, activity: 'scavenge', target: 'old-hulks-x1', reason: 'searchOldHulks', loot: 'old' }]);
+  });
+});
+
+describe('loot left in the world log', () => {
+  it('counts a stocked old spot under old and skips an empty road wreck', () => {
+    const w = sandWithOneRoadTile();
+    const empty = { goods: {}, parts: [], fuel: 0, supplies: 0 };
+    w.salvage = [];
+    w.salvage.push({ id: 'old-homestead-ruin-1', pos: { x: 60, y: 60 }, radius: 3, goods: { scrap: 2 }, parts: [], fuel: 0, supplies: 0, hidden: { ...empty, goods: { meds: 1 } } });
+    w.salvage.push({ id: 'wreck7', pos: { x: 70, y: 70 }, radius: 3, goods: {}, parts: [], fuel: 0, supplies: 0, hidden: empty });
+
+    const loot = worldLine(w, [])?.loot;
+
+    expect(loot?.old).toEqual({ stocks: 1, value: Math.round((2 * 6.33 + 23.33) * 10) / 10 });
+    expect(loot?.road).toEqual({ stocks: 0, value: 0 });
+    expect(worldLine({ ...w, turn: 101 }, [{ t: 'activity', vehicle: 'x', previous: null, activity: 'wait', reason: 'idle' } as GameEvent])?.loot).toBeUndefined();
   });
 });

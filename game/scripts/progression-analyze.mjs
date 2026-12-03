@@ -20,6 +20,11 @@ const HUNT_ROAD_TARGET = 0.25;
 const HUNT_GOALS = new Set(HUNT.offRoadGoals);
 const GANGS = new Set(['scrapjaw', 'kiln']);
 const RAIDER_COUNTS = ['musters', 'formed', 'failed', 'asked', 'joined', 'crewFights', 'loneFights', 'sizeUps', 'flights', 'costlyFlights', 'passes', 'holdUps', 'knockouts'];
+const LOOT_GOALS = new Set(['scavenge', 'loot']);
+const LOOT_KINDS = ['road', 'territory', 'offRoad', 'old'];
+const mixBatch = new Map();
+const lootBatch = new Map();
+const aimBatch = new Map();
 const raiderBatch = { runs: 0, counts: Object.fromEntries(RAIDER_COUNTS.map((k) => [k, 0])), asks: new Map(), passes: new Map(), crewSizes: new Map() };
 
 const BROKE_BELOW = Math.min(ECONOMY.supplyPrice.fuel, ECONOMY.supplyPrice.supplies);
@@ -38,6 +43,7 @@ for (const file of files) {
   await analyzeWorld(name, `${dir}/${name}.world.jsonl`);
 }
 printRaiderBatch();
+printLootBatch();
 
 async function readLines(path) {
   const lines = [];
@@ -199,6 +205,7 @@ async function analyzeWorld(name, path) {
   printRaiders(name, lines);
   printNpcDeaths(lines);
   printSolvency(lines);
+  noteLootRun(lines);
 }
 
 function eventTotals(events) {
@@ -477,4 +484,57 @@ function roleMoney(role, lines, roles, presence) {
 function snapStep(lines) {
   const turns = lines.filter((l) => l.trucks).map((l) => l.t);
   return turns.length > 1 ? turns[1] - turns[0] : 1;
+}
+
+
+function noteLootRun(lines) {
+  noteLootAims(lines);
+  for (const line of lines.filter((l) => l.trucks)) {
+    for (const v of line.trucks.filter((t) => t.who !== 'player')) noteMix(v);
+    if (line.loot) noteLoot(line);
+  }
+}
+
+function noteLootAims(lines) {
+  const who = new Map(lines.flatMap((l) => l.trucks ?? []).map((v) => [v.id, v.who]));
+  for (const aim of lines.flatMap((l) => l.aims ?? []).filter((a) => a.loot)) {
+    const kinds = aimBatch.get(who.get(aim.vehicle) ?? 'unknown') ?? new Map();
+    kinds.set(aim.loot, (kinds.get(aim.loot) ?? 0) + 1);
+    aimBatch.set(who.get(aim.vehicle) ?? 'unknown', kinds);
+  }
+}
+
+function noteMix(v) {
+  const mix = mixBatch.get(v.who) ?? { snaps: 0, base: new Map(), looting: 0 };
+  const base = v.goals[0]?.split(':')[0] ?? 'none';
+  mix.snaps++;
+  mix.base.set(base, (mix.base.get(base) ?? 0) + 1);
+  if (v.goals.some((g) => LOOT_GOALS.has(g.split(':')[0]))) mix.looting++;
+  mixBatch.set(v.who, mix);
+}
+
+function noteLoot(line) {
+  const day = Math.floor(line.t / TIME.workDayTurns);
+  const days = lootBatch.get(day) ?? { samples: 0, kinds: Object.fromEntries(LOOT_KINDS.map((k) => [k, { stocks: 0, value: 0 }])) };
+  days.samples++;
+  for (const k of LOOT_KINDS) {
+    days.kinds[k].stocks += line.loot[k].stocks;
+    days.kinds[k].value += line.loot[k].value;
+  }
+  lootBatch.set(day, days);
+}
+
+function printLootBatch() {
+  if (mixBatch.size > 0) console.log('\n=== Activity mix by role (share of snapshots, batch)');
+  for (const [who, mix] of [...mixBatch.entries()].sort()) {
+    const text = [...mix.base.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k} ${Math.round((100 * n) / mix.snaps)}%`).join(', ');
+    console.log(`${who}: ${mix.snaps} snapshots, base goal ${text}; holding scavenge or loot ${Math.round((100 * mix.looting) / mix.snaps)}%`);
+  }
+  if (aimBatch.size > 0) console.log('\n=== Loot aims by role and target (scavenge and loot goals taken, batch)');
+  for (const [who, kinds] of [...aimBatch.entries()].sort()) console.log(`${who}: ${[...kinds.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);
+  if (lootBatch.size > 0) console.log('\n=== Loot left (mean stocks with loot / mean value per snapshot, by day, batch)');
+  for (const [day, d] of [...lootBatch.entries()].sort((a, b) => a[0] - b[0])) {
+    const text = LOOT_KINDS.map((k) => `${k} ${(d.kinds[k].stocks / d.samples).toFixed(1)} / ${Math.round(d.kinds[k].value / d.samples)}`).join('; ');
+    console.log(`day ${day}: ${text}`);
+  }
 }

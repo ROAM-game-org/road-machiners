@@ -10,7 +10,7 @@ Body: 2.14 m across by 4.47 m along, nose to tail. Half height 0.4 m, from PHYSI
 The ground is 1.10 m below the center, so the flat roof at 0.89 m stands 2.0 m tall and the hood at 0.09 m is 60 % of that.
 A flat hood with a cutout that is the engine bay of the chassis.ts layout, rows 1 to 3 and columns 2 and 3, 1.35 m long and 0.9 m wide.
 The 9 inner rows of 0.45 m are centred on the body, so the bay starts 0.21 m behind the nose.
-Behind it a tall upright cabin with a windshield raked about 38 degrees from upright, under a flat roof that runs back from the windshield top.
+Behind it a tall upright cabin with a windshield raked about 30 degrees from upright, under a flat roof that runs back from the windshield top.
 Each side has a vent pane and a main pane on the door, a B-pillar, a long quarter window and three slot vents in the C-pillar. The tail is near vertical
 with a framed rear window and an upright red-over-amber taillight cluster at each corner.
 The nose is an upright face: a black grille panel 0.7 of the body width with a round headlamp at each end, a clear-over-amber lamp on each wing face, a thin bumper
@@ -18,8 +18,8 @@ with dark end caps and a dark valance under it. The hood rounds down over its fr
 Wheels sit 1.3 m ahead of and behind the center in the outer columns, radius 0.45 m, half width 0.18 m, mount 0.25 m below the center. Round arches are cut on them.
 The sockets arch_front, arch_rear (the left arch center at the hub) and arch_front_top (its crown) let wheelArches.test.ts check them against physics.
 The sill hangs 0.21 m below the collider bottom as skin only.
-Deviations from the references: the hood is 0.37 of the length where the photo car has about 0.34, since the engine bay rows fix where it ends;
-the wheels stay on the physics wheelbase of 2.6 m; the body is 2.14 m wide where the real car at scale is 2.04 m;
+Deviations from the references: the hood is 0.35 of the length where the photo car has about 0.34, since the engine bay rows fix where it ends;
+the wheels stay on the physics wheelbase of 2.6 m and sit on the real 1.43 m track at scale; the body is 2.14 m wide where the real car at scale is 2.04 m;
 the arch lips are the dark flare band; and the spare wheel, plate, badges, wipers and mud flaps are left out, as are reference 1's gun, armor tiles, antenna and hood gear, which are parts.
 Inferred: the right side by symmetry and the tail, which neither image shows.
 Run: blender --background --python tools/blender/base_niva.py -- public/models/base_niva.glb [tmp/base_niva.png]
@@ -66,7 +66,9 @@ WHEEL_R = 0.45  # PHYSICS.bodies.niva.wheelRadius
 WHEEL_HALF_W = 0.18  # PHYSICS.bodies.niva.wheelHalfWidth
 HUB_Z = WHEEL_Y - SUSPENSION_REST
 WHEELS_X = [WHEEL_X, -WHEEL_X]
-WHEEL_Y_OUT = 0.726  # PHYSICS.bodies.niva.wheelZ
+WHEEL_Y_OUT = 0.85  # PHYSICS.bodies.niva.wheelZ: the real 2121 track of 1.43 m at the 1.217 scale, tire face flush with the body side
+NIVA_ARCH_CLEARANCE = 0.10  # the photo's gap between tire top and arch crown
+ARCH_R = WHEEL_R + NIVA_ARCH_CLEARANCE - ARCH_CLEARANCE
 WELL_Y = WHEEL_Y_OUT - WHEEL_HALF_W - 0.03  # the wheel wells' inner wall
 
 SIDE = G.half_y - INSET  # body side outer face
@@ -89,7 +91,7 @@ QUARTER_BACK = -1.7
 SLOTS = (-1.84, -1.94, -2.04)  # reference 2: three slot vents in the C-pillar, each 0.04 m wide so it survives game zoom
 SLOT_W = 0.04
 DETAIL_TWIST = 20.0  # dark glass and vents show no shard, so they may fold more than paint
-ROOF_FRONT = 0.05  # reference 1: the windshield top, raked about 38 degrees from upright over the shorter hood
+ROOF_FRONT = 0.2  # the photo's windshield, about 30 degrees from upright
 GAME = Grid(rows=9, cols=4, half_height=0.4, length=4.05, width=1.8)  # chassis.ts layout inside its border cells, 0.45 m rows centred on the collider
 BAY_FRONT = GAME.row_x(-0.5)  # the engine bay is layout rows 1 to 3, columns 2 and 3
 BAY_BACK = GAME.row_x(2.5)
@@ -118,13 +120,13 @@ def lower_body(kit: Kit) -> None:
             (HOOD, FRONT - 0.09, BACK + 0.02, SIDE - 0.07, 0.12),
         ],
     )
-    arch_cut(low, WHEELS_X, HUB_Z, WHEEL_R, WELL_Y, SILL, ROUND_ARCH_SEGMENTS)
+    arch_cut(low, WHEELS_X, HUB_Z, ARCH_R, WELL_Y, SILL, ROUND_ARCH_SEGMENTS)
     cut_boxes(low, [((BAY_BACK, BAY_RIGHT, BAY_FLOOR), (BAY_FRONT, BAY_LEFT, HOOD + 0.2))])
     low.data.materials.clear()  # the booleans leave an empty slot, which would take the faces off the paint
     kit._add(low, "lower", "paint", 0.0)
     for i, wx in enumerate(WHEELS_X):
-        flare(kit, f"flare{i}_l", G, wx, HUB_Z, WHEEL_R, SIDE, G.half_y, SILL, segments=ROUND_ARCH_SEGMENTS)
-        flare(kit, f"flare{i}_r", G, wx, HUB_Z, WHEEL_R, -G.half_y, -SIDE, SILL, segments=ROUND_ARCH_SEGMENTS)
+        flare(kit, f"flare{i}_l", G, wx, HUB_Z, ARCH_R, SIDE, G.half_y, SILL, segments=ROUND_ARCH_SEGMENTS)
+        flare(kit, f"flare{i}_r", G, wx, HUB_Z, ARCH_R, -G.half_y, -SIDE, SILL, segments=ROUND_ARCH_SEGMENTS)
     mirrored(kit, "sill_strip", (2 * SILL_HALF, 0.05, 0.12), 0.0, SIDE - 0.005, SILL + 0.12, "under")
 
 
@@ -152,7 +154,7 @@ def cabin(kit: Kit) -> None:
     vent = [(VENT_FRONT, lo), (VENT_BACK, lo), (VENT_BACK, hi), (VENT_TOP_FRONT, hi)]
     main = [(MAIN_FRONT, lo), (MAIN_BACK, lo), (MAIN_BACK, hi), (MAIN_FRONT, hi)]
     quarter = [(QUARTER_FRONT, lo + 0.05), (QUARTER_BACK, lo + 0.05), (QUARTER_BACK, hi), (QUARTER_FRONT, hi)]
-    check_door_gap("door_glass", VENT_FRONT, MAIN_BACK, lo, WHEELS_X, HUB_Z, WHEEL_R + ARCH_CLEARANCE)
+    check_door_gap("door_glass", VENT_FRONT, MAIN_BACK, lo, WHEELS_X, HUB_Z, WHEEL_R + NIVA_ARCH_CLEARANCE)
     for name, prof in (("vent_glass", vent), ("door_glass", main), ("quarter_glass", quarter)):
         prism(kit, f"{name}_l", prof, side_y + 0.015, side_y + 0.045, "glass")
         prism(kit, f"{name}_r", prof, -side_y - 0.045, -side_y - 0.015, "glass")
@@ -216,7 +218,7 @@ def main() -> None:
     rear(kit)
     kit.socket("arch_front", (WHEEL_X, WHEEL_Y_OUT, HUB_Z))
     kit.socket("arch_rear", (-WHEEL_X, WHEEL_Y_OUT, HUB_Z))
-    kit.socket("arch_front_top", (WHEEL_X, WHEEL_Y_OUT, HUB_Z + WHEEL_R + ARCH_CLEARANCE))
+    kit.socket("arch_front_top", (WHEEL_X, WHEEL_Y_OUT, HUB_Z + WHEEL_R + NIVA_ARCH_CLEARANCE))
     bay = {(x, y): BAY_FLOOR for x in (1, 2) for y in (0, 1)}
     level_sockets(kit, G, "row", [HOOD] * 2 + [ROOF] * 5, fronts={2: ROOF_FRONT}, cells=bay)
     level_sockets(kit, G, "floor", [G.top] * G.rows, cells=bay)

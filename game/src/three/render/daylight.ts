@@ -12,6 +12,7 @@ import { frontBody } from "../../sim/body";
 import { callTrucks, radioSpeakers } from "../../sim/dialogue";
 import type { Vehicle, World } from "../../sim/types";
 import { DEG, type Vec } from "../../sim/vec";
+import { graphics, sunShadowSize, type ShadowQuality } from "../../ui/graphics-settings";
 import { MODEL_FILL } from "./modelFill";
 import { syncInkLight, type InkLight } from "./inkPaint";
 import { TUNING } from "./inkTuning";
@@ -274,13 +275,33 @@ export function sunCasters(sun: THREE.DirectionalLight): THREE.OrthographicCamer
   return sun.shadow.camera;
 }
 
+export function applySunQuality(sun: THREE.DirectionalLight, quality: ShadowQuality): void {
+  const size = sunShadowSize(quality);
+  sun.castShadow = quality !== "off";
+  if (sun.shadow.mapSize.x === size) return;
+  sun.shadow.mapSize.set(size, size);
+  sun.shadow.map?.dispose();
+  sun.shadow.map = null;
+}
+
+export function refreshLitMaterials(scene: THREE.Scene): void {
+  scene.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    const materials = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+    for (const material of materials) material.needsUpdate = true;
+  });
+}
+
 export function sunLight(): THREE.DirectionalLight {
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
-  sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+  const size = sunShadowSize(graphics().shadows.value());
+  sun.shadow.mapSize.set(size, size);
   sun.shadow.normalBias = 0.3;
   sun.shadow.radius = SHADOW_SOFTNESS;
   coverShadow(sun.shadow.camera, SHADOW_REACH);
+  graphics().shadows.subscribe((quality) => applySunQuality(sun, quality));
+  applySunQuality(sun, graphics().shadows.value());
   return sun;
 }
 
@@ -343,8 +364,37 @@ export class VehicleLights {
 
   constructor(
     private readonly scene: THREE.Scene,
-    private readonly spotShadows: boolean,
+    private spotShadows: boolean,
   ) {}
+
+  setSpotShadows(on: boolean): void {
+    if (on === this.spotShadows) return;
+    this.spotShadows = on;
+    for (const beam of this.shadowed) {
+      beam.castShadow = on;
+      if (on) this.dressShadow(beam);
+      else {
+        beam.shadow.map?.dispose();
+        beam.shadow.map = null;
+      }
+    }
+  }
+
+  withNightPools(compile: () => void): void {
+    const shadowed = this.shadowed.length;
+    const plain = this.plain.length;
+    const glow = this.glow !== null;
+    this.aim(this.shadowed, [], true, 0, SHADOW_BEAMS);
+    this.aim(this.plain, [], false, 0, PLAIN_BEAMS);
+    this.addGlow();
+    try {
+      compile();
+    } finally {
+      this.trim(this.shadowed, shadowed);
+      this.trim(this.plain, plain);
+      if (!glow) this.removeGlow();
+    }
+  }
 
   sync(world: World, frames: Record<string, VehicleFrame>, lightTurn: number, reaches: (pos: V3) => boolean, truck: V3): void {
     const lit = world.vehicles
@@ -369,11 +419,15 @@ export class VehicleLights {
     this.aim(this.shadowed, order.slice(0, SHADOW_BEAMS), true, beam, night ? SHADOW_BEAMS : 0);
     this.aim(this.plain, plainBeams, false, beam, night ? PLAIN_BEAMS : 0);
     if (!night) return;
+    this.addGlow().position.set(truck.x, truck.y + GLOW_HEIGHT, truck.z);
+  }
+
+  private addGlow(): THREE.PointLight {
     if (!this.glow) {
       this.glow = new THREE.PointLight(PAL.truckGlow, GLOW_INTENSITY, GLOW_RANGE, GLOW_DECAY);
       this.scene.add(this.glow);
     }
-    this.glow.position.set(truck.x, truck.y + GLOW_HEIGHT, truck.z);
+    return this.glow;
   }
 
   private trim(pool: THREE.SpotLight[], n: number): void {
@@ -390,12 +444,16 @@ export class VehicleLights {
     this.glow = null;
   }
 
+  private dressShadow(beam: THREE.SpotLight): void {
+    beam.shadow.mapSize.set(BEAM_SHADOW_MAP, BEAM_SHADOW_MAP);
+    beam.shadow.normalBias = BEAM_SHADOW_BIAS;
+  }
+
   private newBeam(shadows: boolean): THREE.SpotLight {
     const beam = new THREE.SpotLight(BEAM_COLOR, 0, BEAM_RANGE, BEAM_ANGLE, BEAM_PENUMBRA, BEAM_DECAY);
     if (shadows && this.spotShadows) {
       beam.castShadow = true;
-      beam.shadow.mapSize.set(BEAM_SHADOW_MAP, BEAM_SHADOW_MAP);
-      beam.shadow.normalBias = BEAM_SHADOW_BIAS;
+      this.dressShadow(beam);
     }
     this.scene.add(beam, beam.target);
     return beam;

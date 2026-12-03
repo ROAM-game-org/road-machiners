@@ -71,6 +71,7 @@ export type NpcProfile = {
   contactReactRadius: number;
   boldness: number;
   fuelMargin: number;
+  fixedLoot: Trait['fixedLoot'];
   robs: Trait['robs'];
   tradeStake: number;
 };
@@ -94,15 +95,19 @@ export function profileOf(traits: TraitId[]): NpcProfile {
     return TRAITS[id];
   });
   const union = (key: 'towns' | 'bases' | 'markets' | 'salvageSites' | 'travelSites') => [...new Set(defs.flatMap((t) => t[key]))];
+  const fixedLoot = defs.some((t) => t.fixedLoot === 'leave') ? 'leave' : 'take';
+  const salvageSites = union('salvageSites');
+  if (fixedLoot === 'leave' && salvageSites.length > 0) throw new Error(`A profile that leaves fixed loot lists salvage sites: ${salvageSites.join(', ')}`);
   return {
     towns: union('towns'),
     bases: union('bases'),
     markets: union('markets'),
-    salvageSites: union('salvageSites'),
+    salvageSites,
     travelSites: union('travelSites'),
     contactReactRadius: Math.max(...defs.map((t) => t.contactReactRadius)),
     boldness: defs.reduce((product, t) => product * t.boldness, 1),
     fuelMargin: defs.reduce((product, t) => product * t.fuelMargin, 1),
+    fixedLoot,
     robs: defs.some((t) => t.robs === 'never') ? 'never' : 'offDuty',
     tradeStake: Math.max(...defs.map((t) => t.tradeStake)),
   };

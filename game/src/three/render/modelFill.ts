@@ -16,6 +16,14 @@ export class ModelFill {
     this.shadeAll(obj, false);
   }
 
+  shadeRest(obj: THREE.Object3D): void {
+    obj.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const materials: THREE.Material[] = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of materials) if (m instanceof THREE.MeshLambertMaterial && !this.shaded.has(m)) this.shade(m, false);
+    });
+  }
+
   shadeTruck(obj: THREE.Object3D): void {
     this.shadeAll(obj, true);
   }

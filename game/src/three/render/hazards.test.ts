@@ -20,7 +20,7 @@ vi.mock('./zones', async (load) => {
   return { ...zones, GroundBand: RecordedBand };
 });
 
-const { HazardViews, cutShare } = await import('./hazards');
+const { HazardViews, cutShare, FLARE_LIGHTS } = await import('./hazards');
 
 function stubCanvas(): void {
   const ctx = { createRadialGradient: () => ({ addColorStop: () => {} }), fillRect: () => {}, fillStyle: '' };
@@ -203,6 +203,24 @@ describe('HazardViews', () => {
     expect(spreading).toBeLessThan(whole);
     expect(soaking).toBeLessThan(whole);
     expect(slickWidth()).toBe(0);
+  });
+
+  it('lights flares from a fixed pool, so more flares never change the light count the shaders were built for', () => {
+    const world = emptyWorld();
+    const views = new HazardViews();
+    const pointLights = () => {
+      const found: THREE.PointLight[] = [];
+      views.root.traverse((o) => {
+        if (o instanceof THREE.PointLight) found.push(o);
+      });
+      return found;
+    };
+    views.update(world, world.terrain, new Map(), 1000, null, new THREE.PerspectiveCamera());
+    expect(pointLights()).toHaveLength(FLARE_LIGHTS);
+    for (let i = 0; i < FLARE_LIGHTS + 3; i++) world.flares.push({ id: `f${i}`, source: world.player.vehicleId, pos: { x: 30 + i, y: 30 }, r: 10, turnsLeft: 3 });
+    views.update(world, world.terrain, new Map(), 5000, null, new THREE.PerspectiveCamera());
+    expect(pointLights()).toHaveLength(FLARE_LIGHTS);
+    expect(pointLights().every((l) => l.intensity > 0)).toBe(true);
   });
 
   it('burns a gone flare out instead of dropping its glow at once', () => {

@@ -67,8 +67,7 @@ describe('the roadside layer on the baked map', () => {
   it('keeps every added prop clear of roads, sites, decks and cliffs, and off built ground', () => {
     const atlas = icarusAtlas();
     for (const p of added) {
-      const road = REGION.roadWidth / 2 + p.r;
-      expect(ROAD_INDEX.nearestWithin(p.pos.x, p.pos.y, road)).toBeGreaterThanOrEqual(road);
+      expect(ROAD_INDEX.edgeWithin(p.pos.x, p.pos.y, p.r)).toBe(Infinity);
       expect(onDeck(atlas, p.pos, p.r)).toBe(false);
       for (const site of SITES) expect(siteGap(site, p.pos)).toBeGreaterThan(O.siteClearance + p.r);
       expect(isCliff(terrain, tileAt(terrain, p.pos))).toBe(false);

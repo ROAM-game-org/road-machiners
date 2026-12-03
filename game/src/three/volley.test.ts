@@ -702,6 +702,64 @@ describe("playShotFx before a shooter's view exists", () => {
   });
 });
 
+describe("timed landings follow fog of war", () => {
+  const LANDINGS = ["miss", "hit-plate", "hit-part", "harpoon-hook"];
+  const played = (seen: (ids: { shooter: string; target: string; third: string }) => string[], struckThird = false) => {
+    const world = emptyWorld();
+    const shooter = addVehicle(world, "scrapjaw", "buggy", ["mg", "stockEngine"], { x: 30, y: 30 }, 0);
+    const target = addVehicle(world, "scrapjaw", "buggy", ["stockEngine"], { x: 36, y: 30 }, 0);
+    const third = addVehicle(world, "scrapjaw", "buggy", ["stockEngine"], { x: 36, y: 31 }, 0);
+    const mg = shooter.items.find((i) => i.kind === "part" && i.part.defId === "mg");
+    if (!mg || mg.kind !== "part") throw new Error("test truck has no mg");
+    const struck = struckThird ? third.id : target.id;
+    world.events = [{ t: "shot", shooter: shooter.id, weapon: mg.part.id, target: target.id, aim: "center", chance: 1, damageChance: 1, side: "front", rounds: [round(struck)] } as GameEvent];
+    const shown = new Set(seen({ shooter: shooter.id, target: target.id, third: third.id }));
+    const sounds: string[] = [];
+    const impacts: unknown[] = [];
+    const host = {
+      world,
+      views: new Map(),
+      fx: { clearShots: () => {}, shot: (_s: unknown, _m: unknown, _p: unknown, _r: unknown, hooks: { fired: (m: Muzzle) => void }) => hooks.fired({ pos: ORIGIN, dir: { x: 1, y: 0, z: 0 } } as Muzzle), label: () => {}, later: (_ms: number, run: () => void) => run(), projectileImpact: () => impacts.push(1) },
+      sound: { event: (id: string) => sounds.push(id), queueScoreEvent: () => {} },
+      eventPoint: (id: string) => (shown.has(id) ? ORIGIN : null),
+      breakPart: () => {},
+      onBurst: () => {},
+      poses: posesOf(world, {}, { moveMs: MOVE_MS, stepMs: STEP_MS, gunHeight: 1.6 }, () => true),
+      startMs: 0,
+      lineHooked: () => {},
+    } as unknown as CombatHost;
+    recordShots(world);
+    playShotFx(host, new BreakCues(world.events));
+    return { landings: sounds.filter((id) => LANDINGS.includes(id)), launches: sounds.filter((id) => !LANDINGS.includes(id)), impacts: impacts.length };
+  };
+
+  it("plays no landing sound and no impact flash when neither truck is shown", () => {
+    const out = played(() => []);
+    expect(out.landings).toEqual([]);
+    expect(out.impacts).toBe(0);
+  });
+
+  it("plays the landing of a shot at a shown truck fired from the fog", () => {
+    const out = played((ids) => [ids.target]);
+    expect(out.landings).toHaveLength(1);
+    expect(out.impacts).toBe(1);
+    expect(out.launches).toEqual([]);
+  });
+
+  it("keeps the launch of a shown shooter but silences a landing on an unseen target", () => {
+    const out = played((ids) => [ids.shooter]);
+    expect(out.launches.length).toBeGreaterThan(0);
+    expect(out.landings).toEqual([]);
+    expect(out.impacts).toBe(0);
+  });
+
+  it("plays the hit on a shown third truck that a stray round struck", () => {
+    const out = played((ids) => [ids.third], true);
+    expect(out.landings).toHaveLength(1);
+    expect(out.impacts).toBe(1);
+  });
+});
+
 describe("playShotFx with a late start", () => {
   const played = (startMs: number) => {
     const world = emptyWorld();

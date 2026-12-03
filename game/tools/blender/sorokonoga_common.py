@@ -19,9 +19,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kit import Kit  # noqa: E402
-from parts_common_base import ARCH_CLEARANCE, BASE_COLORS, FLARE, ROUND_ARCH_SEGMENTS, SUSPENSION_REST, arch_cut, cut_boxes, flare_profile, hull_mesh  # noqa: E402
-from parts_common_core import PROUD, ROUND_SIDES, TIRE_SHARE, drawn_wheel  # noqa: E402
-from rig_units import check_unit as check_rig_unit, unit_wheels as count_wheels  # noqa: E402
+from parts_common_base import ARCH_CLEARANCE, BASE_COLORS, FLARE, ROUND_ARCH_SEGMENTS, SETTLED_SUSPENSION, SUSPENSION_REST, arch_cut, cut_boxes, flare_profile, hull_mesh  # noqa: E402
+from parts_common_core import PROUD, ROUND_SIDES  # noqa: E402
+from rig_units import check_unit as check_rig_unit  # noqa: E402
 from shapes import prism  # noqa: E402
 
 SEED = 640
@@ -37,8 +37,8 @@ WHEEL_Z = 1.15  # PHYSICS.bodies.sorokonoga.wheelZ: the steer wheels and the out
 WHEEL_R = 0.55  # PHYSICS.bodies.sorokonoga.wheelRadius
 WHEEL_HALF_W = 0.2  # PHYSICS.bodies.sorokonoga.wheelHalfWidth
 HUB_Z = WHEEL_Y - SUSPENSION_REST
-TIRE_R = WHEEL_R * TIRE_SHARE  # the wheel model's tire body; its lugs reach the ground
-DUAL_STEP = 2 * WHEEL_HALF_W + 0.02
+SETTLED_GROUND = WHEEL_Y - SETTLED_SUSPENSION - WHEEL_R  # the ground a parked truck stands on; no part of a model reaches below it
+DUAL_STEP = 2 * WHEEL_HALF_W + 0.02  # PHYSICS.bodies.sorokonoga.dualStep: the game draws the drive axle's inner duals this far inside the physics wheel
 WELL_Y = WHEEL_Z - WHEEL_HALF_W - 0.03  # the wheel wells' inner wall
 DUAL_WELL_Y = WHEEL_Z - DUAL_STEP - WHEEL_HALF_W - 0.03  # inside the drive axle's inner duals
 ARCH_FOOT = HUB_Z - WHEEL_R  # arch cuts run down past the hub, below every body bottom
@@ -51,7 +51,6 @@ PIVOT_X = 3.8  # PHYSICS.couplings.sorokonoga pivotFront and pivotRear, in the s
 MODULE_FRONT = TRACTOR_REAR
 MODULE_ORIGIN = (MODULE_FRONT + BACK) / 2
 MODULE_AXLES = (-0.4, -2.0)  # the last one is PHYSICS.couplings.sorokonoga.rear.wheelX behind the module's center
-UNIT_MODEL_WHEELS = (2, 2)
 
 BAY_FRONT = TRACTOR_ORIGIN + 0.225  # the engine bay of the chassis.ts layout: rows 6 to 8, columns 2 and 3, 1.35 m long and 0.9 m wide
 BAY_BACK = BAY_FRONT - 1.35
@@ -130,18 +129,6 @@ def tandem_flare(kit: Kit, name: str, front: float, rear: float, y0: float, y1: 
     prism(kit, f"{name}_r", profile, -y1, -y0, "under")
 
 
-def wheel(kit: Kit, name: str, x: float, y: float) -> None:
-    """One wheel in the look of the game's wheel model, from drawn_wheel()."""
-    drawn_wheel(kit, name, (x, y, HUB_Z), WHEEL_R, 2 * WHEEL_HALF_W)
-
-
-def model_wheels(kit: Kit, x: float, y: float) -> int:
-    """The pair of wheels the model draws itself at x, y either side. Returns the wheel count."""
-    for s in (1, -1):
-        wheel(kit, f"wheel_{x}_{s}", x, s * y)
-    return 2
-
-
 def axle(kit: Kit, x: float, half: float) -> None:
     kit.box(f"axle_{x}", (0.14, 2 * half, 0.14), (x, 0, HUB_Z), "under")
 
@@ -195,15 +182,11 @@ def engine_house(kit: Kit) -> None:
     kit.box("bay_floor", (BAY_FRONT - BAY_BACK, BAY_LEFT - BAY_RIGHT, 0.04), ((BAY_FRONT + BAY_BACK) / 2, (BAY_LEFT + BAY_RIGHT) / 2, ENGINE[1] - 0.02), "under")
 
 
-def tractor_frame(kit: Kit) -> int:
-    """Frame rails, the drive axle and its inner duals, the flares over both axles and the fifth wheel on the pivot.
-
-    The game draws the steer pair and the drive axle's outer duals. Returns the wheels the model draws.
-    """
+def tractor_frame(kit: Kit) -> None:
+    """Frame rails, the drive axle, the flares over both axles and the fifth wheel on the pivot. The game draws every tire."""
     rail_back = TRACTOR_REAR + PROUD
     mirrored(kit, "rail", (CAB_FRONT - 0.2 - rail_back, 0.14, FRAME_TOP - FRAME_BOTTOM), (CAB_FRONT - 0.2 + rail_back) / 2, 0.45, (FRAME_TOP + FRAME_BOTTOM) / 2, "under")
     kit.box("frame_end", (0.15, 1.2, FRAME_TOP - FRAME_BOTTOM + 2 * PROUD), (TRACTOR_REAR + 0.075, 0, (FRAME_TOP + FRAME_BOTTOM) / 2), "metal_dark")
-    wheels = model_wheels(kit, DRIVE_X, WHEEL_Z - DUAL_STEP)
     axle(kit, DRIVE_X, WHEEL_Z - DUAL_STEP)
     rig_flare(kit, "flare_steer", STEER_X, TRACTOR_REAR, FRONT, CAB_HALF - 0.05, HALF_W, CAB_BOTTOM)
     rig_flare(kit, "flare_drive", DRIVE_X, TRACTOR_REAR, FRONT, DUAL_WELL_Y, HALF_W, FRAME_TOP)
@@ -211,13 +194,12 @@ def tractor_frame(kit: Kit) -> int:
     kit.box("tail_deck", (deck_front - deck_back, 2 * (HALF_W - 0.03), ENGINE_FLOOR - FRAME_TOP), ((deck_front + deck_back) / 2, 0, (ENGINE_FLOOR + FRAME_TOP) / 2), "metal_dark")
     kit.box("fifth_wheel", (0.6, 1.1, 0.12), (PIVOT_X, 0, up(1.11)), "metal_light")
     kit.cylinder("coupling_disc", 0.3, 0.14, (PIVOT_X, 0, up(1.24)), "rust", vertices=ROUND_SIDES)
-    return wheels
 
 
-def module(kit: Kit) -> int:
+def module(kit: Kit) -> None:
     """The rear unit: one closed box with a chamfered top front edge and a flat trim roof, on two axles, hitched to the fifth wheel just behind the tractor.
 
-    The game draws the single wheels of the last axle. The model draws the single wheels of the axle before it. Returns the wheels the model draws.
+    The game draws every wheel: the last axle at the physics mount and the axle before it as a tandem copy.
     """
     back = BACK + SKIN
     roof_z = MODULE_ROOF - ROOF_T
@@ -234,23 +216,17 @@ def module(kit: Kit) -> int:
         kit.box(f"tail_lamp_{name}", (SKIN, 0.24, 0.14), (BACK + SKIN / 2, s * (MODULE_HALF - 0.25), up(1.1)), "red")
     grille(kit, "rear_grille", (BACK + GRILLE_REACH, 0, up(1.75)), (1.6, 0.7), "x", False)
     kit.box("underride", (0.12, WIDTH - 0.6, 0.14), (BACK + 0.06, 0, MODULE_BOTTOM - 0.05), "metal_dark")
-    wheels = model_wheels(kit, MODULE_AXLES[0], WHEEL_Z)
     for x in MODULE_AXLES:
         axle(kit, x, WHEEL_Z - 0.2)
     tandem_flare(kit, "flare", *MODULE_AXLES, MODULE_HALF - 0.05, HALF_W, MODULE_BOTTOM)
-    return wheels
 
 
-def build_tractor(kit: Kit) -> int:
-    wheels = tractor_frame(kit)
+def build_tractor(kit: Kit) -> None:
+    tractor_frame(kit)
     cab(kit)
     engine_house(kit)
-    return wheels
 
 
 def check_unit(kit: Kit, name: str, front: float, back: float) -> None:
-    check_rig_unit(kit, name, front, back, WIDTH, HUB_Z - TIRE_R)
+    check_rig_unit(kit, name, front, back, WIDTH, SETTLED_GROUND)
 
-
-def unit_wheels(name: str, wheels: int, unit: int) -> None:
-    count_wheels(name, wheels, UNIT_MODEL_WHEELS[unit], 10)

@@ -9,7 +9,7 @@ import type { GridItem, PartInstance, Vehicle } from '../../sim/types';
 import { noteError } from '../crash';
 import type { GpuContext } from '../gpu-context';
 import { OPAQUE_ALPHA, flipRows, linearToSrgb, unpremultiply } from './portraitPixels';
-import { canvasOf, captureColor, glassMeshes, hideOutlines, litScene, neutralizeReds, poseAtRest, sheenGlass, withRendererState, type PortraitWait } from './truckPortrait';
+import { GARAGE_SUN_AT, canvasOf, captureColor, glassMeshes, hideOutlines, litScene, neutralizeReds, poseAtRest, sheenGlass, withRendererState, type PortraitWait } from './truckPortrait';
 import { hidesInside, VehicleView, type RebuildBudget, type ViewScene } from './vehicle';
 
 export const GARAGE_PX_PER_METER = 128;
@@ -201,7 +201,7 @@ function* shoot(pass: Pass, root: THREE.Object3D, frame: Frame, origin: { x: num
   const size = shotSize(frame);
   const target = new THREE.WebGLRenderTarget(size.width, size.height, { samples: SAMPLES, depthBuffer: true, stencilBuffer: false });
   const box = { left: frame.left - origin.z, top: origin.x - frame.top, width: frame.right - frame.left, height: frame.top - frame.bottom };
-  const scene = litScene(root);
+  const scene = litScene(root, GARAGE_SUN_AT);
   try {
     const px = pass.now ? readNow(pass.renderer, target, scene, topCamera(frame)) : yield* captureColor(pass.renderer, target, scene, topCamera(frame));
     if (!hasPixels(px)) return { url: '', ...box };

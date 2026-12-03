@@ -1,3 +1,4 @@
+import { graphics } from "../../ui/graphics-settings";
 import * as THREE from 'three';
 import type { V3 } from '../../phys/frames';
 import { PAL } from '../../render/palette';
@@ -75,6 +76,7 @@ export class SiteLights {
   private lastMs: number | null = null;
   private level = 0;
   private readonly shadowSlots: number;
+  private shadowsOn = true;
   private readonly lights: SiteLight[] = [];
 
   constructor(
@@ -84,6 +86,14 @@ export class SiteLights {
   ) {
     this.shadowSlots = pools.spotShadows ? SITE_SHADOW_SLOTS : 0;
     NIGHT_POOLS.start(pools.worldSize, pools.maxTextureSize);
+    this.shadowsOn = graphics().shadows.value() === "full";
+    graphics().shadows.subscribe((quality) => this.setShadows(quality === "full"));
+  }
+
+  setShadows(on: boolean): void {
+    if (on === this.shadowsOn) return;
+    this.shadowsOn = on;
+    this.slots.forEach((slot, i) => this.castFrom(slot.spot, i));
   }
 
   *addSteps(lights: readonly SiteLight[], lamps: readonly PoolLamp[]): Generator<void> {
@@ -123,7 +133,7 @@ export class SiteLights {
     const shadowed = order.filter((l) => lookOf(l).shadow);
     const plain = this.shadowSlots > 0 ? order.filter((l) => !lookOf(l).shadow) : order;
     this.slots.forEach((slot, i) => {
-      const light = slot.spot.castShadow ? shadowed[i] : plain[i - this.shadowSlots];
+      const light = i < this.shadowSlots ? shadowed[i] : plain[i - this.shadowSlots];
       this.drive(slot, light, lightTurn, dt);
     });
   }
@@ -132,14 +142,32 @@ export class SiteLights {
     this.hollow?.sync(world && hollowLampsLit(world) ? this.level : 0);
   }
 
+  withNightPool(compile: () => void): void {
+    const filled = this.slots.length > 0;
+    if (!filled) this.fill();
+    try {
+      compile();
+    } finally {
+      if (!filled) this.clear();
+    }
+  }
+
+  private castFrom(spot: THREE.SpotLight, index: number): void {
+    const casts = this.shadowsOn && index < this.shadowSlots;
+    spot.castShadow = casts;
+    if (casts) {
+      spot.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+      spot.shadow.normalBias = SHADOW_BIAS;
+    } else {
+      spot.shadow.map?.dispose();
+      spot.shadow.map = null;
+    }
+  }
+
   private fill(): void {
     for (let i = 0; i < SITE_LIGHT_POOL; i++) {
       const spot = new THREE.SpotLight(0xffffff, 0);
-      spot.castShadow = i < this.shadowSlots;
-      if (spot.castShadow) {
-        spot.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
-        spot.shadow.normalBias = SHADOW_BIAS;
-      }
+      this.castFrom(spot, i);
       this.scene.add(spot, spot.target);
       this.slots.push({ spot, anchor: null, look: null });
     }

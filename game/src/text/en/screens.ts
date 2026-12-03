@@ -156,6 +156,7 @@ export const SCREENS = {
   'hud.driverMarked': 'Driver !',
   'hud.driver': 'Driver',
   'hud.journal': 'Journal',
+  'hud.openInJournal': 'Open in Journal',
   'hud.inventoryTitle': 'Truck',
   'hud.inventoryLabel': 'Open truck inventory',
   'hud.fuelTitle': m('{label}: {level}/{tank} L', { label: 'text', level: 'int', tank: 'int' }),

@@ -17,7 +17,7 @@ import { cloudsSeenBy, contactDifficulty, contactsOf } from './detect';
 import { litAt, nightLights } from './hazards';
 import { practice, skillEffect, vehicleHasPerk } from './progress';
 import { sightFactor } from './chassis-features';
-import { periscopeSight } from './utility';
+import { MAX_PERISCOPE_SIGHT, periscopeSight } from './utility';
 import { PERK_NUMBERS } from '../data/skills';
 
 function propsNear(world: World, a: Vec, b: Vec): Obstacle[] {
@@ -59,11 +59,28 @@ export function grayRadius(world: World): number {
 }
 
 export function visibleTiles(world: World, from: Vec): Set<number> {
-  const out = new Set<number>();
+  return new Set(visibleTileList(world, from).tiles);
+}
+
+export type FrameSight = { disks: readonly SightDisk[]; reach: number; props: () => Obstacle[] };
+
+export function visibleTileList(world: World, from: Vec): { tiles: number[]; frame: FrameSight } {
+  const frame = frameSight(world, from);
+  const look = isHeadless() ? null : tileLook(world, from, frame);
+  const lists = frame.disks.map((disk) => diskTileList(world, from, disk, look));
+  return { tiles: lists.length === 1 ? lists[0] : mergedTiles(lists), frame };
+}
+
+function mergedTiles(lists: readonly number[][]): number[] {
+  const sorted = lists.flat().sort((a, b) => a - b);
+  return sorted.filter((idx, i) => i === 0 || idx !== sorted[i - 1]);
+}
+
+function frameSight(world: World, from: Vec): FrameSight {
   const disks = sightDisks(world, from);
-  const look = isHeadless() ? () => true : tileLook(world, from, Math.max(...disks.map((d) => d.reach)));
-  for (const disk of disks) forDiskTiles(world, from, disk, (idx, tile) => { if (look(tile)) out.add(idx); });
-  return out;
+  const reach = Math.max(...disks.map((d) => d.reach));
+  let props: Obstacle[] | null = null;
+  return { disks, reach, props: () => (props ??= propsAround(world, 'sight', from, reach)) };
 }
 
 type Disk = { pos: Vec; r: number };
@@ -82,19 +99,35 @@ export function playerSeenPropTiles(world: World): number[] {
 }
 
 export function seenPropTiles(world: World, from: Vec, visible: ReadonlySet<number>): number[] {
-  const disks = sightDisks(world, from);
-  const reach = Math.max(...disks.map((d) => d.reach));
+  return seenPropTilesFrom(world, from, frameSight(world, from), (idx) => visible.has(idx));
+}
+
+export function seenPropTilesFrom(world: World, from: Vec, frame: FrameSight, visible: (idx: number) => boolean): number[] {
   const out = new Set<number>();
-  for (const o of propsAround(world, 'sight', from, reach)) {
+  for (const o of frame.props()) {
     const tiles = footprintTiles(world, o);
-    if (!propIsSeen(world, from, o, tiles, disks, visible)) continue;
+    if (!propIsSeen(world, from, o, tiles, frame.disks, visible)) continue;
     for (const idx of tiles) out.add(idx);
   }
   return [...out].sort((a, b) => a - b);
 }
 
-function propIsSeen(world: World, from: Vec, o: Obstacle, tiles: readonly number[], disks: readonly SightDisk[], visible: ReadonlySet<number>): boolean {
-  if (tiles.some((idx) => visible.has(idx))) return true;
+export function inSortedTiles(sorted: readonly number[]): (idx: number) => boolean {
+  return (idx) => {
+    let lo = 0;
+    let hi = sorted.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (sorted[mid] === idx) return true;
+      if (sorted[mid] < idx) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    return false;
+  };
+}
+
+function propIsSeen(world: World, from: Vec, o: Obstacle, tiles: readonly number[], disks: readonly SightDisk[], visible: (idx: number) => boolean): boolean {
+  if (tiles.some(visible)) return true;
   if (!disks.some((d) => dist(from, o.pos) <= d.reach && dist(d.pos, o.pos) <= d.r)) return false;
   if (isHeadless()) return true;
   return inPlainView(world, from, o.pos, propsNear(world, from, o.pos).filter((c) => c !== o), []);
@@ -107,21 +140,26 @@ function footprintTiles(world: World, o: Obstacle): number[] {
   const hi = { x: Math.min(size - 1, Math.ceil(o.pos.x + reach)), y: Math.min(size - 1, Math.ceil(o.pos.y + reach)) };
   const out: number[] = [];
   for (let x = lo.x; x <= hi.x; x++) {
-    for (let y = lo.y; y <= hi.y; y++) if (dist(o.pos, { x: x + 0.5, y: y + 0.5 }) <= reach) out.push(y * size + x);
+    for (let y = lo.y; y <= hi.y; y++) if (Math.hypot(x + 0.5 - o.pos.x, y + 0.5 - o.pos.y) <= reach) out.push(y * size + x);
   }
   return out;
 }
 
-function forDiskTiles(world: World, from: Vec, disk: SightDisk, seen: (idx: number, tile: Vec) => void): void {
+function diskTileList(world: World, from: Vec, disk: SightDisk, look: ((x: number, y: number) => boolean) | null): number[] {
   const size = world.size;
-  const lo = { x: Math.max(0, Math.floor(disk.pos.x - disk.r)), y: Math.max(0, Math.floor(disk.pos.y - disk.r)) };
-  const hi = { x: Math.min(size - 1, Math.ceil(disk.pos.x + disk.r)), y: Math.min(size - 1, Math.ceil(disk.pos.y + disk.r)) };
-  for (let x = lo.x; x <= hi.x; x++) {
-    for (let y = lo.y; y <= hi.y; y++) {
-      const tile = { x: x + 0.5, y: y + 0.5 };
-      if (dist(from, tile) <= disk.reach && dist(disk.pos, tile) <= disk.r) seen(y * size + x, tile);
+  const loX = Math.max(0, Math.floor(disk.pos.x - disk.r));
+  const loY = Math.max(0, Math.floor(disk.pos.y - disk.r));
+  const hiX = Math.min(size - 1, Math.ceil(disk.pos.x + disk.r));
+  const hiY = Math.min(size - 1, Math.ceil(disk.pos.y + disk.r));
+  const out: number[] = [];
+  for (let y = loY; y <= hiY; y++) {
+    const ty = y + 0.5;
+    for (let x = loX; x <= hiX; x++) {
+      const tx = x + 0.5;
+      if (Math.hypot(tx - from.x, ty - from.y) <= disk.reach && Math.hypot(tx - disk.pos.x, ty - disk.pos.y) <= disk.r && (look === null || look(tx, ty))) out.push(y * size + x);
     }
   }
+  return out;
 }
 
 type Eye = { at: Vec; z: number };
@@ -150,25 +188,40 @@ function horizonsFrom(terrain: Terrain, from: Vec, reach: number, height: Height
   return horizons;
 }
 
-function tileLook(world: World, from: Vec, reach: number): (tile: Vec) => boolean {
+function tileLook(world: World, from: Vec, frame: FrameSight): (x: number, y: number) => boolean {
+  const reach = frame.reach;
   const height = heightNear(world.terrain, from, reach);
   const eye = { at: from, z: height(from.x, from.y) + TERRAIN.vision.eyeHeight };
   const horizons = horizonsFrom(world.terrain, from, reach, height, eye);
-  const look = { terrain: world.terrain, eye, height, horizons, props: propBuckets(world, from, reach, horizons.rays) };
-  return (tile) => tileSeen(look, tile);
+  const look = { terrain: world.terrain, eye, height, horizons, props: propBuckets(frame.props(), from, horizons.rays) };
+  return (x, y) => tileSeen(look, x, y);
 }
 
 function horizonRays(height: Height, eye: Eye, reach: number): Horizons {
   const rays = Math.ceil(2 * Math.PI * reach * TERRAIN.vision.raysPerRimTile);
   const steps = Math.ceil(reach * TERRAIN.vision.samplesPerTile);
   const slopes = new Float64Array(rays * (steps + 1));
-  for (let k = 0; k < rays; k++) walkRay(height, eye, (2 * Math.PI * k) / rays, slopes.subarray(k * (steps + 1), (k + 1) * (steps + 1)));
+  const dirs = rayDirections(rays);
+  for (let k = 0; k < rays; k++) walkRay(height, eye, dirs[2 * k], dirs[2 * k + 1], slopes.subarray(k * (steps + 1), (k + 1) * (steps + 1)));
   return { rays, steps, slopes };
 }
 
-function walkRay(height: Height, eye: Eye, angle: number, slopes: Float64Array): void {
-  const dx = Math.cos(angle);
-  const dy = Math.sin(angle);
+const directionTables = new Map<number, Float64Array>();
+
+function rayDirections(rays: number): Float64Array {
+  const known = directionTables.get(rays);
+  if (known) return known;
+  const table = new Float64Array(rays * 2);
+  for (let k = 0; k < rays; k++) {
+    const angle = (2 * Math.PI * k) / rays;
+    table[2 * k] = Math.cos(angle);
+    table[2 * k + 1] = Math.sin(angle);
+  }
+  directionTables.set(rays, table);
+  return table;
+}
+
+function walkRay(height: Height, eye: Eye, dx: number, dy: number, slopes: Float64Array): void {
   let top = -Infinity;
   slopes[0] = top;
   for (let j = 1; j < slopes.length; j++) {
@@ -176,10 +229,6 @@ function walkRay(height: Height, eye: Eye, angle: number, slopes: Float64Array):
     top = Math.max(top, (height(eye.at.x + dx * d, eye.at.y + dy * d) - eye.z) / d);
     slopes[j] = top;
   }
-}
-
-function rayPosition(rays: number, from: Vec, p: Vec): number {
-  return (Math.atan2(p.y - from.y, p.x - from.x) * rays) / (2 * Math.PI);
 }
 
 function wrapRay(rays: number, k: number): number {
@@ -195,10 +244,10 @@ function horizonSlope(horizons: Horizons, at: number, before: number): number {
   return a * (1 - share) + b * share;
 }
 
-function propBuckets(world: World, from: Vec, reach: number, rays: number): Props {
+function propBuckets(candidates: readonly Obstacle[], from: Vec, rays: number): Props {
   const byRay: (NearProp[] | undefined)[] = new Array(rays);
   const everywhere: NearProp[] = [];
-  for (const o of propsAround(world, 'sight', from, reach)) {
+  for (const o of candidates) {
     const near = { o, near: dist(from, o.pos) - propReach(o) };
     const span = propRays(from, o, rays);
     if (span === null) everywhere.push(near);
@@ -219,24 +268,28 @@ function propRays(from: Vec, o: Obstacle, rays: number): number[] | null {
   return Array.from({ length: hi - lo + 1 }, (_, i) => (((lo + i) % rays) + rays) % rays);
 }
 
-function tileSeen(look: Look, tile: Vec): boolean {
+function tileSeen(look: Look, x: number, y: number): boolean {
   const { eye, horizons } = look;
-  const d = dist(eye.at, tile);
+  const d = Math.hypot(x - eye.at.x, y - eye.at.y);
   if (d <= TERRAIN.vision.closeRadius) return true;
-  const to = look.height(tile.x, tile.y) + TERRAIN.vision.eyeHeight;
-  const at = rayPosition(horizons.rays, eye.at, tile);
+  const to = look.height(x, y) + TERRAIN.vision.eyeHeight;
+  const at = (Math.atan2(y - eye.at.y, x - eye.at.x) * horizons.rays) / (2 * Math.PI);
   const k = wrapRay(horizons.rays, Math.round(at));
   const before = Math.min(Math.ceil(d * TERRAIN.vision.samplesPerTile) - 1, horizons.steps);
   if (horizonSlope(horizons, at, before) > (to - eye.z) / d) return false;
+  const near = look.props.byRay[k];
+  if (look.props.everywhere.length === 0 && (near === undefined || near.length === 0)) return true;
+  const tile = { x, y };
   const line = { a: eye.at, b: tile, from: eye.z, to };
   const hides = (p: NearProp) => p.near < d && propHides(look.terrain, p.o, line);
-  return !look.props.everywhere.some(hides) && !(look.props.byRay[k]?.some(hides) ?? false);
+  return !look.props.everywhere.some(hides) && !(near?.some(hides) ?? false);
 }
 
 export function canVehicleSee(world: World, observer: Vehicle, position: Vec): boolean {
   if (observer.id === world.player.vehicleId) return playerSees(world, position);
   const target = position;
   const apart = dist(observer.pos, target);
+  if (apart > TERRAIN.vision.radius * sightFactor(observer.chassisId) * MAX_PERISCOPE_SIGHT) return false;
   if (apart > TERRAIN.vision.radius * sightScale(world, observer)) return false;
   if (apart > sightRadius(world, observer, litAt(world, target))) return false;
   return isCheapMeeting(world, observer.pos, target) || inPlainView(world, observer.pos, target, propsNear(world, observer.pos, target), dustScreens(world));

@@ -136,3 +136,13 @@ describe('groundHits', () => {
     for (const h of hits) expect(Math.hypot(h.x, 6, h.z)).toBeLessThanOrEqual(LOOKS.flood.range + 1e-6);
   });
 });
+
+describe('site lights night rehearsal', () => {
+  it('compiles with the full night pool by day, then removes it again', () => {
+    const { scene, pool } = setup([light('a', 0)]);
+    let during = 0;
+    pool.withNightPool(() => (during = spotsIn(scene).length));
+    expect(during).toBe(SITE_LIGHT_POOL);
+    expect(spotsIn(scene)).toHaveLength(0);
+  });
+});

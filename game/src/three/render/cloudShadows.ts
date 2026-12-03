@@ -1,3 +1,4 @@
+import { graphics } from '../../ui/graphics-settings';
 import * as THREE from 'three';
 import { PHYSICS } from '../../data/physics';
 import { WEATHER } from '../../data/weather';
@@ -105,7 +106,7 @@ export class CloudShadows {
     this.weather = this.weather === null ? target : easeCover(this.weather, target, playFrameMs);
     const params = this.uniforms.cloudParams.value;
     params.y = depthFor(this.weather);
-    params.x = this.weather * dayFactor(sunAt(lightTurn)?.elevation ?? null);
+    params.x = graphics().clouds.value() === 'light' ? 0 : this.weather * dayFactor(sunAt(lightTurn)?.elevation ?? null);
     const drift = driftAt(lightTurn);
     this.uniforms.cloudShift.value.set(drift.x, drift.y);
   }

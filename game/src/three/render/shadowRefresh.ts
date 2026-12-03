@@ -67,7 +67,8 @@ function recordGeometry(values: Values, geometry: THREE.BufferGeometry): void {
 }
 
 function recordCaster(values: Values, mesh: THREE.Mesh): void {
-  for (const element of mesh.matrixWorld.elements) record(values, element);
+  const elements = mesh.matrixWorld.elements;
+  for (let i = 0; i < elements.length; i++) record(values, elements[i]);
   recordGeometry(values, mesh.geometry);
   if (Array.isArray(mesh.material)) for (const material of mesh.material) recordMaterial(values, material);
   else recordMaterial(values, mesh.material);

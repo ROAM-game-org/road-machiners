@@ -108,6 +108,7 @@ describe('fitRamToBumper', () => {
   const noBody = new THREE.Group();
 
   const HUB_Y = 0.3;
+  const WHEEL_R = 0.6;
   const UNDERSIDE = 0;
   const bumpered = (): THREE.Group => {
     const body = new THREE.Group();
@@ -119,7 +120,7 @@ describe('fitRamToBumper', () => {
 
   it('centers a ram on the wheel hubs at bumper level, at its full height', () => {
     const sunk = at(2.25, -0.6);
-    fitRamToBumper(sunk, plow(), bumpered(), 'F', HUB_Y);
+    fitRamToBumper(sunk, plow(), bumpered(), 'F', HUB_Y, WHEEL_R);
     const placed = placedBounds(sunk, plow());
     expect((placed.min.y + placed.max.y) / 2).toBeCloseTo(HUB_Y, 5);
     expect(placed.max.y - placed.min.y).toBeCloseTo(0.5, 5);
@@ -128,22 +129,30 @@ describe('fitRamToBumper', () => {
   it('raises a ram too tall for the hubs until its bottom meets the chassis underside, never lower', () => {
     const tall = () => box([-0.15, -0.4, -0.8], [0.15, 0.4, 0.8]);
     const low = at(2.25, -0.6);
-    fitRamToBumper(low, tall(), bumpered(), 'F', HUB_Y);
+    fitRamToBumper(low, tall(), bumpered(), 'F', HUB_Y, WHEEL_R);
     expect(placedBounds(low, tall()).min.y).toBeCloseTo(UNDERSIDE, 5);
+  });
+
+  it('never lets a ram reach below the ground a settled truck stands on', () => {
+    const tall = () => box([-0.15, -0.8, -0.8], [0.15, 0.8, 0.8]);
+    const small = 0.2;
+    const low = at(2.25, -0.6);
+    fitRamToBumper(low, tall(), bumpered(), 'F', HUB_Y, small);
+    expect(placedBounds(low, tall()).min.y).toBeCloseTo(HUB_Y - small + TRUCK_LOOK.ramGroundGap, 5);
   });
 
   it('pulls a ram standing off the nose back until it touches the bumper, and leaves a touching ram in place', () => {
     const off = at(2.6, HUB_Y);
-    fitRamToBumper(off, plow(), bumpered(), 'F', HUB_Y);
+    fitRamToBumper(off, plow(), bumpered(), 'F', HUB_Y, WHEEL_R);
     expect(placedBounds(off, plow()).min.x).toBeCloseTo(2.1, 5);
     const touching = at(2.2, HUB_Y);
-    fitRamToBumper(touching, plow(), bumpered(), 'F', HUB_Y);
+    fitRamToBumper(touching, plow(), bumpered(), 'F', HUB_Y, WHEEL_R);
     expect(touching.pos.x).toBeCloseTo(2.2, 5);
   });
 
   it('fails loudly when a ram finds no body face at its height, or sits on a side', () => {
-    expect(() => fitRamToBumper(at(2.2, HUB_Y), plow(), noBody, 'F', HUB_Y)).toThrow(/no body face/);
-    expect(() => fitRamToBumper(at(0, HUB_Y), plow(), bumpered(), 'L', HUB_Y)).toThrow(/front and back/);
+    expect(() => fitRamToBumper(at(2.2, HUB_Y), plow(), noBody, 'F', HUB_Y, WHEEL_R)).toThrow(/no body face/);
+    expect(() => fitRamToBumper(at(0, HUB_Y), plow(), bumpered(), 'L', HUB_Y, WHEEL_R)).toThrow(/front and back/);
   });
 
 });
