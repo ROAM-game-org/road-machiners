@@ -1197,7 +1197,7 @@ describe('saveKey', () => {
 
   it('throws a SaveError when a migration step cannot read an old save', () => {
     const slots = makeSlots();
-    slots.put('auto', { format: { major: SAVE_MAJOR, minor: 1 }, world: { vehicles: 5, player: 7 } });
+    slots.put('auto', { format: { major: SAVE_MAJOR, minor: 6 }, world: { vehicles: 5, player: 7 } });
     expect(() => loadWorld(slots, 'auto', TEST_MAP)).toThrow(/notMigrated/);
   });
 });
