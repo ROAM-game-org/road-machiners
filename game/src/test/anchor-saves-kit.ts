@@ -24,7 +24,7 @@ const FOLDS_TO_THE_WORLD_OF_61 = '2-62-roaming.json';
 
 const everyReachable = readdirSync(ANCHOR_DIR).filter((file) => file.endsWith('-roaming.json') && file !== FOLDS_TO_THE_WORLD_OF_61 && stepsFrom(Number(file.split('-')[1])) !== null);
 
-export const FIRST_ANCHORS = ['2-1-roaming.json', '2-63-roaming.json'];
+export const FIRST_ANCHORS = ['2-63-roaming.json'];
 export const SECOND_ANCHORS = ['2-25-roaming.json'];
 export const LATER_ANCHORS = everyReachable.filter((file) => !FIRST_ANCHORS.includes(file) && !SECOND_ANCHORS.includes(file));
 

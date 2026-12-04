@@ -97,7 +97,7 @@ export function mountainTown(world: World): Town {
   const def = REGION.towns.find((town) => town.id === MOUNTAIN_TOWN);
   const pad = def && sitePads(def)[0];
   if (!def || !pad) throw new Error(`Town ${MOUNTAIN_TOWN} has no landing pad, so the bench cannot drive past it`);
-  if (world.terrain.size <= def.pos.x || noseApproach(def).x - DRIVE_TILES < 1) throw new Error(`Town ${MOUNTAIN_TOWN} lies off this ${world.terrain.size}-tile map`);
+  if (world.terrain.size <= def.pos.x || [1, -1].some((side) => !onMap(world, noseApproach(def, side)))) throw new Error(`Town ${MOUNTAIN_TOWN} lies off this ${world.terrain.size}-tile map`);
   return { def, pad };
 }
 
@@ -373,12 +373,17 @@ function nightConvoy(world: World): World {
   return NIGHT_CONVOY_TEMPLATES.reduce((spawned, template) => spawnNear(spawned, template, false), world);
 }
 
-function noseApproach(def: TownDef): Vec {
-  return { x: def.pos.x - def.radius - OUTSIDE_TILES - DRIVE_TILES, y: def.pos.y };
+export function noseApproach(def: TownDef, side: number): Vec {
+  return { x: def.pos.x - side * (def.radius + OUTSIDE_TILES + DRIVE_TILES), y: def.pos.y };
+}
+
+function onMap(world: World, at: Vec): boolean {
+  return at.x >= 1 && at.x <= world.terrain.size - 1;
 }
 
 function noseDrive(base: World, nose: Town, pass: number): World {
-  return driveStart(teleport(skipToHour(base, DAY_HOUR), noseApproach(nose.def)), pass === 0 ? 1 : -1);
+  const side = driveSide(pass);
+  return driveStart(teleport(skipToHour(base, DAY_HOUR), noseApproach(nose.def, side)), side);
 }
 
 function driveSide(pass: number): number {
