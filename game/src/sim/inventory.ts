@@ -4,7 +4,7 @@ import { partDef } from '../data/parts';
 import { skillEffect } from './progress';
 import { playerVehicle, truckFor } from './damage';
 import { newId } from './factory';
-import { cabShieldWith, gunLayoutScore } from './armor';
+import { cabShieldWith, gunLayoutScoreWith } from './armor';
 import { cellKey, findSpot, freeCells, gridOf, isMounted, itemCells, itemSize, layerOf, layoutError, mountCellsOf, mountSpots, occupiedCells, placementError, poseTurnedLike, type Cell, type Grid, type Spot } from './grid';
 import { atGarage, requireGarage } from './garage';
 import { disarm } from './claymore';
@@ -51,7 +51,7 @@ function bestArcSpot(v: Vehicle, item: GridItem, mount: Cell[]): Spot | null {
   let bestScore = -1;
   for (const spot of mountSpots(gridOf(v), v.items, item, mount)) {
     if (spot.rot >= 4) continue;
-    const score = gunLayoutScore({ ...v, items: [...v.items, { ...item, ...spot }] });
+    const score = gunLayoutScoreWith(v, { ...item, ...spot });
     if (score > bestScore) [best, bestScore] = [spot, score];
   }
   return best;
