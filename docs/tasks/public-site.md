@@ -1,6 +1,6 @@
 # Public site and desktop builds
 
-Status: executing
+Status: validating
 
 Branch: public-site
 
@@ -254,4 +254,32 @@ Approach: Task 1 runs now as three parallel phases with disjoint files. Task 2 r
 ### Deferred (needs user input)
 - PH4 screenshot `analytics-hourly` differs from the old page by 19 to 21 pixels on the dotted underline of the Design label in Time by stage. The old page differs from itself by the same pixels after a repaint. Crops are `tmp/crops/old-hourly-1440-design-label.png` and `tmp/crops/new-hourly-1440-design-label.png` in the worktree. Confirm they match.
 - Land `.github/workflows/desktop.yml` on `main` — the factory dispatches workflows on `main` — push it there.
-- First real desktop run and the Mac and Windows open test — needs the workflow on `main` and real machines — run once and check.
+- First real desktop run — needs `desktop.yml` on `main` and factory code on the server, both arrive with the next release. It proves `gh` drafts by tag, the Windows pack and the Windows file version from `2.155.47+hash`.
+- Open test — download each installer in a browser on a real Mac and a real Windows PC and open it with the page's steps. Then force one error in the installed app and check the issue has mapped frames.
+- Server deploy — run `uv run pyinfra -y inventory.py deploy/dashboard.py` after the release, so Caddy serves the home page at `/`.
+
+## Verify
+
+Result: passed
+
+Happy-path:
+- CK1 — the real `DashboardServer` with the built dist and a snapshot from the real `buildOperations` serves `/` and `/factory/`, and the home page in Chromium shows every link — held. Release, dev and testing links resolved, a building channel and a channel with no installer showed their lines.
+- CK2 (IV1) — the archive from `archiveBundle` extracts the way `ci-pack.sh` expects, with no `.map` files — held. `tar` listed `./index.html` and `./assets/a.js` only.
+- CK3 (IV5) — the packed Mac app fails codesign verify — held. `codesign --verify --deep --strict` passed on the universal `ROAM Dev.app`, with x86_64 and arm64.
+
+Negative:
+- CK4 — the server leaks files at `/index.html`, `/home.html`, `/factory/home.html` or `/../secret` — held, all 404 with the CSP header.
+- CK5 (IV10) — a card title with an `img onerror` tag runs as markup — held, it rendered as text and no dialog fired.
+- CK6 — a download link breaks for a page that loaded before a new publish — broke, then fixed in `e4f528fb0`. The job deleted the previous release at once. It now keeps one retired release per channel in `desktopRetired` and deletes the one before it.
+
+Invariants / assumptions:
+- CK7 (AS1) — Electron sends no `app://game` origin or CORS fails — held. A probe app on the same privileged scheme posted gzip content, the server saw `OPTIONS origin=app://game, POST origin=app://game` and the fetch got 204, with the allow list read from `factory/settings.env`.
+- CK8 (IV4) — the dev app shares the release app's save folder — held. The packed dev app has id `com.roam.game.dev` and package name `roam-desktop-dev`, where the release has `roam-desktop`.
+- CK9 (UK3) — the game version breaks the Mac version fields — held on Mac, `CFBundleShortVersionString` is `2.155.47+f70e2f3d2`. Windows is deferred.
+
+Interfaces:
+- CK10 (IF1) — the factory and the workflow disagree on input names or asset names — held. Both use `sha`, `channel`, `tag`, `game-dist.tar.gz`, `ROAM-mac.dmg` and `ROAM-windows.exe`.
+- CK11 (IF2) — the page and the snapshot disagree on `site` or `build` — held, the dashboard tsconfig typecheck and the smoke passed.
+
+Smoke: local server, built pages and Chromium, plus the Electron origin probe, all passed. Factory 2087 tests, game report tests, desktop tests, all typechecks and `npm run quality` passed.
+Goal: proxy only — no real GitHub draft release, Actions run, Windows pack, browser download on a real Mac or Windows PC, or server deploy has run. Those are listed under Deferred.
