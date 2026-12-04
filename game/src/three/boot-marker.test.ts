@@ -212,6 +212,25 @@ describe('how an unfinished start ended', () => {
       expect(boot.message(90_000)).toContain('It died in the step: shaping the land');
     });
 
+    it('keeps the blame when the settle task runs after the page was hidden', () => {
+      const { boot, queue } = twoSteps();
+      boot.hide();
+      queue.runAll();
+
+      expect(boot.message(90_000)).toContain('It died in the step: shaping the land');
+    });
+
+    it('files a later leave under the newest step once the settle task ran in between', () => {
+      const { boot, queue } = twoSteps();
+      boot.hide();
+      queue.runAll();
+      boot.show();
+      boot.at(3_500);
+      boot.leave();
+
+      expect(boot.message(90_000)).toContain('It died in the step: building the crest');
+    });
+
     it('points back to the last settled step across a chain of marks in one task', () => {
       const boot = watched();
       const queue = tasks();

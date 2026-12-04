@@ -13,6 +13,7 @@ export interface UnfinishedBoot {
   ended?: BootEnding;
   endedAt?: number;
   settled?: boolean;
+  endedUnsettled?: boolean;
   previous?: StepStart;
 }
 
@@ -23,8 +24,8 @@ interface Blame {
 }
 
 function blamed(unfinished: UnfinishedBoot): Blame {
-  const { previous, settled, ended } = unfinished;
-  if (ended && settled === false && previous) return { step: previous.step, startedAt: previous.startedAt, after: unfinished.step };
+  const { previous, endedUnsettled, ended } = unfinished;
+  if (ended && endedUnsettled && previous) return { step: previous.step, startedAt: previous.startedAt, after: unfinished.step };
   return { step: unfinished.step, startedAt: unfinished.startedAt };
 }
 
@@ -90,6 +91,7 @@ function isMark(value: unknown): value is Mark {
     optional(mark.startedAt, 'number') &&
     optional(mark.endedAt, 'number') &&
     (mark.settled === undefined || typeof mark.settled === 'boolean') &&
+    (mark.endedUnsettled === undefined || typeof mark.endedUnsettled === 'boolean') &&
     (mark.previous === undefined || isStepStart(mark.previous)) &&
     (mark.ended === undefined || mark.ended === 'left' || mark.ended === 'hidden')
   );
@@ -148,12 +150,12 @@ export function watchBootEnd(page: EventTarget, doc: EventTarget & { visibilityS
 function endStep(session: Storage, base: string, ended: BootEnding, at: number): void {
   const mark = read(session, base);
   if (typeof mark !== 'object' || mark === null || mark.ended === 'left') return;
-  store(session, base, { ...mark, ended, endedAt: at });
+  store(session, base, { ...mark, ended, endedAt: at, endedUnsettled: mark.settled === false });
 }
 
 function resumeStep(session: Storage, base: string): void {
   const mark = read(session, base);
   if (typeof mark !== 'object' || mark === null || mark.ended !== 'hidden') return;
-  const { ended: _ended, endedAt: _endedAt, ...resumed } = mark;
+  const { ended: _ended, endedAt: _endedAt, endedUnsettled: _endedUnsettled, ...resumed } = mark;
   store(session, base, resumed);
 }
