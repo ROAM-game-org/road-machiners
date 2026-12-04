@@ -355,7 +355,7 @@ export type NpcBrain = {
     lastPos?: Vec;
     stalled?: number;
     stuck?: number;
-    progress?: { key: string; since: number; at: Vec };
+    progress?: { key: string; since: number; at: Vec; every?: number };
     recovery?: number;
     recoveryGoal?: Vec;
     ramChoice?: string;
