@@ -139,6 +139,13 @@ describe('deployDev', () => {
     expect(logs).toContain('dev is rebuilt at abc1234, http://x/play/dev/');
   });
 
+  it('keeps the published dev commit recorded when only the desktop archive fails', async () => {
+    const { ctx, statePath, home } = devSetup(false);
+    writeFileSync(join(home, 'desktop'), 'not a folder');
+    await expect(deployDev(ctx, '/l')).rejects.toThrow();
+    expect(readState(statePath)).toMatchObject({ devBuild: 'abc1234', devFailed: null, devError: null, desktopWaiting: {} });
+  });
+
   it('records a failed dev commit and throws', async () => {
     const { ctx, statePath } = devSetup(true);
     await expect(deployDev(ctx, '/l')).rejects.toThrow('build broke');

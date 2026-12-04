@@ -42,9 +42,14 @@ async function buildDev(ctx: Ctx, log: string): Promise<string> {
   rmSync(dir, { recursive: true, force: true });
   await ctx.repo.prepareWorkClone('dev', 'dev', dir);
   const head = await ctx.repo.headHash('dev');
+  const url = await publishDev(ctx, dir, head, log);
+  archiveBundle(ctx, join(dir, GAME_DIR, 'dist'), 'dev', await ctx.repo.fullHash(head));
+  return url;
+}
+
+async function publishDev(ctx: Ctx, dir: string, head: string, log: string): Promise<string> {
   try {
     const url = await buildAndDeploy(ctx, dir, 'dev', log, 'dev');
-    archiveBundle(ctx, join(dir, GAME_DIR, 'dist'), 'dev', await ctx.repo.fullHash(head));
     updateState(ctx.statePath, (state) => ({ ...state, devBuild: head, devFailed: null, devError: null }));
     return url;
   } catch (error) {

@@ -21,7 +21,7 @@ Commit, then run `npm run itch`. Butler uploads only the changed files. Page set
 
 The factory builds each channel's game bundle once. It uploads the bundle as `game-dist.tar.gz` to a draft release named `desktop-<channel>-<short sha>`, then dispatches `.github/workflows/desktop.yml` on `main` with the inputs `sha`, `channel` and `tag`. The channel is `main` or `dev`.
 
-The workflow checks out the given commit and runs `desktop/scripts/ci-pack.sh <channel> <tag> <platform>` on a Mac runner and a Windows runner. The script unpacks the bundle into `game/dist`, builds `desktop/` and packs the installer. CI never builds the game, so the installer holds the same files as the web build and its error stacks map to game source.
+The workflow checks out the given commit and runs `desktop/scripts/ci-pack.sh <channel> <tag> <platform>` on a Mac runner and a Windows runner. The script unpacks the bundle into `game/dist`, builds `desktop/` and packs the installer. CI never builds the game, so the installer holds the same files as the web build and its error stacks map to game source. GitHub reads the workflow from `main`, while the script and the `desktop/` config come from the dispatched commit, so a change to either lands on `main` and `dev` together.
 
 The Mac installer is `ROAM-mac.dmg`. It is universal and ad-hoc signed. The script runs `codesign --verify --deep --strict` on the app and fails the run when it does not pass. Without the ad-hoc signature, Apple Silicon reports a downloaded app as damaged. The ad-hoc signature is not a Developer ID. A player still opens the app with right click and Open on first launch.
 

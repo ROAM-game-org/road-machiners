@@ -78,11 +78,11 @@ async function buildAndPush(ctx: Ctx, keys: ItchKeys, logName: string): Promise<
   await ctx.container.shell('build', dir, stepScript('Building the release', [['npm ci', 'npm ci'], ['build', 'npm run build']]), log, { SAVE_SCOPE: '', ...reportEnv(ctx.cfg, 'release') });
   await takeMaps(ctx, dir, 'release');
   const version = await ctx.repo.headHash('main');
+  archiveBundle(ctx, join(dir, GAME_DIR, 'dist'), 'main', await ctx.repo.fullHash(version));
   const args = ['push', join(dir, GAME_DIR, 'dist'), `${keys.itchTarget}:html5`, '--userversion', version];
   const pushed = await ctx.run('butler', args, { activity: 'publish', env: { BUTLER_API_KEY: keys.butlerKey }, logPath: log });
   if (!alreadyOnItch(pushed, version)) must(pushed, 'butler push');
   await requireLiveOnItch(ctx, keys.itchTarget, keys.butlerKey, version);
-  archiveBundle(ctx, join(dir, GAME_DIR, 'dist'), 'main', await ctx.repo.fullHash(version));
 }
 
 function alreadyOnItch(result: RunResult, version: string): boolean {
