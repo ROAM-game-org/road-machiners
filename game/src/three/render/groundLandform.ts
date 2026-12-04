@@ -3,6 +3,7 @@ import { blurredHeights } from "../../sim/surface";
 
 export const LANDFORM_BLUR_TILES = 1.5;
 export const LANDFORM_DETAIL_BLUR_TILES = 0.5;
+const HALF_BAND = 1 << 21;
 
 export function landformSlopes(form: Float32Array, side: number, metersPerTile: number): Float32Array {
   const slopes = new Float32Array(side * side * 2);
@@ -27,25 +28,42 @@ export type LandformUniforms = {
   groundLandformTileMeters: { value: number };
 };
 
+export function* halfFloatSteps(values: Float32Array): Generator<void, Uint16Array> {
+  const half = new Uint16Array(values.length);
+  for (let k = 0; k < values.length; k++) {
+    if (k > 0 && k % HALF_BAND === 0) yield;
+    half[k] = THREE.DataUtils.toHalfFloat(values[k]);
+  }
+  return half;
+}
+
+export function* groundLandformSteps(heights: ArrayLike<number>, side: number, metersPerTile: number): Generator<void, GroundLandform> {
+  const form = blurredHeights(heights, side, LANDFORM_BLUR_TILES);
+  yield;
+  const detail = blurredHeights(heights, side, LANDFORM_DETAIL_BLUR_TILES);
+  yield;
+  const slopes = landformSlopes(detail, side, metersPerTile);
+  yield;
+  return new GroundLandform(form, detail, yield* halfFloatSteps(slopes), { side, metersPerTile });
+}
+
 export class GroundLandform {
-  readonly form: Float32Array;
-  readonly detail: Float32Array;
   readonly uniforms: LandformUniforms;
 
-  constructor(heights: ArrayLike<number>, side: number, metersPerTile: number) {
-    this.form = blurredHeights(heights, side, LANDFORM_BLUR_TILES);
-    this.detail = blurredHeights(heights, side, LANDFORM_DETAIL_BLUR_TILES);
-    const slopes = landformSlopes(this.detail, side, metersPerTile);
-    const half = new Uint16Array(slopes.length);
-    for (let k = 0; k < slopes.length; k++) half[k] = THREE.DataUtils.toHalfFloat(slopes[k]);
-    const texture = new THREE.DataTexture(half, side, side, THREE.RGFormat, THREE.HalfFloatType);
+  constructor(
+    readonly form: Float32Array,
+    readonly detail: Float32Array,
+    halfSlopes: Uint16Array,
+    grid: { side: number; metersPerTile: number },
+  ) {
+    const texture = new THREE.DataTexture(halfSlopes, grid.side, grid.side, THREE.RGFormat, THREE.HalfFloatType);
     texture.magFilter = THREE.LinearFilter;
     texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     this.uniforms = {
       groundLandform: { value: texture },
-      groundLandformSide: { value: side },
-      groundLandformTileMeters: { value: metersPerTile },
+      groundLandformSide: { value: grid.side },
+      groundLandformTileMeters: { value: grid.metersPerTile },
     };
   }
 }

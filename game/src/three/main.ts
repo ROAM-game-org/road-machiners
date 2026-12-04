@@ -356,6 +356,7 @@ const { world, runId, loadedFrom, fresh } = await bootWorld();
 gameContext.watchRun(runId);
 const log = new RunLog(slots, runId, GAME_VERSION, (err) => slots.onError(err));
 log.begin(world, loadedFrom);
+const paintSlice = (): Promise<void> => boot.painted();
 const stepAndPaint = async (piece: string): Promise<void> => {
   stepBoot(piece);
   await boot.painted();
@@ -366,7 +367,7 @@ const drawn = await boot.track('ground', async () => {
   await baking.baked;
   await stepAndPaint('painting the ground texture');
   groundTexture(world);
-  return runStepped(drawnGroundSteps(world), stepAndPaint);
+  return runStepped(drawnGroundSteps(world), stepAndPaint, paintSlice);
 });
 stepBoot('starting the game');
 const radio = new RadioPanel(new RadioStation(Math.random), () => game.loops.nextTrack());
@@ -376,14 +377,14 @@ let building: Game;
 const game = await boot.track('scene', async () => {
   await stepAndPaint('building the renderer');
   const core = sceneCore(surface, gpu, element('game'));
-  const views = await runStepped(worldViewPieces(world, { core, drawn, pinOutpost: () => building.screens.pinOutpost() }), stepAndPaint);
+  const views = await runStepped(worldViewPieces(world, { core, drawn, pinOutpost: () => building.screens.pinOutpost() }), stepAndPaint, paintSlice);
   await stepAndPaint('building the HUD');
   const built = new Game(world, { slots, runId, log, mapHash: world.mapHash, importSave: importer, savedLog: (): SavedLog => building.hud.savedLog() }, element('game'), overlay, soundPlayer, music, soundSettings, radio, core, gpu, travel, musicShelf, views);
   building = built;
   await stepAndPaint('painting the minimap');
   built.paintMinimap();
   const textures = groundTextures({ ...drawn.uniforms, ...landUniforms(drawn.land) }, { map: views.groundMaterial.map, poolMap: NIGHT_POOLS.poolTexture() });
-  await runStepped(firstFramePieces(textures, built.firstFrame()), stepAndPaint);
+  await runStepped(firstFramePieces(textures, built.firstFrame()), stepAndPaint, paintSlice);
   return built;
 });
 if (questJump) game.screens.quest.jump(questJump.picks, questJump.page);
