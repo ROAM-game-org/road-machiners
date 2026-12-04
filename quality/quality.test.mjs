@@ -20,12 +20,14 @@ function runCheck(mode = '--staged', env = process.env) {
   return spawnSync(process.execPath, ['quality/quality.mjs', ...args], { cwd: directory, encoding: 'utf8', env });
 }
 
-function fakeDocker(status) {
+function fakeDocker(status, buildStatus = 0) {
   const bin = path.join(directory, 'fake-bin');
   mkdirSync(bin, { recursive: true });
-  writeFileSync(path.join(bin, 'docker'), '#!/bin/sh\necho "$@" > "$DOCKER_LOG"\necho "browser output line"\nexit "$DOCKER_STATUS"\n', { mode: 0o755 });
+  writeFileSync(path.join(bin, 'docker'), '#!/bin/sh\necho "$@" > "$DOCKER_LOG"\nif [ -f "$NPM_LOG" ]; then echo "dashboard built before docker" >> "$DOCKER_LOG"; fi\necho "browser output line"\nexit "$DOCKER_STATUS"\n', { mode: 0o755 });
+  writeFileSync(path.join(bin, 'npm'), '#!/bin/sh\necho "$PWD $@" > "$NPM_LOG"\necho "build output line"\nexit "$NPM_STATUS"\n', { mode: 0o755 });
   const log = path.join(directory, 'docker.log');
-  return { log, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DOCKER_LOG: log, DOCKER_STATUS: String(status) } };
+  const buildLog = path.join(directory, 'npm.log');
+  return { log, buildLog, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DOCKER_LOG: log, DOCKER_STATUS: String(status), NPM_LOG: buildLog, NPM_STATUS: String(buildStatus) } };
 }
 
 function assertRejected(result, pattern) {
@@ -358,6 +360,27 @@ test('rejects a commit when the dashboard browser test fails and keeps its outpu
   assert.match(readFileSync(path.join(directory, 'tmp/browser-check.log'), 'utf8'), /browser output line/);
 });
 
+test('builds the dashboard in the staged snapshot before the browser check', () => {
+  const docker = fakeDocker(0);
+  writeSource('export const value = 2;\n', 'factory/dashboard/dashboard.js');
+  runGit('add', 'factory');
+  const result = runCheck('--staged', docker.env);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const build = readFileSync(docker.buildLog, 'utf8');
+  assert.match(build, /tmp\/quality-[^/]+\/index\/factory run build:dashboard/);
+  assert.match(readFileSync(docker.log, 'utf8'), /dashboard built before docker/);
+});
+
+test('rejects a commit when the dashboard build fails and never starts the browser', () => {
+  const docker = fakeDocker(0, 1);
+  writeSource('export const value = 2;\n', 'factory/dashboard/dashboard.js');
+  runGit('add', 'factory');
+  const result = runCheck('--staged', docker.env);
+  assertRejected(result, /dashboard build failed/);
+  assert.match(result.stderr, /build output line/);
+  assert.equal(existsSync(docker.log), false);
+});
+
 test('skips the dashboard browser test when a commit leaves the dashboard alone', () => {
   const docker = fakeDocker(1);
   writeSource('export const value = 4;\n', 'factory/src/example.ts');
@@ -365,4 +388,5 @@ test('skips the dashboard browser test when a commit leaves the dashboard alone'
   const result = runCheck('--staged', docker.env);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(existsSync(docker.log), false);
+  assert.equal(existsSync(docker.buildLog), false);
 });

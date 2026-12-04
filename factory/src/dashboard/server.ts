@@ -1,22 +1,33 @@
-import { rmSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import { readFile, chmod } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { resolve } from 'node:path';
+import { extname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildBadge } from './badges';
 import type { SnapshotCollector } from './snapshot';
 
 const CHART_BUNDLE = fileURLToPath(new URL('../../node_modules/chart.js/dist/chart.umd.min.js', import.meta.url));
 
-const ASSETS: Record<string, [string, string]> = {
-  '/factory/': ['index.html', 'text/html; charset=utf-8'],
-  '/factory/dashboard.css': ['dashboard.css', 'text/css; charset=utf-8'],
-  '/factory/dashboard.js': ['dashboard.js', 'text/javascript; charset=utf-8'],
-  '/factory/chart.js': [CHART_BUNDLE, 'text/javascript; charset=utf-8'],
-  '/factory/fonts/barlow.woff2': ['fonts/barlow.woff2', 'font/woff2'],
-  '/factory/fonts/barlow-bold.woff2': ['fonts/barlow-bold.woff2', 'font/woff2'],
-  '/factory/fonts/plex.woff2': ['fonts/plex.woff2', 'font/woff2'],
-};
+const SCRIPT_TYPE = 'text/javascript; charset=utf-8';
+const CONTENT_TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': SCRIPT_TYPE, '.woff2': 'font/woff2' };
+type Asset = [file: string, type: string];
+
+function listAssets(root: string): Map<string, Asset> {
+  const assets = new Map<string, Asset>();
+  for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const file = join(entry.parentPath, entry.name);
+    const parts = relative(root, file).split(sep);
+    const type = CONTENT_TYPES[extname(file)];
+    if (type && !parts.some((part) => part.startsWith('.'))) assets.set(`/factory/${parts.join('/')}`, [file, type]);
+  }
+  const index = assets.get('/factory/index.html');
+  if (!index) throw new Error(`Dashboard build missing at ${root}. Run npm run build:dashboard in factory/`);
+  assets.delete('/factory/index.html');
+  assets.set('/factory/', index);
+  assets.set('/factory/chart.js', [CHART_BUNDLE, SCRIPT_TYPE]);
+  return assets;
+}
 const BADGE_PREFIX = '/factory/api/badges/';
 const SECURITY_HEADERS = {
   'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
@@ -28,7 +39,8 @@ export class DashboardServer {
   private timers: ReturnType<typeof setInterval>[] = [];
   private readonly busy = { local: false, github: false };
   private stopped = false;
-  constructor(private readonly collector: SnapshotCollector, private readonly assets: string, private readonly intervals: { refreshMs: number; githubRefreshMs: number }) {}
+  private readonly files: Map<string, Asset>;
+  constructor(private readonly collector: SnapshotCollector, assets: string, private readonly intervals: { refreshMs: number; githubRefreshMs: number }) { this.files = listAssets(assets); }
   async start(listener: { port: number | null; socket: string | null }): Promise<number> {
     await this.refresh('local');
     if (listener.socket !== null) rmSync(listener.socket, { force: true });
@@ -100,9 +112,9 @@ export class DashboardServer {
     if (path === '/factory/health') return this.sendJson(response, { status: 'ok' });
     if (path === '/factory/api/snapshot') return this.sendJson(response, this.collector.getSnapshot());
     if (path === '/factory/api/events' && request.method === 'GET') return this.openStream(request, response);
-    const asset = ASSETS[path];
+    const asset = this.files.get(path);
     if (!asset) { response.writeHead(404); return void response.end('Not found'); }
-    const content = await readFile(resolve(this.assets, asset[0]));
+    const content = await readFile(asset[0]);
     response.writeHead(200, { 'content-type': asset[1] });
     response.end(content);
   }
