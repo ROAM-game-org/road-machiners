@@ -269,7 +269,7 @@ it("fails the pending turn on a worker error event", () => {
   const turns = new TurnPreparation(TAIL);
   turns.prepare(world, drive);
   TestWorker.latest.onerror?.({ message: "boom", preventDefault() {} } as ErrorEvent);
-  expect(() => turns.take(world)).toThrow("Turn worker failed: boom");
+  expect(() => turns.take(world)).toThrow("Sim worker failed: boom");
 });
 
 const changedWorld = (): World => setMoveOrder(world, { kind: "stopAt", dest: { x: 38, y: 31 } });
@@ -329,7 +329,7 @@ it("gives up after the download tries with one download failure and posts nothin
   expect(reportError).toHaveBeenCalledOnce();
   const error = vi.mocked(reportError).mock.calls[0][0] as Error;
   expect(error.name).toBe("DownloadFailed");
-  expect(error.message).toContain("turn worker");
+  expect(error.message).toContain("sim worker");
   expect(TestWorker.created).toBe(6);
   turns.prepare(changedWorld(), drive);
   expect(TestWorker.created).toBe(6);

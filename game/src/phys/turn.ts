@@ -134,8 +134,7 @@ export class SentObstacles {
   }
 }
 export type TerrainRequest = { kind: 'terrain'; terrain: PackedTerrain };
-export type WarmRequest = { kind: 'warm'; world: Omit<TurnState, 'obstacles'>; obstacles: ObstacleSync };
-export type WorkerRequest = TurnRequest | PreviewRequest | TerrainRequest | WarmRequest;
+export type WorkerRequest = TurnRequest | PreviewRequest | TerrainRequest;
 export type WorkerFailure = { id: number; error: string };
 export type IdleFailure = { idleError: string };
 export type TerrainReady = { terrainReady: true };
@@ -254,12 +253,6 @@ export function startTurnWorker(): void {
       terrain = unpacked;
       timed('route-terrain', () => prepareRouteTerrain(unpacked));
       self.postMessage({ terrainReady: true } satisfies TerrainReady);
-      return;
-    }
-    if (request.kind === 'warm') {
-      if (!terrain) throw new Error('Turn worker has no terrain');
-      obstacles = applyObstacles(obstacles, request.obstacles);
-      buildWhileIdle(terrain, { ...request.world, obstacles });
       return;
     }
     try {

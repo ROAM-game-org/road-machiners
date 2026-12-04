@@ -211,7 +211,7 @@ export class Game {
   private readonly sightLimit: SightLimit;
   readonly follow: TruckFollow;
   private planFor: World | null = null;
-  private readonly plans = new PlanPreparation();
+  private readonly plans: PlanPreparation;
   private last = performance.now();
   private framesSeen = 0;
   readonly pace = new FramePace();
@@ -231,11 +231,8 @@ export class Game {
   private readonly death: DeathScreen;
   private readonly saves: GameSaves;
 
-  warmPlans(): void {
-    this.plans.warm(this.world);
-  }
-
   constructor(world: World, run: Run, private readonly view: HTMLElement, overlay: HTMLElement, player: SoundPlayer, readonly music: CombatMusic, private readonly soundSettings: SoundSettings, radio: RadioPanel, core: SceneCore, readonly gpu: GpuContext, private readonly travel: Travel, tracks: MusicTracks, views: WorldViews) {
+    this.plans = new PlanPreparation(travel.sim);
     ({ renderer: this.renderer, scene: this.scene, rig: this.rig, shaders: this.shaders, ground: this.ground, props: this.props, play: this.play, vehicleLights: this.vehicleLights } = core);
     this.trucks = new TruckViews(this.scene, this.rebuilds);
     this.picker = new PointerPicker({ world: () => this.world, hit: (x, y, object) => this.rig.hitDistance(x, y, object), views: this.trucks.views, visible: (v) => this.isVehicleVisible(v), radiusPick: (x, y) => this.pickVehicle(x, y)?.id ?? null });

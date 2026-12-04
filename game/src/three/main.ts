@@ -414,7 +414,6 @@ void afterBank.then(() => preloadPictures('Quest art', townArtKeys().map(questAr
 afterBoot(boot.finish().then(() => markPlaying(window.sessionStorage, saveKey)), {
   mark: stepBoot,
   startTurns: () => startTurnWorker({ host: travel, bootFinished: Promise.resolve(), physicsReady: initPhysics(), terrain: map.terrain, opening: () => ({ world: game.state, drive: driveSnapshotOf(game.state) }), mark: stepBoot }),
-  warmPlans: () => game.warmPlans(),
   keep: () => baking?.keep(),
   tilesFilled: drawn.tilesFilled,
   end: endMark,

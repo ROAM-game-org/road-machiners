@@ -10,12 +10,12 @@ import {
 } from "../phys/drive";
 import type { TurnClock } from "./render/hazards";
 import { fitsBody, frameAt, type VehicleFrame } from "../phys/frames";
-import { joinTurn, postLabel, wallClock, SentObstacles,withTail, type LiveSight, type PreparedTurn, type Tail, type TerrainRequest, type IdleFailure, type TerrainReady, type TurnRequest, type TurnResponse } from "../phys/turn";
+import { joinTurn, wallClock, withTail, type LiveSight, type PreparedTurn, type SentObstacles, type Tail, type TurnRequest, type TurnResponse } from "../phys/turn";
 import { CONFIG, steppedSpeedIndex } from "../config";
 import { PHYSICS } from "../data/physics";
 import type { QuestLanguage } from "../data/quests";
 import { mergePerf, record, timed, type PerfStat } from "../perf";
-import { noteError, reportError } from "./crash";
+import { reportError } from "./crash";
 import { inCombat } from "../sim/combat";
 import { playerVehicle } from "../sim/damage";
 import { currentQuestLanguage } from "../sim/quests";
@@ -24,8 +24,8 @@ import { dist, type Vec } from "../sim/vec";
 import { isOnRope, isTowed } from "../sim/tow";
 import { autoRuns, playerCanAct, threatToPlayer, waitsOnPlayer } from "../sim/world";
 import { stopsTravel } from "./travel-stops";
-import { WorkerLoad, workerFailure } from "./worker-load";
-import { packedBuffers, packTerrain } from "../sim/terrain";
+import type { PackedTerrain } from "../sim/terrain";
+import { SimWorker, workerError, workerErrorHead } from "./shared-sim-worker";
 
 export type LiveVision = {
   visible: Set<number>;
@@ -247,8 +247,12 @@ export class Travel {
   private waitingSince: number | null = null;
   onTurnWait: ((ms: number, now: number) => void) | null = null;
 
-  constructor(private readonly holdMs: number, tailSteps: number) {
-    this.turns = new TurnPreparation(tailSteps);
+  constructor(
+    private readonly holdMs: number,
+    tailSteps: number,
+    readonly sim: SimWorker = new SimWorker(),
+  ) {
+    this.turns = new TurnPreparation(tailSteps, sim);
   }
 
   pause(): void {
@@ -541,32 +545,6 @@ export class Travel {
   }
 }
 
-function workerErrorHead(workerStack: string): { name: string | null; message: string } {
-  const head = workerStack.split("\n")[0];
-  const named = /^(\w*Error): (.*)$/.exec(head);
-  return named ? { name: named[1], message: named[2] } : { name: null, message: head };
-}
-
-export function workerError(workerStack: string): Error {
-  const { name, message } = workerErrorHead(workerStack);
-  const error = new Error(message);
-  if (name) error.name = name;
-  error.stack = workerStack;
-  return error;
-}
-
-export function isTerrainReady(response: object): response is TerrainReady {
-  return "terrainReady" in response;
-}
-
-export function isIdleFailure(response: object): response is IdleFailure {
-  return "idleError" in response;
-}
-
-export function noteIdleFailure(failure: IdleFailure): void {
-  noteError(workerError(failure.idleError));
-}
-
 function endPoses(world: World): Record<string, Pose> {
   return Object.fromEntries(world.vehicles.map((v) => [v.id, { pos: v.pos, heading: v.heading }]));
 }
@@ -580,8 +558,9 @@ export class TurnFailure extends Error {
   }
 }
 
+type TurnAnswer = Extract<TurnResponse, { turn: unknown }>;
+
 type WantedTurn = {
-  id: number | null;
   before: World;
   lang: QuestLanguage;
   drive: DriveSnapshot;
@@ -597,85 +576,48 @@ function routeMsOf(perf: Record<string, PerfStat>): number {
 }
 
 export class TurnPreparation {
-  private readonly load = new WorkerLoad("turn worker");
-  private worker: Worker | null = null;
-  private terrain: World["terrain"] | null = null;
-  private readonly obstacles = new SentObstacles();
-  private serial = 0;
-  private warmId = 0;
-  private warmed: (() => void) | null = null;
-  private terrainReady: (() => void) | null = null;
   private pending: WantedTurn | null = null;
-  private running: number | null = null;
   private lastRouteMs: number | null = null;
   private prepSamples: number[] = [];
   private prepMedian: number | null = null;
 
-  constructor(private readonly tailSteps: number) {}
+  constructor(
+    private readonly tailSteps: number,
+    private readonly sim: SimWorker = new SimWorker(),
+  ) {}
 
-  private createWorker(): Worker {
-    const worker = new Worker(new URL("../phys/turn-worker.ts", import.meta.url), {
-      type: "module",
-    });
-    worker.onmessage = (event: MessageEvent<TurnResponse>) => {
-      if (isTerrainReady(event.data)) return this.settleTerrain();
-      if (isIdleFailure(event.data)) return noteIdleFailure(event.data);
-      this.receive(event.data);
-      this.finish(event.data.id);
+  private request(world: World, saved: DriveSnapshot, id: number, obstacles: SentObstacles, terrain: PackedTerrain | null): { request: TurnRequest; transfer: Transferable[] } {
+    const { terrain: _terrain, ...state } = world;
+    const snapshot = saved.snapshot.slice();
+    const request = {
+      kind: "turn" as const,
+      id,
+      questLanguage: currentQuestLanguage(),
+      tailSteps: this.tailSteps,
+      ...obstacles.split(state),
+      drive: { ...saved, snapshot },
+      terrain,
     };
-    worker.onerror = (event) => {
-      event.preventDefault();
-      if (worker !== this.worker) return;
-      this.settleWarm();
-      if (this.load.failed(event, () => this.restart())) return this.dropWorker();
-      this.failRunning(workerFailure("Turn worker", event));
-    };
-    worker.onmessageerror = () => this.failRunning("Could not read turn worker response");
-    return worker;
+    return { request, transfer: [snapshot.buffer] };
   }
 
-  private settleTerrain(): void {
-    this.terrainReady?.();
-    this.terrainReady = null;
-  }
-
-  private receive(response: Exclude<TurnResponse, IdleFailure | TerrainReady>): void {
-    this.load.loaded();
-    if (response.id === this.warmId) this.settleWarm();
-    if ("error" in response) return this.fail(response.id, response.error);
+  private noteAnswer(response: TurnAnswer): void {
     if (response.idle) mergePerf(response.idle);
-    if (response.id === this.warmId) return mergePerf({ "turn-warm": response.perf.turn });
     this.lastRouteMs = routeMsOf(response.perf);
     mergePerf(response.perf);
     record("turn-reply", wallClock() - response.sentAt);
-    if (this.pending?.id !== response.id) return;
-    this.notePrep(performance.now() - this.pending.postedAt);
-    const before = this.pending.before;
-    this.pending.ready = timed("turn-decode", () => joinTurn(response.turn, response.obstacles, before));
   }
 
-  private finish(id: number | null): void {
-    if (id === this.running) this.running = null;
-    this.postPending();
+  private receive(wanted: WantedTurn, response: TurnAnswer): void {
+    this.noteAnswer(response);
+    if (this.pending !== wanted) return;
+    this.notePrep(performance.now() - wanted.postedAt);
+    wanted.ready = timed("turn-decode", () => joinTurn(response.turn, response.obstacles, wanted.before));
   }
 
-  private failRunning(message: string): void {
-    const id = this.running;
-    this.fail(id, message);
-    this.finish(id);
-  }
-
-  private dropWorker(): void {
-    this.worker?.terminate();
-    this.worker = null;
-    this.terrain = null;
-    this.obstacles.forget();
-    this.running = null;
-  }
-
-  private restart(): void {
-    if (this.pending && !this.pending.ready) this.pending.id = null;
-    this.postPending();
+  private fail(wanted: WantedTurn, message: string): void {
+    if (this.pending === wanted) wanted.failure = message;
+    else reportError(workerError(message));
   }
 
   private notePrep(ms: number): void {
@@ -692,29 +634,29 @@ export class TurnPreparation {
     return this.lastRouteMs;
   }
 
-  private fail(id: number | null, message: string): void {
-    if (this.pending && (id === null || this.pending.id === id)) this.pending.failure = message;
-    else reportError(workerError(message));
-  }
-
   sendTerrain(terrain: World["terrain"], onReady: () => void): void {
-    if (this.load.gaveUp || this.load.waiting) return;
-    this.worker ??= this.createWorker();
-    this.terrainReady = onReady;
-    const packed = packTerrain(terrain);
-    this.worker.postMessage({ kind: "terrain", terrain: packed } satisfies TerrainRequest, packedBuffers(packed));
-    this.terrain = terrain;
+    this.sim.sendTerrain(terrain, onReady);
   }
 
   warm(world: World, drive: DriveSnapshot): Promise<void> {
-    if (world.player.call || world.player.state === "dead" || !this.canPost()) return Promise.resolve();
-    this.warmId = this.post(world, drive);
-    return new Promise((resolve) => (this.warmed = resolve));
-  }
-
-  private settleWarm(): void {
-    this.warmed?.();
-    this.warmed = null;
+    if (world.player.call || world.player.state === "dead" || !this.sim.isIdle()) return Promise.resolve();
+    return new Promise((settle) => {
+      this.sim.submit({
+        lane: "turn",
+        terrain: world.terrain,
+        build: (id, obstacles, terrain) => this.request(world, drive, id, obstacles, terrain),
+        answer: (response) => {
+          if (response.idle) mergePerf(response.idle);
+          if ("turn" in response) mergePerf({ "turn-warm": response.perf.turn });
+          settle();
+        },
+        fail: (message) => {
+          reportError(workerError(message));
+          settle();
+        },
+        dropped: settle,
+      });
+    });
   }
 
   private isFresh(world: World): boolean {
@@ -723,41 +665,20 @@ export class TurnPreparation {
 
   prepare(world: World, saved: DriveSnapshot): void {
     if (this.isFresh(world)) return;
-    this.pending = { id: null, before: world, lang: currentQuestLanguage(), drive: saved, ready: null, failure: null, postedAt: 0 };
-    this.postPending();
-  }
-
-  private canPost(): boolean {
-    return this.running === null && !this.load.gaveUp && !this.load.waiting;
-  }
-
-  private postPending(): void {
-    const pending = this.pending;
-    if (!pending || pending.id !== null || pending.ready || pending.failure || !this.canPost()) return;
-    pending.id = this.post(pending.before, pending.drive);
-    pending.postedAt = performance.now();
-  }
-
-  private post(world: World, saved: DriveSnapshot): number {
-    const { terrain, ...state } = world;
-    const id = ++this.serial;
-    this.worker ??= this.createWorker();
-    const snapshot = saved.snapshot.slice();
-    const packed = this.terrain === terrain ? null : packTerrain(terrain);
-    const request = timed("send-turn-split", () => ({
-      kind: "turn" as const,
-      id,
-      questLanguage: currentQuestLanguage(),
-      tailSteps: this.tailSteps,
-      ...this.obstacles.split(state),
-      drive: { ...saved, snapshot },
-      terrain: packed,
-    }));
-    const transfer = [snapshot.buffer, ...(packed ? packedBuffers(packed) : [])];
-    timed(postLabel("send-turn-post", request), () => this.worker?.postMessage(request satisfies TurnRequest, transfer));
-    this.terrain = terrain;
-    this.running = id;
-    return id;
+    const wanted: WantedTurn = { before: world, lang: currentQuestLanguage(), drive: saved, ready: null, failure: null, postedAt: 0 };
+    this.pending = wanted;
+    this.sim.submit({
+      lane: "turn",
+      terrain: world.terrain,
+      build: (id, obstacles, terrain) => {
+        wanted.postedAt = performance.now();
+        return this.request(world, saved, id, obstacles, terrain);
+      },
+      answer: (response) => {
+        if ("turn" in response) this.receive(wanted, response);
+      },
+      fail: (message) => this.fail(wanted, message),
+    });
   }
 
   isReady(world: World): boolean {
