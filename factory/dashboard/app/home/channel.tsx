@@ -2,6 +2,7 @@ import { PublicLink } from '../links';
 import type { Operations } from '../types';
 
 type Site = Operations['site'];
+const SHORT_SHA = 7;
 type Props = { id: string; heading: string; playUrl: string | null; site: Site | null; channel: 'main' | 'dev'; unavailable: boolean };
 
 function Installers({ id, site, channel }: { id: string; site: Site; channel: 'main' | 'dev' }) {
@@ -10,7 +11,7 @@ function Installers({ id, site, channel }: { id: string; site: Site; channel: 'm
   return <>
     {installer ? <>
       <div className="home-links"><PublicLink text="Download for Mac" href={installer.mac} itemKey={`${id}-mac`} /><PublicLink text="Download for Windows" href={installer.windows} itemKey={`${id}-windows`} /></div>
-      <p id={`${id}-version`} className="muted">Installer build {installer.sha}, published {installer.at.slice(0, 10)}</p>
+      <p id={`${id}-version`} className="muted">Installer build {installer.sha.slice(0, SHORT_SHA)}, published {installer.at.slice(0, 10)}</p>
     </> : <p id={`${id}-none`} className="muted">No installer is published yet.</p>}
     {building ? <p id={`${id}-building`} className="muted">A new build is on its way.</p> : null}
     {channel === 'dev' ? <p id="dev-manual" className="muted">Dev installs update by hand. Download again for each new build.</p> : null}
