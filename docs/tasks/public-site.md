@@ -126,7 +126,7 @@ TDD: yes for the factory desktop job, its state, the snapshot fields and the rep
 
 ## Plan
 
-Approach: Task 1 runs now as three parallel phases with disjoint files. Task 2 is planned but held, because its browser check needs a quality gate change, see Deferred. Task 3 waits for both.
+Approach: Task 1 runs now as three parallel phases with disjoint files. Task 2 runs as PH4 once the user approved its quality gate change. Task 3 waits for both.
 
 ### PH1 — Factory desktop job
 - 1.1 `factory/src/types.ts:142-160` (modify)
@@ -177,12 +177,12 @@ Approach: Task 1 runs now as three parallel phases with disjoint files. Task 2 i
 - Tests: service accepts a report with and without `host`, rejects a bad `host`, and the issue body shows it. `feedbackBuild` returns `dev` on desktop with path `/index.html`.
 - Commit: Error and feedback reports name the desktop host
 
-### PH4 — Frontend stack, held
+### PH4 — Frontend stack
 - Preact and `@preact/preset-vite` in `factory/package.json`. Vite multi-page build from `factory/dashboard/` into `factory/dashboard/dist/` with `base: '/factory/'`. Chart.js stays a separate script so `window.Chart` remains.
 - `factory/src/dashboard/server.ts:11-19,103-107` serves files from the dist folder by path, with the same 404 rules. `browser.test.mjs:11,120-129` serves dist.
 - `style-guard.test.ts:35-42` gains JSX patterns for `style={` and `title={`.
 - `factory-layout.sh:52-55` and `factory-update.sh:102-103` run the build after `npm ci`.
-- Blocked: the pre-commit browser check runs in Docker with no network and a read-only mount, so `quality/quality.mjs:194-200` must build the dashboard on the host first.
+- The pre-commit browser check runs in Docker with no network and a read-only mount, so `quality/quality.mjs:194-200` builds the dashboard on the host first. `quality/quality.test.mjs` covers the new step.
 
 ### PH5 — Home page, after PH1 and PH4
 - Snapshot gains `desktop` per channel from `desktopPublished`, `desktopWaiting`, `devUrl`, and `build` on public cards in `AWAITING_RELEASE`. Page at `/` as a second Vite entry. Caddy `handle /` proxies to the dashboard socket.
@@ -193,7 +193,7 @@ Approach: Task 1 runs now as three parallel phases with disjoint files. Task 2 i
 - PH3, TDD: as listed in the phase.
 
 ### Order & dependencies
-- PH1, PH2 and PH3 run in parallel on disjoint files. PH4 waits for the gate decision. PH5 waits for PH1 and PH4.
+- PH1, PH2, PH3 and PH4 run in parallel on disjoint files. PH5 waits for PH1 and PH4.
 
 ### Risks / rollback
 - RK1 — `workflow_dispatch` needs `desktop.yml` on `main`, so the desktop job fails loudly until the workflow lands there. Landing it is a user step.
@@ -207,18 +207,33 @@ Approach: Task 1 runs now as three parallel phases with disjoint files. Task 2 i
 - PH1 -> IF1 @ factory/src, factory/settings.env, factory/docs
 - PH2 IF1 -> @ desktop/, .github/workflows/desktop.yml, CLAUDE.md, game/docs/publishing.md
 - PH3 -> @ factory/src/error-reports, game/src/three/error-report.ts, game/src/ui/feedback-form.ts
+- PH4 -> @ factory/dashboard, factory/src/dashboard/server.ts, factory/src/dashboard/server.test.ts, factory/src/dashboard/main.ts, factory/src/dashboard/style-guard.test.ts, factory/package.json, factory/package-lock.json, factory/vite.config.dashboard.ts, factory/infra/files, quality/quality.mjs, quality/quality.test.mjs
 
 ## Conclusion
 
 ### Hands-off decisions
 - uplan: plan auto-approved.
-- uplan: Task 2 and Task 3 are planned but held on the gate decision below. Task 1 runs now.
+- uexecute: the user approved the `quality/quality.mjs` change for the dashboard build, so PH4 runs.
 - uplan: release and tag names use the short commit sha. Versions show the sha the game's Help menu also shows.
 - uplan: `desktop=0.4` stage memory, the same as `waste`, another job that only reads files and calls APIs. Adjust after the first measured run.
 - uplan: the desktop job polls without the suite's start deadline. The branch queue timeout bounds it.
 - uplan: `feedbackBuild` changes only for the desktop host, so web feedback keeps its current build names.
 
+### Deviations from plan
+- PH1 `runDesktop(ctx)` takes no `log` argument, since the run URL goes through `ctx.log`.
+- PH1 hard-links the archive as `game-dist.tar.gz` in a temp folder before upload, because `gh` names an asset after its file.
+- PH1 GitHub release and workflow methods live in module-level helpers in `github.ts`, because `ghClient` would pass the 300-line lint limit.
+- PH1 records `desktopFailed` for any job error, like `devFailed`, so a failed upload also skips that commit until a newer bundle arrives.
+- PH2 `pack:mac` drops `--mac dmg` and `CSC_IDENTITY_AUTO_DISCOVERY=false`, which overrode the universal target and the ad-hoc identity.
+- PH2 dev packs also set `extraMetadata.name=roam-desktop-dev`. Electron takes the save folder from the package name, so the app id alone did not keep IV4.
+- PH2 deletes `game-dist.tar.gz` only after both packs pass. A failed run leaves it, and the next job recreates the draft anyway.
+
+### Code smells
+- `factory/src/dashboard/snapshot.ts` `buildOperations` shows the branch queue as 1 slot, while `limits()` in `factory/src/tick.ts:213` allows any number.
+- `factory/src/deploy.test.ts:107` and `:116` are two tests with the same name and body.
+- `factory/src/stages/remote-suite.ts` `throughOutage` throws `SuiteMachineError`, whose text names the full suite, also for desktop run reads.
+- `factory/src/github.ts:362` `createRelease` ignores an existing tag.
+
 ### Deferred (needs user input)
-- PH4 gate change — `quality/quality.mjs` must run the dashboard Vite build on the host before the Docker browser check, because the container has no network and a read-only mount — approve this gate change, or choose another way.
 - Land `.github/workflows/desktop.yml` on `main` — the factory dispatches workflows on `main` — push it there.
 - First real desktop run and the Mac and Windows open test — needs the workflow on `main` and real machines — run once and check.
