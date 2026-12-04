@@ -102,12 +102,17 @@ export class RunLog {
     ];
   }
 
+  private startAtRoadOpen(world: World, events: readonly GameEvent[]): void {
+    if (events.some((e) => e.t === 'roadOpened')) this.tally.haulerStart = haulerCondition(world);
+  }
+
   private tallyHauler(before: World, world: World, events: readonly GameEvent[]): void {
     const hauler = haulerOf(world);
     if (this.tally.haulerStart === null) {
       this.tally.haulerStart = haulerCondition(before);
       this.stretchStart = before.turn;
     }
+    this.startAtRoadOpen(world, events);
     const dealt = damageOn(events, hauler.id);
     this.tally.haulerDamage += dealt;
     if (dealt > 0 && this.tally.firstHit === null) this.tally.firstHit = world.turn;
@@ -135,7 +140,7 @@ export class RunLog {
   private stretchLine(world: World, stretch: number): RunLine {
     const line: RunLine = { t: 'stretch', turn: world.turn, stretch, stats: this.statsAt(world), choice: choiceAt(world) };
     this.tally = idleTally();
-    this.tally.haulerStart = haulerCondition(world);
+    this.tally.haulerStart = null;
     return line;
   }
 
