@@ -1,5 +1,7 @@
 export type BootEnding = 'left' | 'hidden';
 
+export type BootPhase = 'play';
+
 export interface StepStart {
   step: string;
   startedAt?: number;
@@ -15,6 +17,7 @@ export interface UnfinishedBoot {
   settled?: boolean;
   endedUnsettled?: boolean;
   previous?: StepStart;
+  phase?: BootPhase;
 }
 
 interface Blame {
@@ -35,6 +38,15 @@ export class BootUnfinished extends Error {
     const message = [`The last start of ${unfinished.version} did not finish. It died in the step: ${blame.step}, started from: ${unfinished.request}`, endingOf(unfinished, blame, now)].filter(Boolean).join('. ');
     super([message, lateMark(blame)].filter(Boolean).join(' '));
     this.name = 'BootUnfinished';
+  }
+}
+
+export class AfterBootDied extends Error {
+  constructor(readonly mark: UnfinishedBoot, now: number) {
+    const died = `The game of ${mark.version} died after its start finished, in the step: ${mark.step}, started from: ${mark.request}.`;
+    const gap = mark.startedAt === undefined ? null : `The page stopped with no unload; the next start came ${secondsBetween(mark.startedAt, now)} s after the step began.`;
+    super([died, gap].filter(Boolean).join(' '));
+    this.name = 'AfterBootDied';
   }
 }
 
@@ -80,21 +92,24 @@ function read(session: Storage, base: string): Mark | null {
   }
 }
 
+const MARK_FIELDS: Record<string, (value: unknown) => boolean> = {
+  step: (value) => typeof value === 'string',
+  request: (value) => typeof value === 'string',
+  version: (value) => typeof value === 'string',
+  startedAt: (value) => optional(value, 'number'),
+  endedAt: (value) => optional(value, 'number'),
+  settled: (value) => optional(value, 'boolean'),
+  endedUnsettled: (value) => optional(value, 'boolean'),
+  previous: (value) => value === undefined || isStepStart(value),
+  ended: (value) => value === undefined || value === 'left' || value === 'hidden',
+  phase: (value) => value === undefined || value === 'play',
+};
+
 function isMark(value: unknown): value is Mark {
   if (value === 'waiting') return true;
   if (typeof value !== 'object' || value === null) return false;
   const mark = value as Record<string, unknown>;
-  return (
-    typeof mark.step === 'string' &&
-    typeof mark.request === 'string' &&
-    typeof mark.version === 'string' &&
-    optional(mark.startedAt, 'number') &&
-    optional(mark.endedAt, 'number') &&
-    (mark.settled === undefined || typeof mark.settled === 'boolean') &&
-    (mark.endedUnsettled === undefined || typeof mark.endedUnsettled === 'boolean') &&
-    (mark.previous === undefined || isStepStart(mark.previous)) &&
-    (mark.ended === undefined || mark.ended === 'left' || mark.ended === 'hidden')
-  );
+  return Object.entries(MARK_FIELDS).every(([field, fits]) => fits(mark[field]));
 }
 
 function isStepStart(value: unknown): value is StepStart {
@@ -103,7 +118,7 @@ function isStepStart(value: unknown): value is StepStart {
   return typeof start.step === 'string' && optional(start.startedAt, 'number');
 }
 
-function optional(value: unknown, type: 'number'): boolean {
+function optional(value: unknown, type: 'number' | 'boolean'): boolean {
   return value === undefined || typeof value === type;
 }
 
@@ -119,10 +134,21 @@ function settle(session: Storage, base: string, step: string, startedAt: number)
   store(session, base, { ...mark, settled: true });
 }
 
+function phaseOf(mark: Mark | null): BootPhase | undefined {
+  return typeof mark === 'object' && mark !== null ? mark.phase : undefined;
+}
+
 export function markStep(session: Storage, base: string, step: string, request: string, version: string, now: number, nextTask: (run: () => void) => void): void {
-  const previous = previousOf(read(session, base));
-  store(session, base, { step, request, version, startedAt: now, settled: false, ...(previous && { previous }) });
+  const stored = read(session, base);
+  const previous = previousOf(stored);
+  const phase = phaseOf(stored);
+  store(session, base, { step, request, version, startedAt: now, settled: false, ...(previous && { previous }), ...(phase && { phase }) });
   nextTask(() => settle(session, base, step, now));
+}
+
+export function markPlaying(session: Storage, base: string): void {
+  const mark = read(session, base);
+  if (typeof mark === 'object' && mark !== null) store(session, base, { ...mark, phase: 'play' });
 }
 
 export function markWaiting(session: Storage, base: string): void {
@@ -136,7 +162,16 @@ export function clearMark(session: Storage, base: string): void {
 export function takeUnfinished(session: Storage, base: string): UnfinishedBoot | null {
   const mark = read(session, base);
   clearMark(session, base);
-  return typeof mark === 'object' && mark !== null ? mark : null;
+  if (typeof mark !== 'object' || mark === null) return null;
+  return mark.phase === 'play' && mark.ended !== undefined ? null : mark;
+}
+
+export function startUnfinished(unfinished: UnfinishedBoot | null): boolean {
+  return unfinished !== null && unfinished.phase !== 'play';
+}
+
+export function unfinishedReport(unfinished: UnfinishedBoot, now: number): Error {
+  return unfinished.phase === 'play' ? new AfterBootDied(unfinished, now) : new BootUnfinished(unfinished, now);
 }
 
 export function watchBootEnd(page: EventTarget, doc: EventTarget & { visibilityState: string }, session: Storage, base: string, now: () => number): void {
