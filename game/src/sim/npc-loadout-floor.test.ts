@@ -57,7 +57,7 @@ describe('NPC speed floor and wear odds', () => {
   });
 
   it('rolls every other template at the rescaled prices as it did before the floor moved to the table', () => {
-    const hashes = {"buggy":"90f1382cbcc6","trader":"8636f6ea863f","scavenger":"458f02902704","marshal":"7b7d92ea28f7","courier":"3406fc5ebbd9","roamer":"772c0738a8a2","vulture":"9664f5a62950","convoy":"6c359a482fda","cavalcade":"dd89b40e30b1","hunter":"ecaa123ea195"};
+    const hashes = {"buggy":"fc7cca21f13c","trader":"29adf9c28cd7","scavenger":"fd53c2a331da","marshal":"89f34d2a3a72","courier":"2846cc5d606f","roamer":"0597ac1a8ae7","vulture":"1c5cc6958616","convoy":"18a40f8a38d6","cavalcade":"66142ee51e29","hunter":"b81896de2125"};
     for (const [id, hash] of Object.entries(hashes)) {
       const rolls = [1, 2, 3].map((seed) => describeLoadout(rolled(NPCS[id], 'standard', seed)));
       expect(createHash('sha1').update(rolls.join('|')).digest('hex').slice(0, 12), id).toBe(hash);

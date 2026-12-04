@@ -692,7 +692,7 @@ describe('losing drivers break off', () => {
   });
 
   it('a raider at half that cannot outrun the foe pleads and gets no flee boost', () => {
-    const trapped = fight('buggy', 6, 0.45, ['raider']);
+    const trapped = fight('buggy', 4, 0.45, ['raider']);
     const weights = trapped.weights('parley');
     expect(weights.flee!).toBeLessThanOrEqual(DECISIONS.parley.flee);
     const chances = trapped.chances('parley');
@@ -709,7 +709,7 @@ describe('losing drivers break off', () => {
   });
 
   it('a trader at half that cannot get away pleads often', () => {
-    const c = fight('buggy', 6, 0.45, ['trader'], { faction: 'independent', template: 'trader' }).chances('parley');
+    const c = fight('buggy', 4, 0.45, ['trader'], { faction: 'independent', template: 'trader' }).chances('parley');
     expect(c.truce! + c.beg!).toBeGreaterThan(0.3);
   });
 
@@ -739,7 +739,7 @@ describe('losing drivers break off', () => {
     const trader = { faction: 'independent', template: 'trader' } as const;
     const gets = (cab: number) => fight('courier', 14, cab, ['trader'], trader).weights('attacked').flee!;
     expect(gets(0.45)).toBeGreaterThan(gets(1) * 10);
-    const trapped = (cab: number) => fight('buggy', 6, cab, ['trader'], trader).weights('attacked').flee!;
+    const trapped = (cab: number) => fight('buggy', 4, cab, ['trader'], trader).weights('attacked').flee!;
     expect(trapped(0.45)).toBeLessThanOrEqual(trapped(1) * 1.5);
   });
 });

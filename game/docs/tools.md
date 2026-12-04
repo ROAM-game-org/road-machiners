@@ -99,6 +99,7 @@ An A/B test checks a balance change before it goes into `src/data/`.
 - `--guard` makes the merc that rides beside a scripted player on side a, as `stand+merc`, the player's hired guard. It starts with no feud.
 - `--late b:20` holds side b's last truck out until turn 20, then brings it in. `--bystander trader` parks a neutral truck of that template at the edge.
 - The report adds, per side, the trucks still in the fight, knocked out and fled at the end, and what became of the bystander: calm, fought or out.
+- Broken shows, per side, the parts it knocked to 0 HP on the other side, per fight. A change to rounds, damage or part HP shows its effect on wear there.
 - Rams landed shows, per side, how many damaging crashes on a side with a ram or spikes put the hit on them.
 - `--gap <tiles>` sets the starting distance and `--orbit <tiles>` the scripted orbit radius. The defaults are 8 and 6.
 - `--set RULES.leadError=3` changes one balance number for the run, so a tuning idea is measured before any code changes. It may repeat.

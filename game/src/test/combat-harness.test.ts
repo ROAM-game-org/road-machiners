@@ -51,6 +51,16 @@ describe('combat harness', () => {
     expect(r.b.hits).toBeLessThanOrEqual(r.b.rounds);
   });
 
+  it('counts the parts each side breaks from the part events', () => {
+    let disabled = 0;
+    const watched = runFight(FIGHT, (w) => {
+      disabled += w.events.filter((e) => e.t === 'partDisabled').length;
+    });
+    expect(disabled).toBeGreaterThan(0);
+    expect(watched.a.broken + watched.b.broken).toBe(disabled);
+    expect(watched).toEqual(base);
+  });
+
   it('a standing player never moves', () => {
     const { kinetic, blast } = RULES.hitPush;
     setNumber('RULES.hitPush.kinetic=0');
