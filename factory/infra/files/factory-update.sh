@@ -101,6 +101,8 @@ if [ "$(readlink "$releases/current")" != "$target" ]; then
   log "built ${target:0:7}"
   log "npm ci"
   (cd "$release/factory" && timeout 900 npm ci) || fail "npm ci failed at ${target:0:7}"
+  log "build the dashboard"
+  (cd "$release/factory" && timeout 900 npm run build:dashboard) || fail "dashboard build failed at ${target:0:7}"
   image=$(grep '^FACTORY_IMAGE=' "$release/factory/settings.env" | cut -d= -f2-)
   if grep -qE '^factory/docker/' <<<"$changed"; then
     log "build agent and proxy images"

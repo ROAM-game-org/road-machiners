@@ -39,3 +39,4 @@ Run these from `factory/`. Run `npm ci` first.
 - A new column, job stage, queue, activity or wait reason needs a label in `src/dashboard/labels.ts`. `npm run typecheck` fails until it has one.
 - The factory never imports game code.
 - The game suite contract spans both branches: the workflow on `main`, and the runner and its failure record in the tested commit on `dev`. A change to it lands on `main` and `dev` in the same session. A dispatch from `main` on a `dev` commit proves it before the factory relies on it.
+- The desktop build contract spans both branches the same way: `.github/workflows/desktop.yml` on `main`, and `desktop/scripts/ci-pack.sh` with its arguments, asset names and `desktop/` config in the dispatched commit. A change to either lands on `main` and `dev` in the same session, and a dispatch from `main` on a `dev` commit proves it.

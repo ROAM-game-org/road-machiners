@@ -90,6 +90,7 @@ describe('deployDev', () => {
         writeFileSync(join(dir, 'game', 'dist', 'index.js.map'), '{}');
       },
       headHash: async () => 'abc1234',
+      fullHash: async () => SHA,
     };
     const envs: Record<string, string>[] = [];
     const container = { agent: async () => {}, shell: async (_k: string, _c: string, _s: string, _l: string, env: Record<string, string>) => { envs.push(env); if (buildFails) throw new Error('build broke'); } };
@@ -102,6 +103,12 @@ describe('deployDev', () => {
     const { ctx, statePath } = devSetup(false);
     expect(await deployDev(ctx, '/l')).toBe('http://x/play/dev/');
     expect(readState(statePath)).toMatchObject({ devBuild: 'abc1234', devFailed: null, devError: null });
+  });
+
+  it('archives the dev bundle for the desktop build after the publish', async () => {
+    const { ctx, statePath, home } = devSetup(false);
+    await deployDev(ctx, '/l');
+    expect(readState(statePath).desktopWaiting).toEqual({ dev: { sha: SHA, archive: join(home, 'desktop', 'dev', `${SHA}.tar.gz`) } });
   });
 
   it('builds /dev/ with error reports on and keeps its maps on the host, not in the web root', async () => {
@@ -130,6 +137,13 @@ describe('deployDev', () => {
     await rebuildDev({ ...ctx, cfg: { ...ctx.cfg, committeeChat: 'c' }, telegram, log: (_stage: string, _issue: number | null, msg: string) => { logs.push(msg); } } as Ctx, '/l');
     expect(sent).toEqual([]);
     expect(logs).toContain('dev is rebuilt at abc1234, http://x/play/dev/');
+  });
+
+  it('keeps the published dev commit recorded when only the desktop archive fails', async () => {
+    const { ctx, statePath, home } = devSetup(false);
+    writeFileSync(join(home, 'desktop'), 'not a folder');
+    await expect(deployDev(ctx, '/l')).rejects.toThrow();
+    expect(readState(statePath)).toMatchObject({ devBuild: 'abc1234', devFailed: null, devError: null, desktopWaiting: {} });
   });
 
   it('records a failed dev commit and throws', async () => {

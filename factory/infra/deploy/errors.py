@@ -44,8 +44,7 @@ server.shell(
     commands=[
         "docker exec factory-caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile",
         f"cd {FACTORY_ROOT}/stacks/caddy && FACTORY_DOMAIN={shlex.quote(settings.factory_domain)} "
-        "FACTORY_ITCH_URL=$(docker inspect factory-caddy --format '{{range .Config.Env}}{{println .}}{{end}}' | "
-        "grep '^ITCH_URL=' | cut -d= -f2-) timeout 120 docker compose up -d --no-deps caddy",
+        "timeout 120 docker compose up -d --no-deps caddy",
         "docker exec factory-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile",
     ],
     _sudo=True,

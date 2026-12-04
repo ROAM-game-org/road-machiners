@@ -52,6 +52,8 @@ as_factory ln -sfn "$env_file" "$release/factory/.env"
 if [ ! -d "$release/factory/node_modules" ]; then
   log "npm ci"
   (cd "$release/factory" && as_factory timeout 900 npm ci)
+  log "build the dashboard"
+  (cd "$release/factory" && as_factory timeout 900 npm run build:dashboard --if-present)
 fi
 
 if [ ! -L "$releases/current" ]; then

@@ -11,10 +11,12 @@
 # The Cloudflare Tunnel is the only way in. Cloudflare serves HTTPS to players and passes plain HTTP to Caddy, so Caddy gets no certificates.
 
 # The web root holds /dev/ and one folder per build hash. Folder requests serve index.html.
-# The bare domain sends players to the released game on itch.io. The builds stay under their paths.
+# The bare domain serves the home page from the dashboard. The builds stay under their paths.
 http://{$DOMAIN} {
 	import security_headers
-	redir / {$ITCH_URL} temporary
+	handle / {
+		reverse_proxy unix//opt/factory/dashboard/http.sock
+	}
 	handle /factory* {
 		reverse_proxy unix//opt/factory/dashboard/http.sock
 	}

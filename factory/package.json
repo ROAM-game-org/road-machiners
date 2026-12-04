@@ -9,9 +9,11 @@
     "diagrams": "node docs/diagrams/render.mjs",
     "filter:eval": "vite-node src/public/filter-eval.ts",
     "test": "vitest run",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "build:dashboard": "vite build --config vite.config.dashboard.ts"
   },
   "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
     "@types/node": "^22.20.4",
     "esbuild": "^0.28.2",
     "typescript": "^7.0.2",
@@ -22,6 +24,7 @@
   "dependencies": {
     "@duckdb/node-api": "^1.5.6-r.1",
     "@jridgewell/trace-mapping": "^0.3.31",
-    "chart.js": "^4.5.1"
+    "chart.js": "^4.5.1",
+    "preact": "^11.2.0"
   }
 }

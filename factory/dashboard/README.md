@@ -1,6 +1,10 @@
 # Factory dashboard
 
-A read-only public page at `/factory/` that explains factory work. Overview shows activity, scheduling waits, release gates and server load. Analytics shows measured usage and time. Delivery shows how long issues take to reach dev, where they loop back and how often they are refused. Flow draws the board as a value stream: where cards wait, where jobs work on them and where they move. Hermes's `factory_status` tool reads the same JSON from `/factory/api/snapshot`, so the page and Hermes never disagree. Visitors cannot start jobs or change state. `/factory/api/badges/<name>` serves the root README's live pills in the shields.io endpoint format: `release` counts the next release's features, and `building` counts open cards past triage. The code is in `src/dashboard/`, and the page in this folder.
+A read-only public page at `/factory/` that explains factory work. Overview shows activity, scheduling waits, release gates and server load. Analytics shows measured usage and time. Delivery shows how long issues take to reach dev, where they loop back and how often they are refused. Flow draws the board as a value stream: where cards wait, where jobs work on them and where they move. Hermes's `factory_status` tool reads the same JSON from `/factory/api/snapshot`, so the page and Hermes never disagree. Visitors cannot start jobs or change state. `/factory/api/badges/<name>` serves the root README's live pills in the shields.io endpoint format: `release` counts the next release's features, and `building` counts open cards past triage. The code is in `src/dashboard/`, and the page in this folder. The page is Preact with TSX, built by Vite. `app/` holds its components, one file per panel group, and `dashboard.css` holds its styles.
+
+## Home page
+
+The same server serves a home page at `/`, and Caddy proxies the bare domain to it. It reads `/factory/api/snapshot` once on load and shows three groups: Release, Dev and In testing. `operations.site` holds the dev link, the published installers per channel and a flag per channel for a desktop build in progress. Each public card in Approval, Hardening or Merging has a `build` link, the folder `cleanBuilds` keeps for it. The server stops at start when `dist/home.html` is missing.
 
 ## Local use
 
@@ -9,7 +13,8 @@ From `factory/`:
 1. Run `npm ci`. It installs `@duckdb/node-api`, a native module with prebuilt binaries. Then copy `dashboard/.env.example` to `dashboard/.env`. It also reads `settings.env` and `.env`.
 2. Set `DASHBOARD_PORT`, or `DASHBOARD_SOCKET` for an absolute socket path.
 3. Leave `DASHBOARD_CHANNEL_URL` empty to get the link of `FACTORY_PUBLIC_CHANNEL` from the bot, or set `DASHBOARD_HIDE_TELEGRAM=1` to show no channel.
-4. Run `npm run dashboard` and open `http://127.0.0.1:8787/factory/`. GitHub reads need `gh` logged in.
+4. Run `npm run build:dashboard`. It writes the page to `dashboard/dist/`, which git ignores. The server serves only that folder and stops at start when `dist/index.html` is missing. The server reads the folder once at start. After each change to `app/`, `index.html` or `dashboard.css`, build again and restart `npm run dashboard`.
+5. Run `npm run dashboard` and open `http://127.0.0.1:8787/factory/`. GitHub reads need `gh` logged in.
 
 ## What the numbers mean
 
@@ -67,7 +72,7 @@ The Flow tab reads the same stage visits as Time in stage, through the `stage_vi
 
 1. Write `src/dashboard/queries/<name>.sql`. It returns the panel's rows.
 2. Add its row type to `PanelRows` and its columns to `PANEL_COLUMNS` in `src/dashboard/analytics.ts`. A query that returns other columns fails its panel.
-3. Add its render code in `dashboard/dashboard.js`.
+3. Add its component in `dashboard/app/` and render it from the view of its tab. Read its rows with `readSelected` or `readRow`, and run `npm run build:dashboard`.
 4. Add a test in `src/dashboard/usage-queries.test.ts` or `src/dashboard/delivery-queries.test.ts`.
 
 ## Production
@@ -85,26 +90,27 @@ Check it after an install:
 ## Staying in step with the factory
 
 - The page's words for columns, job stages, queues, activities, wait reasons, delivery stages, loops and merge queue states live in `src/dashboard/labels.ts`. Each list is keyed by the factory's own type, so a new column, stage, queue, activity or wait reason fails `npm run typecheck` until it has a label. The snapshot carries the labels to the page, and a key with no label shows as itself.
-- `dashboard.js` is type-checked by `dashboard/tsconfig.json` against the server's `Snapshot` type. A field the server renames or drops fails the check.
+- The sources in `dashboard/app/` are type-checked by `dashboard/tsconfig.json`. They import the server's `Snapshot` and `PanelRows` types from `src/dashboard/`, so a field the server renames or drops fails the check.
 - The funnel and the card counts follow the labels, so a new column needs no CSS or page edit.
-- A commit that touches this folder or `src/dashboard/` runs the browser check below in the pre-commit hook.
+- A commit that touches this folder or `src/dashboard/` builds the page on the host and then runs the browser check below in the pre-commit hook. A failed build fails the commit.
 
 ## Look
 
 The page follows the game's UI design system in `game/docs/ui.md`. Its token block at the top of `dashboard.css` copies the game's token names and values from `game/src/ui/tokens.css`, because the factory never imports game code. A change to a shared token in the game is copied here by hand. The dashboard adds its own tokens only for its layout sizes and chart series.
 
-- Every other rule uses a token. `src/dashboard/style-guard.test.ts` fails on a raw color or size outside the token block, on a font size off the type scale, on a native `title` tooltip and on an arrow mark.
+- Every other rule uses a token. `src/dashboard/style-guard.test.ts` fails on a raw color or size outside the token block, on a font size off the type scale, on a native `title` tooltip, on an inline `style` attribute and on an arrow mark. It scans `index.html` and every `.ts` and `.tsx` file in `app/`.
 - Vertical space has two steps, `--gap-tight` inside a group and `--gap-wide` between groups.
 - A value that explains itself carries `data-explain`, with label and value rows and an optional short note. It shows a dotted underline and opens the shared tooltip. A tooltip never repeats the value it opens on.
 - A zero count is faint, a full queue with cards waiting is bright, and the accent marks only the selected toggle and keyboard focus.
 
 ## Browser check
 
-From the repo root, with root, factory and game dependencies installed, this runs the page against fixtures with no network. It checks desktop fit, pagination, live updates, keyboard use, missing data and escaped markup. The image must match the installed Playwright version.
+From the repo root, with root, factory and game dependencies installed, build the page with `npm run build:dashboard` in `factory/`. Then this runs the built page in `dashboard/dist/` against fixtures with no network. It checks desktop fit, pagination, live updates, keyboard use, missing data and escaped markup. The image tag must match the installed Playwright version. The pre-commit hook builds the staged copy and picks the tag by itself.
 
 ```sh
 mkdir -p tmp/browser-evidence
-docker run --rm --init --network none --memory 2g --cpus 2 --shm-size 512m --mount type=bind,src="$PWD",dst=/work,readonly --mount type=bind,src="$PWD/tmp/browser-evidence",dst=/evidence --workdir /work mcr.microsoft.com/playwright:v1.63.0-noble node factory/dashboard/browser.test.mjs /work/game/node_modules/playwright/index.mjs /evidence
+VERSION=$(node -p "require('./game/node_modules/playwright/package.json').version")
+docker run --rm --init --network none --memory 2g --cpus 2 --shm-size 512m --mount type=bind,src="$PWD",dst=/work,readonly --mount type=bind,src="$PWD/tmp/browser-evidence",dst=/evidence --workdir /work mcr.microsoft.com/playwright:v$VERSION-noble node factory/dashboard/browser.test.mjs /work/game/node_modules/playwright/index.mjs /evidence
 ```
 
 The bundled Barlow Semi Condensed and IBM Plex Mono fonts use the SIL Open Font License, with their licenses in `fonts/`.
