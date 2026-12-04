@@ -3,7 +3,10 @@ import { addGoods, getLayoutError } from '../inventory';
 import { describe, expect, it } from 'vitest';
 import { haulerOf, playerVehicle } from '../damage';
 import { corePart, goodsCount, mountedParts } from '../grid';
-import { partDef } from '../../data/parts';
+import { isShield, partDef } from '../../data/parts';
+import { RULES } from '../../data/rules';
+import { repairCost } from '../economy';
+import { outpostGoodPrice, outpostPartPrice } from '../outposts';
 import { inYard, yardSpots } from '../outpost-gates';
 import { addVehicle, chaosHighwayWorld, npcBrain, parkInYard } from '../testkit';
 import type { Vehicle, World } from '../types';
@@ -36,6 +39,14 @@ function hostileNear(w: World): Vehicle {
 
 function escortSpotOf(w: World): Vec {
   return followSpot(w, playerVehicle(w), haulerOf(w), 0);
+}
+
+function billsOf(w: World): number {
+  return repairCost(w, haulerOf(w)) + repairCost(w, playerVehicle(w));
+}
+
+function armorCount(truck: Vehicle): number {
+  return mountedParts(truck).filter((p) => isShield(partDef(p.defId))).length;
 }
 
 const swapped = (w: World, id: string): World => withRemounted(outpostBuyChassis(w, id), fittedPartIds(playerVehicle(w)));
@@ -76,6 +87,49 @@ describe('the Chaos Highway escort bot', () => {
     expect(hop).not.toBeNull();
     expect(dist(hop!, haulerOf(turn.world).pos)).toBeLessThan(12);
     expect(turn.ledger.repairs).toBeLessThan(0);
+  });
+
+  it('waits for the hauler to park before it spends anything', () => {
+    const w = atFirstOutpost();
+    for (const truck of [playerVehicle(w), haulerOf(w)]) for (const part of mountedParts(truck)) part.hp = Math.ceil(maxHp(part) * 0.6);
+    haulerOf(w).speed = RULES.parkedSpeed + 2;
+    w.player.money = billsOf(w) + 5 * outpostGoodPrice();
+
+    const turn = botOrders(w, 'escort');
+
+    expect(turn.world.player.money).toBe(w.player.money);
+    expect(turn.ledger.repairs ?? 0).toBe(0);
+    expect(turn.ledger.gear ?? 0).toBe(0);
+    expect(turn.ledger.goodsBought ?? 0).toBe(0);
+    expect(turn.events).not.toContainEqual(expect.objectContaining({ t: 'roadOpened' }));
+  });
+
+  it('pays both repair bills and buys its patch parts before any gear when money is short', () => {
+    const w = atFirstOutpost();
+    for (const truck of [playerVehicle(w), haulerOf(w)]) for (const part of mountedParts(truck)) part.hp = Math.ceil(maxHp(part) * 0.6);
+    const me = playerVehicle(w);
+    me.items = me.items.filter((it) => !(it.kind === 'good' && it.good === 'parts'));
+    const bills = billsOf(w);
+    w.player.money = bills + NPC_UPKEEP.repairParts * outpostGoodPrice() + 20;
+
+    const turn = botOrders(w, 'escort');
+
+    expect(mountedParts(playerVehicle(turn.world)).every((p) => p.hp === maxHp(p))).toBe(true);
+    expect(mountedParts(haulerOf(turn.world)).every((p) => p.hp === maxHp(p))).toBe(true);
+    expect(goodsCount(playerVehicle(turn.world)).parts).toBe(NPC_UPKEEP.repairParts);
+    expect(turn.ledger.repairs).toBe(-bills);
+  });
+
+  it('spends the hauler share on hauler armor before the gun truck refit takes the money', () => {
+    const w = atFirstOutpost();
+    for (const part of mountedParts(haulerOf(w))) part.hp = Math.ceil(maxHp(part) * 0.4);
+    const armorBefore = armorCount(haulerOf(w));
+    const cheapest = Math.min(...reachedOutpostAt(w)!.stock.filter((p) => isShield(partDef(p.defId))).map((p) => outpostPartPrice(w, p, haulerOf(w).id)));
+    w.player.money = billsOf(w) + NPC_UPKEEP.repairParts * outpostGoodPrice() + cheapest * 3;
+
+    const turn = botOrders(w, 'escort');
+
+    expect(armorCount(haulerOf(turn.world))).toBeGreaterThan(armorBefore);
   });
 
   it('parks on its own yard spot whatever the hauler does, so a hauler stopped off its spot never blocks it', () => {
