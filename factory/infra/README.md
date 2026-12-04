@@ -27,7 +27,7 @@ Factory code and other settings roll out by a merge into `main`. The server depl
 - Deploy clones `main` into `/opt/factory/repo` once and never sends code after that. It runs `factory-layout.sh`, which makes the first release and its links.
 - Deploy pushes the server-only env to `/opt/factory/factory.env` with mode 600. `FACTORY_ENV_FILE` in `prod.env` names its source on your machine. Each release links `factory/.env` to it.
 - Deploy builds the agent image and the egress proxy image, and installs the tick timer, the `factory-update` timer and the dashboard restart hook.
-- Deploy starts Hermes, Caddy and the Cloudflare Tunnel with Docker Compose. Caddy serves `/opt/factory/www` over plain HTTP to the tunnel, and Cloudflare serves HTTPS.
+- Deploy starts Hermes, Caddy and the Cloudflare Tunnel with Docker Compose. Caddy serves `/opt/factory/www` over plain HTTP to the tunnel, and Cloudflare serves HTTPS. Caddy proxies the bare path `/` to the dashboard, which serves the home page, and no longer redirects to itch.io.
 - Deploy caps the memory of the factory user's login sessions at `FACTORY_HOST_SHELL_MEMORY_GB`, with no swap. Hermes's `factory-host` commands and `claude-run` jobs run there. On 2026-10-21 a test suite Hermes ran on the host filled memory and swap, and the server froze for good. Inside the cap the kernel kills the runaway alone.
 - Deploy installs `roam-factory-jobs.slice`, capped at `FACTORY_JOBS_MEMORY_GB` with no swap, and adds `FACTORY_JOBS_SLICE` to the server-only env. Every job container runs in it.
 - Provision sets journald to keep the journal on disk and write it out every 15 seconds, so the journal of a boot that froze, with its OOM lines, survives the reboot. Read it with `journalctl -b -1`.
@@ -41,7 +41,7 @@ Factory code and other settings roll out by a merge into `main`. The server depl
 
 `/opt/factory/factory-update.sh` runs every 2 minutes as the factory user. Its log is `/opt/factory/home/logs/update.log`.
 
-- When `main` is past the commit in `/opt/factory/home/deployed`, it builds the new commit in `/opt/factory/releases/<sha>`, a worktree of `repo`, and runs `npm ci`. It rebuilds the images when `factory/docker/` changed, and Hermes when `factory/hermes/` or `settings.env` changed.
+- When `main` is past the commit in `/opt/factory/home/deployed`, it builds the new commit in `/opt/factory/releases/<sha>`, a worktree of `repo`, and runs `npm ci`, then `npm run build:dashboard`. It rebuilds the images when `factory/docker/` changed, and Hermes when `factory/hermes/` or `settings.env` changed.
 - After a Hermes rebuild, it waits up to 180 seconds for Hermes's health check to pass. Docker may report unhealthy on the way, and that does not count as a failure.
 - When Hermes stays unhealthy, it starts the previous release's Hermes again, fails, and keeps `releases/current` and `deployed` as they were. The reason in `update-failed` says whether the previous Hermes came back healthy.
 - It swaps the link `releases/current` in one step. It never pauses the factory or stops a job, and a tick and its jobs run on one release to their end.

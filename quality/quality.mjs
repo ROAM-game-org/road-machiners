@@ -190,9 +190,18 @@ function readPlaywrightVersion() {
   return JSON.parse(readFileSync(manifest, 'utf8')).version;
 }
 
+function buildDashboard(directory) {
+  const result = spawnSync('npm', ['run', 'build:dashboard'], { cwd: path.join(directory, 'factory'), encoding: 'utf8', maxBuffer });
+  if (result.error) throw new Error(`The dashboard build needs npm: ${result.error.message}`);
+  if (result.status === 0) return;
+  console.error((result.stdout + result.stderr).split('\n').slice(-40).join('\n'));
+  throw new Error('The dashboard build failed. Fix it before the browser check.');
+}
+
 function checkDashboardBrowser(directory) {
   if (!splitPaths(runGit('diff', '--cached', '--name-only', '-z')).some(file => browserPaths.test(file))) return;
   const version = readPlaywrightVersion();
+  buildDashboard(directory);
   const evidence = path.join(root, 'tmp/browser-evidence');
   mkdirSync(evidence, { recursive: true });
   const args = ['run', '--rm', '--init', '--network', 'none', '--memory', '2g', '--cpus', '2', '--shm-size', '512m',

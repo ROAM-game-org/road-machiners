@@ -2,7 +2,7 @@ import { CONFIG, ERROR_REPORT_BUILD, GAME_VERSION } from '../config';
 import type { DriveSnapshot } from '../phys/drive';
 import type { World } from '../sim/types';
 import { saveOf } from './save';
-import type { SaveSlots } from './save-db';
+import { desktopHost, type SaveSlots } from './save-db';
 import { autosaveOf, autosaveSlot, listSaves, type SlotId } from './save-slots';
 import { noteError } from './crash';
 import { TurnFailure } from './travel';
@@ -16,6 +16,7 @@ export type ReportContext = {
   version: string;
   userAgent: string;
   language: string;
+  host: 'web' | 'desktop';
   screen: { width: number; height: number; pixelRatio: number; uiSize: number };
   graphics: GraphicsFacts | null;
   turn: number | null;
@@ -85,6 +86,7 @@ export class GameContext {
       version: this.version,
       userAgent: navigator.userAgent,
       language: document.documentElement.lang,
+      host: desktopHost(window) === null ? 'web' as const : 'desktop' as const,
       graphics: this.graphicsFacts(),
       screen: { width: window.innerWidth, height: window.innerHeight, pixelRatio: window.devicePixelRatio, uiSize: uiSize().applied() },
     };

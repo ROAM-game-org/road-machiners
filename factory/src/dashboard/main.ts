@@ -41,7 +41,7 @@ async function startDashboard(): Promise<void> {
   const githubEnv = { PATH: process.env.PATH, HOME: process.env.HOME, GH_CONFIG_DIR: process.env.GH_CONFIG_DIR };
   const github = new PublicGitHub(config, createGithubRun(config.commandTimeoutMs, githubEnv));
   const collector = new SnapshotCollector(config, github, new HostSampler(config.home, config.commandTimeoutMs), await AnalyticsRunner.open());
-  const server = new DashboardServer(collector, fileURLToPath(new URL('../../dashboard', import.meta.url)), config);
+  const server = new DashboardServer(collector, fileURLToPath(new URL('../../dashboard/dist', import.meta.url)), config);
   await server.start(config);
   console.log(`Factory dashboard listening on ${config.socket ?? `127.0.0.1:${config.port}`}`);
   const stop = () => { void server.stop().then(() => process.exit(0), (error) => { console.error(error); process.exit(1); }); };

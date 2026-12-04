@@ -3,6 +3,7 @@ import { keyPress } from "./control-sound";
 import { setText, bindAttr } from "../text/language";
 import { t, verbatim, type Msg } from "../text/msg";
 import { gzip, type GameContext, type ReportContext } from "../three/error-report";
+import { desktopHost } from "../three/save-db";
 import { el, panel } from "./dom";
 import { ESCAPE, keyTip } from "./input-mode";
 
@@ -16,7 +17,8 @@ export type FeedbackResult = { status: "sent" } | { status: "failed" } | { statu
 
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
-export function feedbackBuild(releaseFlag: string, pathname: string): string {
+export function feedbackBuild(releaseFlag: string, pathname: string, desktop: boolean): string {
+  if (desktop) return releaseFlag;
   if (releaseFlag === "release") return "release";
   return pathname.split("/").find((part) => part !== "") ?? "";
 }
@@ -132,7 +134,7 @@ export class FeedbackForm {
       if (box.value.trim() === "") return box.focus();
       busy = true;
       refresh();
-      const report = { kind, text: box.value, build: feedbackBuild(ERROR_REPORT_BUILD, location.pathname), context: this.context.capture() };
+      const report = { kind, text: box.value, build: feedbackBuild(ERROR_REPORT_BUILD, location.pathname, desktopHost(window) !== null), context: this.context.capture() };
       const result = await sendFeedback(this.post, this.url, report);
       busy = false;
       if (result.status === "sent" && this.onSent) {

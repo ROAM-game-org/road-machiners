@@ -376,6 +376,20 @@ describe('chooseJobs', () => {
     expect(chooseJobs(state({ devFailed: 'dev0002' }), [], NOW, CFG, { dev: 'dev0003', main: null })).toEqual([{ stage: 'dev', issue: null }]);
   });
 
+  it('starts a desktop job for a waiting bundle and skips a sha that failed', () => {
+    const waiting = { dev: { sha: 'e'.repeat(40), archive: '/h/desktop/dev/x.tar.gz' } };
+    const heads = { dev: DEV, main: null };
+    expect(chooseJobs(state({ desktopWaiting: waiting }), [], NOW, CFG, heads)).toEqual([{ stage: 'desktop', issue: null }]);
+    expect(chooseJobs(state({ desktopWaiting: waiting, desktopFailed: { dev: 'e'.repeat(40) } }), [], NOW, CFG, heads)).toEqual([]);
+    expect(chooseJobs(state({ desktopWaiting: waiting, jobs: [running('desktop', null)] }), [], NOW, CFG, heads)).toEqual([]);
+  });
+
+  it('lets branch jobs start beside a running desktop job and never starts a second desktop job', () => {
+    const waiting = { dev: { sha: 'e'.repeat(40), archive: '/h/desktop/dev/x.tar.gz' } };
+    const busy = state({ desktopWaiting: waiting, jobs: [running('desktop', null)], pendingApprovals: { '4': 'u' } });
+    expect(chooseJobs(busy, [], NOW, CFG, { dev: 'dev0002', main: null })).toEqual([{ stage: 'approve', issue: 4 }, { stage: 'dev', issue: null }]);
+  });
+
   it('skips stuck cards, Approval and Done', () => {
     const cards = [card(1, 'Testing', [STUCK_LABEL]), card(2, 'Approval'), card(3, 'Done'), card(4, 'Design')];
     expect(chooseJobs(state(), cards, NOW, CFG)).toEqual([{ stage: 'design', issue: 4 }]);

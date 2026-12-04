@@ -276,6 +276,30 @@ describe('ghClient', () => {
     expect(calls[0]).toEqual(['api', '-X', 'POST', 'repos/o/r/actions/workflows/game-suite.yml/dispatches', '-f', 'ref=main', '-f', `inputs[sha]=${sha}`, '-f', 'inputs[files]=src/a.test.ts', '-F', 'return_run_details=true']);
   });
 
+  it('dispatches any workflow with its inputs on main', async () => {
+    const calls: string[][] = [];
+    const run: Run = async (_cmd, args) => { calls.push(args); return ok('{"workflow_run_id":81}'); };
+    expect(await ghClient(run, CFG).dispatchWorkflow('desktop.yml', { sha: 'a'.repeat(40), channel: 'dev', tag: 'desktop-dev-aaaaaaa' })).toBe(81);
+    expect(calls[0]).toEqual(['api', '-X', 'POST', 'repos/o/r/actions/workflows/desktop.yml/dispatches', '-f', 'ref=main', '-f', `inputs[sha]=${'a'.repeat(40)}`, '-f', 'inputs[channel]=dev', '-f', 'inputs[tag]=desktop-dev-aaaaaaa', '-F', 'return_run_details=true']);
+  });
+
+  it('reads a workflow run as done, passed and its url', async () => {
+    const run: Run = async () => ok(JSON.stringify({ status: 'completed', conclusion: 'success', html_url: 'https://github.com/o/r/actions/runs/5' }));
+    expect(await ghClient(run, CFG).workflowRun(5)).toEqual({ done: true, passed: true, url: 'https://github.com/o/r/actions/runs/5' });
+  });
+
+  it('maps release asset names to their links', async () => {
+    const run: Run = async () => ok(JSON.stringify({ assets: [{ name: 'ROAM-mac.dmg', url: 'https://x/mac' }, { name: 'ROAM-windows.exe', url: 'https://x/win' }] }));
+    expect(await ghClient(run, CFG).releaseAssetUrls('t')).toEqual({ 'ROAM-mac.dmg': 'https://x/mac', 'ROAM-windows.exe': 'https://x/win' });
+  });
+
+  it('says a release exists, is missing, or throws on any other failure', async () => {
+    expect(await ghClient(async () => ok('{"tagName":"t"}'), CFG).releaseExists('t')).toBe(true);
+    expect(await ghClient(async () => ({ code: 1, stdout: '', stderr: 'release not found' }), CFG).releaseExists('t')).toBe(false);
+    const broken: Run = async () => ({ code: 1, stdout: '', stderr: 'HTTP 500' });
+    await expect(ghClient(broken, CFG, async () => undefined).releaseExists('t')).rejects.toThrow('gh release view');
+  });
+
   it('tells reads from writes by their gh arguments', () => {
     expect(isRead(['issue', 'view', '7'])).toBe(true);
     expect(isRead(['pr', 'list', '--head', 'b'])).toBe(true);

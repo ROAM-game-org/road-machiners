@@ -12,12 +12,20 @@ afterEach(async () => {
   for (const server of servers.splice(0)) await server.stop();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-async function startServer(options: { refreshMs?: number; padding?: string; socket?: string } = {}) {
+async function startServer(options: { refreshMs?: number; padding?: string; socket?: string; noHome?: boolean } = {}) {
   mkdirSync('tmp', { recursive: true });
-  const assets = mkdtempSync(resolve('tmp/dashboard-http-'));
-  dirs.push(assets);
+  const root = mkdtempSync(resolve('tmp/dashboard-http-'));
+  dirs.push(root);
+  const assets = join(root, 'dist');
+  mkdirSync(join(assets, 'assets'), { recursive: true });
   writeFileSync(join(assets, 'index.html'), '<h1>Factory</h1>');
-  writeFileSync(join(assets, 'secret.txt'), 'PRIVATE');
+  if (!options.noHome) writeFileSync(join(assets, 'home.html'), '<h1>Home</h1>');
+  writeFileSync(join(assets, '.env'), 'PRIVATE');
+  writeFileSync(join(assets, 'assets', 'index-abc123.js'), 'console.log(1);');
+  writeFileSync(join(assets, 'assets', 'barlow-abc123.woff2'), 'font');
+  writeFileSync(join(assets, 'assets', '.hidden.js'), 'PRIVATE');
+  writeFileSync(join(assets, 'assets', 'notes.txt'), 'PRIVATE');
+  writeFileSync(join(root, 'secret.txt'), 'PRIVATE');
   let refreshes = 0;
   const collector = {
     refreshLocal: async () => { refreshes++; }, refreshGithub: async () => undefined,
@@ -34,6 +42,18 @@ function getOverSocket(socketPath: string, path: string): Promise<number> {
   });
 }
 describe('public dashboard HTTP', () => {
+  it('serves the home page at the bare path with the same headers', async () => {
+    const { url } = await startServer();
+    const page = await fetch(`${url}/`);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('Home');
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(page.headers.get('content-security-policy')).toContain("default-src 'self'");
+    expect((await fetch(`${url}/home.html`)).status).toBe(404);
+  });
+  it('stops at start and names home.html when the build lacks it', async () => {
+    await expect(startServer({ noHome: true })).rejects.toThrow('home.html');
+  });
   it('replaces a stale socket file that a crash left behind', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dashboard-sock-'));
     dirs.push(dir);
@@ -49,6 +69,13 @@ describe('public dashboard HTTP', () => {
     expect(await page.text()).toContain('Factory');
     expect(page.headers.get('content-security-policy')).toContain("default-src 'self'");
     expect(page.headers.get('x-content-type-options')).toBe('nosniff');
+    const script = await fetch(`${url}/factory/assets/index-abc123.js`);
+    expect(script.status).toBe(200);
+    expect(script.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
+    expect(await script.text()).toBe('console.log(1);');
+    const font = await fetch(`${url}/factory/assets/barlow-abc123.woff2`);
+    expect(font.status).toBe(200);
+    expect(font.headers.get('content-type')).toBe('font/woff2');
     const chart = await fetch(`${url}/factory/chart.js`);
     expect(chart.status).toBe(200);
     expect(chart.headers.get('content-type')).toContain('javascript');
@@ -62,11 +89,18 @@ describe('public dashboard HTTP', () => {
   it('rejects mutations, unknown assets, and traversal without leaking files', async () => {
     const { url } = await startServer();
     expect((await fetch(`${url}/factory/api/snapshot`, { method: 'POST' })).status).toBe(405);
-    for (const path of ['secret.txt', '%2e%2e%2fsecret.txt', '.env', 'src/server.ts']) {
+    const paths = ['secret.txt', '%2e%2e%2fsecret.txt', 'assets/%2e%2e/%2e%2e/secret.txt', '.env', 'src/server.ts', 'index.html', 'assets/', 'assets/.hidden.js', 'assets/notes.txt', 'assets/missing-abc123.js'];
+    for (const path of paths) {
       const response = await fetch(`${url}/factory/${path}`);
       expect(response.status).toBe(404);
       expect(await response.text()).not.toContain('PRIVATE');
     }
+  });
+  it('refuses to start without a built index.html', () => {
+    const empty = mkdtempSync(resolve('tmp/dashboard-http-'));
+    dirs.push(empty);
+    const collector = {} as unknown as SnapshotCollector;
+    expect(() => new DashboardServer(collector, empty, { refreshMs: 60_000, githubRefreshMs: 60_000 })).toThrow('npm run build:dashboard');
   });
   it('keeps sending large snapshots after a write reports backpressure', async () => {
     const { url } = await startServer({ refreshMs: 50, padding: 'x'.repeat(128_000) });

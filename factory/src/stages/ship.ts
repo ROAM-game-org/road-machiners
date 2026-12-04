@@ -4,6 +4,7 @@ import { moveCard } from '../card-events';
 import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { deployDev } from '../deploy';
+import { archiveBundle } from '../desktop-bundle';
 import { must } from '../exec';
 import { closeLanding, markMerged, openLanding } from '../landing-work';
 import { releasePostDir } from '../release-post';
@@ -77,6 +78,7 @@ async function buildAndPush(ctx: Ctx, keys: ItchKeys, logName: string): Promise<
   await ctx.container.shell('build', dir, stepScript('Building the release', [['npm ci', 'npm ci'], ['build', 'npm run build']]), log, { SAVE_SCOPE: '', ...reportEnv(ctx.cfg, 'release') });
   await takeMaps(ctx, dir, 'release');
   const version = await ctx.repo.headHash('main');
+  archiveBundle(ctx, join(dir, GAME_DIR, 'dist'), 'main', await ctx.repo.fullHash(version));
   const args = ['push', join(dir, GAME_DIR, 'dist'), `${keys.itchTarget}:html5`, '--userversion', version];
   const pushed = await ctx.run('butler', args, { activity: 'publish', env: { BUTLER_API_KEY: keys.butlerKey }, logPath: log });
   if (!alreadyOnItch(pushed, version)) must(pushed, 'butler push');
