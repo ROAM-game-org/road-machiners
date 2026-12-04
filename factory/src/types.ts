@@ -256,6 +256,7 @@ export type FactoryState = {
   desktopWaiting: Partial<Record<DesktopChannel, DesktopBundle>>;
   desktopPublished: Partial<Record<DesktopChannel, DesktopRelease>>;
   desktopFailed: Partial<Record<DesktopChannel, string>>;
+  desktopRetired: Partial<Record<DesktopChannel, string>>;
 };
 
 export type FeedbackSource = 'committee' | 'player';

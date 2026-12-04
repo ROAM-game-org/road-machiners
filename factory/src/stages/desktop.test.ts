@@ -55,7 +55,7 @@ describe('runDesktop', () => {
     expect(TAG).toBe('desktop-dev-ccccccc');
   });
 
-  it('hands the bundle to the workflow, publishes, records the links and drops the old release and the local archive', async () => {
+  it('hands the bundle to the workflow, publishes, records the links, keeps the previous release and drops the local archive', async () => {
     const old = desktopTag('dev', OLD);
     const s = setup('dev', previous(old));
     s.existing.add(old);
@@ -66,7 +66,6 @@ describe('runDesktop', () => {
       `upload ${TAG}`,
       `dispatch desktop.yml ${JSON.stringify({ sha: SHA, channel: 'dev', tag: TAG })}`,
       `publish ${TAG}`,
-      `delete ${old}`,
     ]);
     expect(s.uploaded).toEqual([{ name: 'game-dist.tar.gz', text: 'bundle bytes' }]);
     expect(s.calls.find((call) => call.startsWith('log'))).toContain(RUN_URL);
@@ -74,7 +73,21 @@ describe('runDesktop', () => {
     expect(state.desktopPublished.dev).toEqual({ sha: SHA, tag: TAG, mac: 'https://x/mac.dmg', windows: 'https://x/win.exe', at: '2026-12-04T10:00:00.000Z' });
     expect(state.desktopWaiting).toEqual({});
     expect(state.desktopFailed).toEqual({});
+    expect(state.desktopRetired).toEqual({ dev: old });
     expect(existsSync(s.archive)).toBe(false);
+  });
+
+  it('deletes the release retired before the previous one, so links on an open page keep working for one more build', async () => {
+    const old = desktopTag('dev', OLD);
+    const older = 'desktop-dev-eeeeeee';
+    const s = setup('dev', previous(old));
+    writeState(s.ctx.statePath, { ...readState(s.ctx.statePath), desktopRetired: { dev: older } });
+    s.existing.add(old);
+    s.existing.add(older);
+    await runDesktop(s.ctx);
+    expect(s.calls).toContain(`delete ${older}`);
+    expect(s.calls).not.toContain(`delete ${old}`);
+    expect(readState(s.ctx.statePath).desktopRetired).toEqual({ dev: old });
   });
 
   it('deletes a leftover release with the same tag before it creates the draft', async () => {

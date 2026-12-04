@@ -30,7 +30,7 @@ export async function runDesktop(ctx: Ctx): Promise<void> {
 
 async function buildInstallers(ctx: Ctx, channel: DesktopChannel, bundle: DesktopBundle, previous: DesktopRelease | undefined): Promise<void> {
   const tag = desktopTag(channel, bundle.sha);
-  if (await ctx.github.releaseExists(tag)) await ctx.github.deleteRelease(tag);
+  await deleteIfThere(ctx, tag);
   await ctx.github.createDraftRelease(tag, bundle.sha, `ROAM ${channel} desktop ${bundle.sha.slice(0, SHORT_SHA)}`);
   await uploadBundle(ctx, channel, bundle, tag);
   const id = await ctx.github.dispatchWorkflow(DESKTOP_WORKFLOW, { sha: bundle.sha, channel, tag });
@@ -38,9 +38,19 @@ async function buildInstallers(ctx: Ctx, channel: DesktopChannel, bundle: Deskto
   if (!run.passed) throw new Error(`The desktop build of ${channel} ${bundle.sha} failed on GitHub Actions: ${run.url}`);
   await ctx.github.publishPrerelease(tag);
   const release = await publishedRelease(ctx, channel, bundle, tag, run.url);
-  recordPublished(ctx, channel, release);
-  if (previous !== undefined && previous.tag !== tag && await ctx.github.releaseExists(previous.tag)) await ctx.github.deleteRelease(previous.tag);
+  await retirePrevious(ctx, channel, release, previous);
   rmSync(bundle.archive, { force: true });
+}
+
+async function retirePrevious(ctx: Ctx, channel: DesktopChannel, release: DesktopRelease, previous: DesktopRelease | undefined): Promise<void> {
+  const retired = readState(ctx.statePath).desktopRetired[channel];
+  const replaced = previous === undefined || previous.tag === release.tag ? retired : previous.tag;
+  recordPublished(ctx, channel, release, replaced);
+  if (retired !== undefined && retired !== replaced && retired !== release.tag) await deleteIfThere(ctx, retired);
+}
+
+async function deleteIfThere(ctx: Ctx, tag: string): Promise<void> {
+  if (await ctx.github.releaseExists(tag)) await ctx.github.deleteRelease(tag);
 }
 
 async function publishedRelease(ctx: Ctx, channel: DesktopChannel, bundle: DesktopBundle, tag: string, runUrl: string): Promise<DesktopRelease> {
@@ -51,10 +61,12 @@ async function publishedRelease(ctx: Ctx, channel: DesktopChannel, bundle: Deskt
   return { sha: bundle.sha, tag, mac, windows, at: ctx.now().toISOString() };
 }
 
-function recordPublished(ctx: Ctx, channel: DesktopChannel, release: DesktopRelease): void {
+function recordPublished(ctx: Ctx, channel: DesktopChannel, release: DesktopRelease, retired: string | undefined): void {
   updateState(ctx.statePath, (state) => {
     const { [channel]: waiting, ...others } = state.desktopWaiting;
-    return { ...state, desktopPublished: { ...state.desktopPublished, [channel]: release }, desktopWaiting: waiting?.sha === release.sha ? others : state.desktopWaiting };
+    const { [channel]: _dropped, ...otherRetired } = state.desktopRetired;
+    const desktopRetired = retired === undefined ? otherRetired : { ...otherRetired, [channel]: retired };
+    return { ...state, desktopPublished: { ...state.desktopPublished, [channel]: release }, desktopRetired, desktopWaiting: waiting?.sha === release.sha ? others : state.desktopWaiting };
   });
 }
 
