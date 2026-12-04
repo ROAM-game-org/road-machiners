@@ -83,7 +83,6 @@ export class RunLog {
   private damage = new Map<string, number>();
   private templates = new Map<string, string>();
   private tally = idleTally();
-  private stretchStart = 0;
 
   note(before: World, world: World, events: readonly GameEvent[]): RunLine[] {
     const run = world.chaosHighway;
@@ -110,7 +109,6 @@ export class RunLog {
     const hauler = haulerOf(world);
     if (this.tally.haulerStart === null) {
       this.tally.haulerStart = haulerCondition(before);
-      this.stretchStart = before.turn;
     }
     this.startAtRoadOpen(world, events);
     const dealt = damageOn(events, hauler.id);
