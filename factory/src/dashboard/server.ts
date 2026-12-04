@@ -12,6 +12,12 @@ const SCRIPT_TYPE = 'text/javascript; charset=utf-8';
 const CONTENT_TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': SCRIPT_TYPE, '.woff2': 'font/woff2' };
 type Asset = [file: string, type: string];
 
+function moveAsset(assets: Map<string, Asset>, from: string, to: string, root: string): void {
+  const asset = assets.get(from);
+  if (!asset) throw new Error(`${from.slice('/factory/'.length)} missing from the dashboard build at ${root}. Run npm run build:dashboard in factory/`);
+  assets.delete(from);
+  assets.set(to, asset);
+}
 function listAssets(root: string): Map<string, Asset> {
   const assets = new Map<string, Asset>();
   for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
@@ -21,10 +27,8 @@ function listAssets(root: string): Map<string, Asset> {
     const type = CONTENT_TYPES[extname(file)];
     if (type && !parts.some((part) => part.startsWith('.'))) assets.set(`/factory/${parts.join('/')}`, [file, type]);
   }
-  const index = assets.get('/factory/index.html');
-  if (!index) throw new Error(`Dashboard build missing at ${root}. Run npm run build:dashboard in factory/`);
-  assets.delete('/factory/index.html');
-  assets.set('/factory/', index);
+  moveAsset(assets, '/factory/index.html', '/factory/', root);
+  moveAsset(assets, '/factory/home.html', '/', root);
   assets.set('/factory/chart.js', [CHART_BUNDLE, SCRIPT_TYPE]);
   return assets;
 }

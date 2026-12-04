@@ -26,9 +26,9 @@ import { clearQueued, isQueued, orderKey, readState, updateState } from './state
 import { sweepTranscripts } from './transcript-archive';
 import { askedAt, clearAsked, isAnswered, recordAsked } from './questions';
 import { CARD_JOBS } from './position';
-import { ADHOC_LABEL, AGENT_QUEUES, HOTFIX_LABEL, NEEDS_INFO_LABEL, QUEUE_OF, RELEASE_LABEL, STUCK_LABEL, VOTING_LABEL } from './types';
+import { ADHOC_LABEL, AGENT_QUEUES, AWAITING_RELEASE, HOTFIX_LABEL, NEEDS_INFO_LABEL, QUEUE_OF, RELEASE_LABEL, STUCK_LABEL, VOTING_LABEL } from './types';
 import { nextDesktopChannel } from './desktop-bundle';
-import type { Card, Column, Ctx, FactoryConfig, FactoryState, Job, JobStage, Queue, ReleaseState, Run } from './types';
+import type { Card, Ctx, FactoryConfig, FactoryState, Job, JobStage, Queue, ReleaseState, Run } from './types';
 
 export type JobPick = { stage: JobStage; issue: number | null };
 type Candidate = JobPick & { pastCardLimit: boolean };
@@ -482,8 +482,6 @@ export async function releaseAnswered(ctx: Ctx, cards: Card[]): Promise<Card[]> 
   }
   return released;
 }
-
-const AWAITING_RELEASE: Column[] = ['Approval', 'Hardening', 'Merging'];
 
 function unreleasedIssues(state: FactoryState, cards: Card[]): number[] {
   const onBoard = cards.filter((card) => AWAITING_RELEASE.includes(card.column)).map((card) => card.issue);

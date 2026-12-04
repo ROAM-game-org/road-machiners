@@ -35,6 +35,10 @@ Both installers upload to the draft. When both pass, a last job deletes `game-di
 
 To pack by hand on a Mac, build `game/` and run `npm run pack:mac` in `desktop/`. The result is `desktop/release/ROAM-mac.dmg`.
 
+## Home page
+
+The bare domain of `FACTORY_PUBLIC_URL` serves a home page that links the itch.io page first, then the dev build, the installers and the builds in testing. It reads only the factory's state. An old link to the domain lands there.
+
 ## Notes
 
 - Saves live in the browser storage of the itch.io game domain, so players keep them across versions. The Help entry of the Menu shows the version as `x.y.z+commit`, where the commit matches the upload name.

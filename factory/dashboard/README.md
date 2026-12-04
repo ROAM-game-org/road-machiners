@@ -2,6 +2,10 @@
 
 A read-only public page at `/factory/` that explains factory work. Overview shows activity, scheduling waits, release gates and server load. Analytics shows measured usage and time. Delivery shows how long issues take to reach dev, where they loop back and how often they are refused. Flow draws the board as a value stream: where cards wait, where jobs work on them and where they move. Hermes's `factory_status` tool reads the same JSON from `/factory/api/snapshot`, so the page and Hermes never disagree. Visitors cannot start jobs or change state. `/factory/api/badges/<name>` serves the root README's live pills in the shields.io endpoint format: `release` counts the next release's features, and `building` counts open cards past triage. The code is in `src/dashboard/`, and the page in this folder. The page is Preact with TSX, built by Vite. `app/` holds its components, one file per panel group, and `dashboard.css` holds its styles.
 
+## Home page
+
+The same server serves a home page at `/`, and Caddy proxies the bare domain to it. It reads `/factory/api/snapshot` once on load and shows three groups: Release, Dev and In testing. `operations.site` holds the dev link, the published installers per channel and a flag per channel for a desktop build in progress. Each public card in Approval, Hardening or Merging has a `build` link, the folder `cleanBuilds` keeps for it. The server stops at start when `dist/home.html` is missing.
+
 ## Local use
 
 From `factory/`:

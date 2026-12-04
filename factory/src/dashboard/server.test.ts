@@ -12,13 +12,14 @@ afterEach(async () => {
   for (const server of servers.splice(0)) await server.stop();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
-async function startServer(options: { refreshMs?: number; padding?: string; socket?: string } = {}) {
+async function startServer(options: { refreshMs?: number; padding?: string; socket?: string; noHome?: boolean } = {}) {
   mkdirSync('tmp', { recursive: true });
   const root = mkdtempSync(resolve('tmp/dashboard-http-'));
   dirs.push(root);
   const assets = join(root, 'dist');
   mkdirSync(join(assets, 'assets'), { recursive: true });
   writeFileSync(join(assets, 'index.html'), '<h1>Factory</h1>');
+  if (!options.noHome) writeFileSync(join(assets, 'home.html'), '<h1>Home</h1>');
   writeFileSync(join(assets, '.env'), 'PRIVATE');
   writeFileSync(join(assets, 'assets', 'index-abc123.js'), 'console.log(1);');
   writeFileSync(join(assets, 'assets', 'barlow-abc123.woff2'), 'font');
@@ -41,6 +42,18 @@ function getOverSocket(socketPath: string, path: string): Promise<number> {
   });
 }
 describe('public dashboard HTTP', () => {
+  it('serves the home page at the bare path with the same headers', async () => {
+    const { url } = await startServer();
+    const page = await fetch(`${url}/`);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('Home');
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(page.headers.get('content-security-policy')).toContain("default-src 'self'");
+    expect((await fetch(`${url}/home.html`)).status).toBe(404);
+  });
+  it('stops at start and names home.html when the build lacks it', async () => {
+    await expect(startServer({ noHome: true })).rejects.toThrow('home.html');
+  });
   it('replaces a stale socket file that a crash left behind', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'dashboard-sock-'));
     dirs.push(dir);
