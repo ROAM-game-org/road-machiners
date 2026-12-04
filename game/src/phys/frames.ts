@@ -1,6 +1,7 @@
 
 import RAPIER from "@dimforge/rapier3d-compat";
 import { PHYSICS } from "../data/physics";
+import { timed } from "../perf";
 import { CRATER } from "../data/rules";
 import { craterRimPoints } from "../sim/craters";
 import { playerVehicle } from "../sim/damage";
@@ -13,6 +14,7 @@ import { groundAt, groundSurface, heightAt, type Terrain } from "../sim/terrain"
 import type { Crater, Obstacle, Pose, Vehicle, World } from "../sim/types";
 import { angleDiff, type Vec } from "../sim/vec";
 import { wheelMounts } from "./body";
+import { restSeat, restWheelLengths, type Seat } from "./seat";
 
 export type V3 = { x: number; y: number; z: number };
 export type Quat = { x: number; y: number; z: number; w: number };
@@ -165,20 +167,22 @@ function blendWheels(a: WheelFrame, b: WheelFrame, t: number): WheelFrame {
 export const TURN_STEPS = Math.round(PHYSICS.turnSeconds * PHYSICS.stepsPerSecond);
 const T = PHYSICS.truck;
 const ROLL_SIGN = 1;
+const TRAIL_SEAT_STRIDE = 10;
 
 export type UnitWheels = { front: WheelFrame[]; rear: WheelFrame[] | null };
 type Roll = { mounts: { x: number; z: number }[]; radius: number; spin: number[]; prev: Vec[] };
 
 export function restFrame(w: World, v: Vehicle): VehicleFrame {
-  const poses = unitPoses(v);
+  const seats = restSeat(w, v, unitPoses(v));
   const wheels = restWheels(v.chassisId);
-  const frame: VehicleFrame = { pos: posePoint(w, v, poses[0]), rot: headingQuat(v.heading), acc: { x: 0, y: 0, z: 0 }, wheels: wheels.front };
-  if (poses[1] && wheels.rear) frame.rear = { pos: posePoint(w, v, poses[1]), rot: headingQuat(poses[1].heading), wheels: wheels.rear };
+  const frame: VehicleFrame = { pos: seats[0].pos, rot: seats[0].rot, acc: { x: 0, y: 0, z: 0 }, wheels: seatedWheels(w, v.chassisId, 0, seats[0], wheels.front) };
+  if (seats[1] && wheels.rear) frame.rear = { pos: seats[1].pos, rot: seats[1].rot, wheels: seatedWheels(w, v.chassisId, 1, seats[1], wheels.rear) };
   return frame;
 }
 
-function posePoint(w: World, v: Vehicle, pose: UnitPose): V3 {
-  return { x: pose.pos.x * S, y: rideHeightAt(w, v, pose), z: pose.pos.y * S };
+function seatedWheels(w: World, chassisId: string, unit: number, seat: Seat, flat: WheelFrame[]): WheelFrame[] {
+  const lengths = restWheelLengths(w, unitBody(chassisId, unit), unit, seat);
+  return flat.map((wheel, n) => ({ ...wheel, suspension: lengths[n] }));
 }
 
 function restUnitWheels(chassisId: string, unit: number): WheelFrame[] {
@@ -194,16 +198,38 @@ export function frameWheels(f: VehicleFrame): UnitWheels {
 }
 
 export function restFrames(w: World, v: Vehicle): VehicleFrame[] {
-  return Array.from({ length: TURN_STEPS }, () => restFrame(w, v));
+  const frame = restFrame(w, v);
+  return Array.from({ length: TURN_STEPS }, () => frame);
 }
 
 export function trailFrames(w: World, v: Vehicle, start: UnitWheels): VehicleFrame[] {
   const last = v.trail.length - 1;
   if (last < 1) throw new Error(`Vehicle ${v.id} has no trail to frame`);
   const rolls = startRolls(v, start);
+  const poses = Array.from({ length: TURN_STEPS + 1 }, (_, i) => trailPoseAt(v.trail, (i / TURN_STEPS) * last));
+  const keys = new Map<number, Seat[]>();
+  const keyAt = (i: number): Seat[] => {
+    const kept = keys.get(i);
+    if (kept) return kept;
+    const made = restSeat(w, v, posesOf(v.chassisId, poses[i]));
+    keys.set(i, made);
+    return made;
+  };
   const frames: VehicleFrame[] = [];
-  for (let i = 1; i <= TURN_STEPS; i++) frames.push(rollFrame(w, v, trailPoseAt(v.trail, (i / TURN_STEPS) * last), rolls));
+  for (let i = 1; i <= TURN_STEPS; i++) {
+    const from = Math.floor(i / TRAIL_SEAT_STRIDE) * TRAIL_SEAT_STRIDE;
+    const to = Math.min(from + TRAIL_SEAT_STRIDE, TURN_STEPS);
+    const share = to === from ? 0 : (i - from) / (to - from);
+    const a = keyAt(from);
+    const b = keyAt(to);
+    frames.push(rollFrame(w, v, poses[i], rolls, a.map((seat, unit) => blendSeat(seat, b[unit], share))));
+  }
   return frames;
+}
+
+function blendSeat(a: Seat, b: Seat, t: number): Seat {
+  const rot = nlerpQuat(a.rot, b.rot, t);
+  return { pos: lerpV3(a.pos, b.pos, t), rot, forward: rotateBy(rot, { x: 1, y: 0, z: 0 }) };
 }
 
 function startRolls(v: Vehicle, start: UnitWheels): Roll[] {
@@ -222,12 +248,12 @@ function posesOf(chassisId: string, p: Pose): UnitPose[] {
 }
 
 
-function rollFrame(w: World, v: Vehicle, pose: Pose, rolls: Roll[]): VehicleFrame {
+function rollFrame(w: World, v: Vehicle, pose: Pose, rolls: Roll[], seats: Seat[]): VehicleFrame {
   const posed = posesOf(v.chassisId, pose);
-  const frame = restFrame(w, { ...v, pos: { x: pose.x, y: pose.y }, heading: pose.heading, bend: pose.bend });
   const rolled = rolls.map((roll, unit) => rollWheels(roll, posed[unit]));
-  frame.wheels = rolled[0];
-  if (frame.rear) frame.rear.wheels = rolled[1];
+  const wheels = rolled.map((unitWheels, unit) => seatedWheels(w, v.chassisId, unit, seats[unit], unitWheels));
+  const frame: VehicleFrame = { pos: seats[0].pos, rot: seats[0].rot, acc: { x: 0, y: 0, z: 0 }, wheels: wheels[0] };
+  if (seats[1]) frame.rear = { pos: seats[1].pos, rot: seats[1].rot, wheels: wheels[1] };
   return frame;
 }
 
@@ -286,8 +312,10 @@ export function movedGround(world: RAPIER.World, patch: GroundPatch, w: World): 
   const center = playerVehicle(w).pos;
   const want = patchOrigin(w.terrain.size, center);
   if (Math.abs(want.x0 - patch.x0) <= PATCH_SHIFT && Math.abs(want.z0 - patch.z0) <= PATCH_SHIFT) return patch;
-  world.removeCollider(world.getCollider(patch.handle), true);
-  return addGround(world, w.terrain, center);
+  return timed("ground-patch", () => {
+    world.removeCollider(world.getCollider(patch.handle), true);
+    return addGround(world, w.terrain, center);
+  });
 }
 
 export function craterColliders(t: Terrain, c: Crater): RAPIER.ColliderDesc[] {

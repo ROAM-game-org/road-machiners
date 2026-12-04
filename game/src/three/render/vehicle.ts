@@ -11,7 +11,7 @@ import { aimWithin, gunSpans, spansHold, type FireSpan } from '../../sim/armor';
 import { cellRect, engineFloor, ringMiddles, unitBody, highestUnder, restOn, roofSpot, spanOf, surfaceSamples, unitOfCells, unitsOf, type Body, type CellRect, type Rest } from '../../sim/body';
 import { headingOf, headingQuat, type V3, type VehicleFrame } from '../../phys/frames';
 import { PAL, paintOf, type TruckColors } from '../../render/palette';
-import { BODY_PARTS, TRUCK_LOOK, baseModel, columnTops, drawnWheelPoints, dentOffset, dentsOf, type PartBox, itemLookId, LOADED_MODELS, partModel, weaponLook, wearLookStep } from '../../render/partLooks';
+import { BODY_PARTS, TRUCK_LOOK, baseModel, columnTops, drawnWheelPoints, dualWheelPoints, type DrawnWheel, dentOffset, dentsOf, type PartBox, itemLookId, LOADED_MODELS, partModel, weaponLook, wearLookStep } from '../../render/partLooks';
 import { baseGrid, belowDeck, cellsTurned, facingOf, holdsItemFor, isMounted, itemBulk, itemCells } from '../../sim/grid';
 import type { GridItem, Vehicle } from '../../sim/types';
 import { angleDiff, DEG } from '../../sim/vec';
@@ -397,7 +397,10 @@ export class VehicleView {
   }
 
   private finishLook(merged: THREE.Group[], chassisId: string, stripe: number): void {
-    if (this.scene === 'world') for (const shade of [WORLD_LOOKS, CLOUD_SHADOWS, MODEL_FILL]) shade.shadeTree(this.root);
+    if (this.scene === 'world') {
+      for (const shade of [WORLD_LOOKS, CLOUD_SHADOWS]) shade.shadeTree(this.root);
+      MODEL_FILL.shadeTruck(this.root);
+    }
     const plain = [...this.silhouettes];
     this.units.forEach((unit, i) => this.cutArmor(unit, merged[i], plain, chassisId, stripe));
     if (this.scene !== 'world') {
@@ -680,16 +683,21 @@ export class VehicleView {
   private buildWheels(v: Vehicle, items: PartItem[], paint: number): void {
     const mounts = this.units.flatMap((unit) => drawnWheelPoints(unit.b, unit.index).map((m) => ({ unit, m })));
     const looks = this.units.length === 1 ? cornerWheels(v, mounts.map(({ m }) => m), items) : nearestWheels(v, mounts.map(({ unit, m }) => ({ unit: unit.index, m })), items);
-    mounts.forEach(({ unit, m }, i) => {
-      const item = looks[i];
-      const mount = new THREE.Group();
-      mount.position.set(m.x, m.y - T.suspensionRest, m.z);
-      const spin = this.wheelModel(unit.b, paint, lookOf(item));
-      mount.add(spin);
-      if (!this.anchors.has(item.part.id)) this.anchors.set(item.part.id, { local: new THREE.Vector3(), parent: mount });
-      unit.root.add(mount);
-      unit.wheels.push({ mount, spin, restY: m.y, follows: m.follows });
-    });
+    mounts.forEach(({ unit, m }, i) => this.addWheel(unit, m, looks[i], paint, true));
+    for (const unit of this.units) {
+      const first = mounts.findIndex((entry) => entry.unit === unit);
+      for (const dual of dualWheelPoints(unit.b, unit.index)) this.addWheel(unit, dual, looks[first + dual.beside], paint, false);
+    }
+  }
+
+  private addWheel(unit: UnitView, m: DrawnWheel, item: PartItem, paint: number, anchored: boolean): void {
+    const mount = new THREE.Group();
+    mount.position.set(m.x, m.y - T.suspensionRest, m.z);
+    const spin = this.wheelModel(unit.b, paint, lookOf(item));
+    mount.add(spin);
+    if (anchored && !this.anchors.has(item.part.id)) this.anchors.set(item.part.id, { local: new THREE.Vector3(), parent: mount });
+    unit.root.add(mount);
+    unit.wheels.push({ mount, spin, restY: m.y, follows: m.follows });
   }
 
   private buildSuspension(unit: UnitView, paint: number): void {

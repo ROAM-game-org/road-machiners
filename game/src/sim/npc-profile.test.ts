@@ -15,7 +15,7 @@ describe('NPC traits', () => {
     expect(profile.salvageSites).toEqual(TRAITS.scavenger.salvageSites);
     expect(profile.contactReactRadius).toBe(TRAITS.raider.contactReactRadius);
     expect(profileOf(['scumbag', 'scavenger']).contactReactRadius).toBe(TRAITS.scavenger.contactReactRadius);
-    expect(profileOf(['trader'])).toEqual({ towns: TRAITS.trader.towns, bases: [], markets: TRAITS.trader.markets, salvageSites: [], travelSites: [], contactReactRadius: TRAITS.trader.contactReactRadius, boldness: 1, fuelMargin: TRAITS.trader.fuelMargin, robs: 'offDuty', tradeStake: TRAITS.trader.tradeStake });
+    expect(profileOf(['trader'])).toEqual({ towns: TRAITS.trader.towns, bases: [], markets: TRAITS.trader.markets, salvageSites: [], travelSites: [], contactReactRadius: TRAITS.trader.contactReactRadius, boldness: 1, fuelMargin: TRAITS.trader.fuelMargin, fixedLoot: 'take', robs: 'offDuty', tradeStake: TRAITS.trader.tradeStake });
     expect(profileOf(['courier', 'supplier']).travelSites).toEqual(TRAITS.courier.travelSites);
     expect(profileOf(['scavenger', 'scumbag', 'coward']).boldness).toBeCloseTo(TRAITS.scumbag.boldness * TRAITS.coward.boldness);
     expect(profileOf(['trader', 'coward']).fuelMargin).toBeCloseTo(TRAITS.trader.fuelMargin * TRAITS.coward.fuelMargin);
@@ -30,6 +30,13 @@ describe('NPC traits', () => {
     expect(profileOf(['scavenger', 'scumbag']).robs).toBe('offDuty');
     expect(profileOf(['supplier', 'scumbag']).robs).toBe('never');
     expect(profileOf(['scumbag', 'guard']).robs).toBe('never');
+  });
+
+  it('leaves fixed loot when any trait leaves it, and refuses a leaving profile that lists salvage sites', () => {
+    expect(profileOf(['vulture']).fixedLoot).toBe('leave');
+    expect(profileOf(['vulture']).salvageSites).toEqual([]);
+    expect(profileOf(['scavenger']).fixedLoot).toBe('take');
+    expect(() => profileOf(['vulture', 'scavenger'])).toThrow(/leaves fixed loot lists salvage sites/);
   });
 
   it('throws on an unknown trait or a brain without traits', () => {

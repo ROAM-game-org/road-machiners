@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { launchChromium } from './gpu.mjs';
 import { playUrl } from './game-url.mjs';
+import { storeScreenFaults } from './layout-store.mjs';
 
 const url = process.argv.slice(2).find((a) => !a.startsWith('--')) ?? 'http://localhost:5173';
 const SEED = 4242;
@@ -10,8 +11,6 @@ const VIEWPORTS = [[1280, 720]];
 const TALL = [1440, 900];
 const REPORT = [1512, 945];
 const COMPACT = [1024, 600];
-const PHONE = [844, 390];
-const PHONE_SMALL = [640, 360];
 const KEY_CAPS = ['WASD', 'Shift', 'Esc'];
 const GALLERY = process.env.LAYOUT_GALLERY;
 const OUT = GALLERY ?? 'tmp/layout';
@@ -156,6 +155,7 @@ async function openCall(page, node) {
       g.apply(callVehicle(raiderWorld, raider.id));
       return;
     }
+    const story = node === 'story' ? await longestStory() : null;
     const way = node === 'directions' ? await longestDirections(w) : null;
     const deal = { deal: { kind: 'deal', deal: 'ownParts', patcher: 'player', price: 13, parts: 3, turns: 4 } };
     const hub = { with: npc.id, topic: null, node: 'hub', vars: {}, group: null, asked: [], line: { line: 'whatDoYouWant', vars: {} } };
@@ -163,10 +163,24 @@ async function openCall(page, node) {
       ? hub
       : node === 'group'
       ? { ...hub, group: 'helpTrade', asked: ['tradeTalk'] }
+      : node === 'story'
+      ? { with: npc.id, topic: 'tale', node: 'story', vars: story, group: null, asked: [], line: { line: 'taleStory', vars: story } }
       : node === 'directions'
       ? { with: npc.id, topic: 'directions', node: 'answer', vars: way.vars, group: null, asked: [], line: { line: way.line, vars: way.vars } }
       : { with: npc.id, topic: 'patchRequest', node: 'terms', vars: deal, group: null, asked: [], line: { line: 'dealTerms', vars: deal } };
     g.apply(next);
+    async function longestStory() {
+      const { STORY_LINE_IDS } = await import('/src/data/road-stories.ts');
+      const { LESSON_LINE_IDS } = await import('/src/data/lessons.ts');
+      const { lineText } = await import('/src/ui/dialogue.ts');
+      const { schemaOf } = await import('/src/text/resolve.ts');
+      const { lineKey } = await import('/src/text/names.ts');
+      const { say } = await import('/src/text/language.ts');
+      const free = [...STORY_LINE_IDS, ...LESSON_LINE_IDS].filter((id) => Object.keys(schemaOf(lineKey(id))).length === 0);
+      const length = (id) => say(lineText(id, {})).length;
+      const best = free.reduce((a, b) => (length(b) > length(a) ? b : a));
+      return { story: { kind: 'line', line: best } };
+    }
     async function longestDirections(world) {
       const { directionsTo } = await import('/src/sim/directions.ts');
       const { REGION } = await import('/src/data/region.ts');
@@ -185,6 +199,9 @@ async function openCall(page, node) {
       return { line: town === 'town' ? 'townWay' : 'siteWay', vars: { [town]: { kind: town, id: best.site.id }, way: { kind: 'directions', steps: best.steps } } };
     }
   }, node);
+  await frames(page);
+  await page.evaluate(() => document.querySelector('#ui .dialogue')?.click());
+  await frames(page);
 }
 
 const hangUp = (page) => page.evaluate(async () => {
@@ -357,8 +374,8 @@ const openStartMenu = (page) => page.evaluate(async () => {
   const { chooseStart } = await import('/src/ui/save-screen.ts');
   const { SoundSettings } = await import('/src/ui/sound.ts');
   const sound = new SoundSettings({ setBusVolume: () => {}, setMuted: () => {} }, window.localStorage);
-  const saves = [{ slot: 'slot2', savedAt: 900, turn: 120, mode: 'roaming' }, { slot: 'auto', savedAt: 500, turn: 40, mode: 'chaosHighway' }];
-  void chooseStart(saves, { hasAutosave: () => true, requestBoot: () => {}, reload: () => {} }, sound);
+  const saves = [{ slot: 'slot2', run: null, savedAt: 900, turn: 120, mode: 'roaming' }, { slot: 'auto-run2', run: 'run2', savedAt: 500, turn: 40, mode: 'chaosHighway' }];
+  void chooseStart(saves, { requestBoot: () => {}, reload: () => {} }, sound);
 });
 
 const openStartOptions = async (page) => {
@@ -428,6 +445,36 @@ const closeSurveyJournal = async (page) => {
   }, SURVEY_CONTRACT_ID);
 };
 
+const CLAIM_CONTRACT_ID = 'layout-claim';
+
+const openClaimJournal = async (page) => {
+  await page.evaluate(async (id) => {
+    const g = window.__ROAM__;
+    const { claimSpots, claimClue } = await import('/src/sim/claims.ts');
+    const world = g.state;
+    const held = claimSpots(world).map((stock) => ({ id, shop: 'bowl', kind: 'claim', stockId: stock.id, at: { ...stock.pos }, partId: 'layout-part', defId: 'mg', reward: 114, deadline: 9000, window: 9000, tier: 1, rivalAt: 9000, rival: null, leads: [] }));
+    const rank = (c) => {
+      const clue = claimClue(c);
+      return (clue.territory ? 1 : 0) + (clue.where ? 1 : 0) + (clue.where?.tier === 'offset' ? 1 : 0);
+    };
+    const claim = held.sort((a, b) => rank(b) - rank(a))[0];
+    claim.leads = [{ turn: world.turn, from: { x: claim.at.x + 40, y: claim.at.y + 30 }, driver: 'Jed Cobb' }, { turn: world.turn, from: { x: claim.at.x - 60, y: claim.at.y }, driver: 'Ada Cobb' }];
+    world.player.contracts.push(claim);
+    g.apply(world);
+  }, CLAIM_CONTRACT_ID);
+  await key(page, 'KeyJ');
+};
+
+const closeClaimJournal = async (page) => {
+  await escape(page);
+  await page.evaluate((id) => {
+    const g = window.__ROAM__;
+    const world = g.state;
+    world.player.contracts = world.player.contracts.filter((c) => c.id !== id);
+    g.apply(world);
+  }, CLAIM_CONTRACT_ID);
+};
+
 const JOURNAL_VIEWPORTS = [...VIEWPORTS, COMPACT];
 
 const keepWorld = (page) => page.evaluate(async () => {
@@ -451,7 +498,7 @@ const HELD_CONTRACTS = () => {
   return [
     { id: 'lj-haul', shop: 'bowl', kind: 'haul', good: 'scrap', units: 3, to: 'nose', reward: 200, deadline: turn + 600, window: 600, rush: false, tier: 2 },
     { id: 'lj-order', shop: 'nose', kind: 'procure', good: 'water', units: 6, cratePay: 9, reward: 111, deadline: turn + 900, window: 900, tier: 1 },
-    { id: 'lj-escort', shop: 'bowl', kind: 'escort', client: 'v-gone', to: 'nose', reward: 80, deadline: turn + 2000, window: 2000, tier: 1, threat: 2, span: 100, together: 40, seen: null, apart: 0, stuck: 0, holdUntil: null },
+    { id: 'lj-escort', shop: 'bowl', kind: 'escort', client: 'v-gone', to: 'nose', reward: 80, deadline: turn + 2000, window: 2000, tier: 1, threat: 2, span: 100, together: 40, seen: null, apart: 0, stuck: 0, holdUntil: null, ended: null },
   ];
 };
 
@@ -537,6 +584,33 @@ const cutFaults = (page, selectors) =>
 
 const JOURNAL = '#ui .journal-screen:not([style*="display: none"])';
 
+const CALL_VIEWPORTS = [...VIEWPORTS, COMPACT];
+
+const callFaults = async (page) => (await callFaultTexts(page)).map((text) => ({ kind: 'call-window', path: '', text, sizes: '' }));
+
+const callFaultTexts = (page) =>
+  page.evaluate(() => {
+    const faults = [];
+    const call = document.querySelector('#ui .dialogue');
+    if (!call || call.style.display === 'none') return ['no call window'];
+    const box = call.getBoundingClientRect();
+    const desktop = innerWidth >= 1024 && innerHeight >= 600;
+    const line = call.querySelector('.dialogue-line');
+    const options = call.querySelector('.dialogue-options');
+    if (desktop && !call.textContent.includes("⟦") && window.__ROAM__.state.player.call?.topic === 'tale' && line.scrollHeight > line.clientHeight + 1) faults.push(`call-line-scrolls: ${line.scrollHeight} of ${line.clientHeight}`);
+    if (!call.textContent.includes("⟦") && options.scrollHeight > options.clientHeight + 1) faults.push(`call-replies-scroll: ${options.scrollHeight} of ${options.clientHeight}`);
+    const roomy = innerHeight >= 700;
+    if (roomy && box.bottom > innerHeight + 1) faults.push(`call-off-layer: ends at ${Math.round(box.bottom)} of ${innerHeight}`);
+    const zones = '#ui .right-dock, #ui .contracts, #ui .hover, #ui .hud-tray, #ui .hud-plate, #ui .minimap';
+    for (const other of roomy ? document.querySelectorAll(zones) : []) {
+      const r = other.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || other.closest('.dialogue')) continue;
+      const apart = r.right <= box.left + 1 || r.left >= box.right - 1 || r.bottom <= box.top + 1 || r.top >= box.bottom - 1;
+      if (!apart) faults.push(`call-overlap: ${other.className} top ${Math.round(r.top)} window bottom ${Math.round(box.bottom)}`);
+    }
+    return faults;
+  });
+
 const journalWindowFaults = (page) =>
   page.evaluate((sel) => {
     const box = document.querySelector(sel).getBoundingClientRect();
@@ -602,11 +676,11 @@ const BOARD_KINDS = async ({ offerKinds, heldCount }) => {
     { ...at('lb-order'), kind: 'procure', good: 'water', units: 6, cratePay: 9 },
     { ...at('lb-claim'), kind: 'claim', stockId: 'armyTruck-1', at: { x: 100, y: 50 }, partId: 'p1', defId: 'mg', rivalAt: 9000, rival: null, leads: [] },
     { ...at('lb-search'), kind: 'search', target: 'v-x', driver: 'Jed Cobb', template: 'trader', lead: { at: { x: 1, y: 1 }, turn: 0 }, delivered: false },
-    { ...at('lb-escort'), kind: 'escort', client: 'v-gone', to: 'nose', threat: 2, span: 100, together: 40, seen: null, apart: 0, stuck: 0, holdUntil: null },
+    { ...at('lb-escort'), kind: 'escort', client: 'v-gone', to: 'nose', threat: 2, span: 100, together: 40, seen: null, apart: 0, stuck: 0, holdUntil: null, ended: null },
     { ...at('lb-survey'), kind: 'survey', points: sites.map((s) => ({ site: s.id, found: false, done: false })) },
   ];
   shopState(world, 'bowl').contracts = offerKinds.map((kind) => offers.find((o) => o.kind === kind));
-  const held = (i, c) => ({ ...c, id: `lb-held-${i}`, deadline: world.turn + 300 });
+  const held = (i, c) => ({ ...c, id: `lb-held-${i}`, deadline: world.turn + 300, ...(c.kind === 'escort' ? { ended: 'released' } : {}) });
   const heldKinds = ['haul', 'escort', 'claim'].slice(0, Math.min(heldCount, CONTRACTS.maxActive));
   world.player.contracts = heldKinds.map((kind, i) => held(i, offers.find((o) => o.kind === kind)));
   g.apply(world);
@@ -693,6 +767,57 @@ const armTruck = async (page) => {
   });
 };
 
+const utilityTruck = async (page) => {
+  await page.evaluate(async () => {
+    const g = window.__ROAM__;
+    const { runCommand } = await import('/src/ui/console.ts');
+    const { makePart } = await import('/src/sim/factory.ts');
+    const { mountPart } = await import('/src/sim/inventory.ts');
+    const { mountedParts } = await import('/src/sim/grid.ts');
+    const { playerVehicle } = await import('/src/sim/damage.ts');
+    const { partDef } = await import('/src/data/parts.ts');
+    window.__layoutWorld = structuredClone(g.state);
+    const before = new Set(g.state.vehicles.map((v) => v.id));
+    const world = structuredClone(runCommand(g.state, 'spawn gunwagon').world);
+    const donor = world.vehicles.find((v) => !before.has(v.id));
+    const me = playerVehicle(world);
+    me.chassisId = donor.chassisId;
+    me.items = structuredClone(donor.items.filter((it) => it.kind === 'part' && ['core', 'engine'].includes(partDef(it.part.defId).kind)));
+    world.vehicles = world.vehicles.filter((v) => v !== donor);
+    const mount = (defId) => {
+      const part = makePart(world, defId, 0);
+      if (!mountPart(world, me, part)) throw new Error(`no room for ${defId} on ${me.chassisId}`);
+      return part;
+    };
+    mount('sprout');
+    const set = mount('caltrops');
+    const cooling = mount('smokeMortar');
+    const broken = mount('oilSpiller');
+    const part = (p) => mountedParts(me).find((m) => m.id === p.id);
+    me.utilityOrders[set.id] = { kind: 'self' };
+    part(cooling).charge = { reload: 3 };
+    part(broken).hp = 0;
+    g.apply(world);
+  });
+};
+
+const utilityLampFaults = (page) =>
+  page.evaluate(() => {
+    const seen = [...document.querySelectorAll('#ui .utility-slot-key')].map((slot) => {
+      const piece = slot.querySelector('.kit-lamp-piece');
+      return { state: slot.dataset.state, lamp: piece.dataset.lamp, paint: getComputedStyle(piece.querySelector('.lamp-glow')).backgroundImage };
+    });
+    const expected = { ready: 'green', set: 'amber', recharging: 'red', blocked: 'off' };
+    const faults = [];
+    for (const [state, lamp] of Object.entries(expected)) {
+      const slot = seen.find((s) => s.state === state);
+      if (!slot) faults.push(`no utility slot is ${state}`);
+      else if (slot.lamp !== lamp) faults.push(`a ${state} slot has a ${slot.lamp} lamp, not ${lamp}`);
+      else if ((lamp === 'off') !== (slot.paint === 'none')) faults.push(`a ${state} slot paints ${slot.paint} for its ${lamp} lamp`);
+    }
+    return faults;
+  });
+
 const bottomLeftFaults = (page) =>
   page.evaluate(() => {
     const faults = [];
@@ -732,10 +857,8 @@ const cardShapeFaults = (page) =>
     const listsBox = rect('.hitcard');
     const narrow = () => draw.width < content.width - 1;
     const below = () => listsBox && listsBox.height > 0 && draw.bottom > listsBox.top + 1;
-    const rules = [
-      [narrow, 'the drawing is narrower than the card'],
-      [below, 'the drawing is not above the lists'],
-    ];
+    const over = () => listsBox && listsBox.height > 0 && draw.right > listsBox.left + 1;
+    const rules = card.classList.contains('wide') ? [[over, 'the drawing is not beside the lists']] : [[narrow, 'the drawing is narrower than the card'], [below, 'the drawing is not above the lists']];
     if (!draw || !content) return [];
     return rules.filter(([broken]) => broken()).map(([, message]) => message);
   }, CARD);
@@ -936,12 +1059,10 @@ function townMarks(page, withError) {
       heading: box(root.querySelector('.ink-head .quest-place')),
       page: box(root),
     };
-    const ui = document.querySelector('#ui');
-    const grows = !ui.classList.contains('narrow');
     const choices = root.querySelector('.ink-choices'), shownBefore = (node) => (node ? [...node.parentElement.children].slice(0, [...node.parentElement.children].indexOf(node)).filter((n) => n.getBoundingClientRect().height > 0).pop() : null);
     const above = shownBefore(choices);
     const spare = above ? choices.getBoundingClientRect().top - above.getBoundingClientRect().bottom : 0;
-    return { ...marks, grows, spare, withError };
+    return { ...marks, spare, withError };
   }, withError);
 }
 
@@ -961,7 +1082,7 @@ function exitOutside(now) {
 
 function navDiffs(front, section, now) {
   if (!now.exit) return ['no way out in the foot'];
-  const same = now.front && now.grows ? [] : [
+  const same = now.front ? [] : [
     ...moved('band', ['h'], section.band, now.band),
     ...moved('heading', ['x', 'y'], section.heading, now.heading),
   ];
@@ -969,7 +1090,6 @@ function navDiffs(front, section, now) {
 }
 
 function frontBandFaults(front, section) {
-  if (!front.grows) return [];
   const faults = [];
   if (front.band.h < section.band.h - 1) faults.push(`band.h ${rounded(front.band.h)} under section ${rounded(section.band.h)}`);
   if (front.spare > FRONT_GAP) faults.push(`spare ${rounded(front.spare)} above the choices`);
@@ -997,7 +1117,7 @@ async function townNavFaults(page) {
     const marks = { ...(await townMarks(page, false)), front: isFront };
     await page.screenshot({ path: `tmp/layout/nav-${step.name}-${page.viewportSize().width}x${page.viewportSize().height}.png` });
     if (isFront) front = marks;
-    if (!isFront || !marks.grows) section ??= marks;
+    if (!isFront) section ??= marks;
     for (const d of navDiffs(front, section ?? marks, marks)) note(step.name, d);
   }
   for (const d of frontBandFaults(front, section)) note('front', d, 'front-band');
@@ -1031,7 +1151,7 @@ async function nestedScrollFaults(page) {
     const page = root.querySelector('.ink-scroll');
     if (page && scrolls(page)) faults.push('the town page scrolls as a whole');
     const body = root.querySelector('.shop-body');
-    const tabs = root.querySelector('.town-shop > .tabs');
+    const tabs = root.querySelector('.town-band > .tabs');
     if (body && tabs) {
       const before = tabs.getBoundingClientRect().top;
       body.scrollTop = body.scrollHeight;
@@ -1052,21 +1172,69 @@ function goodsRowFaults(page) {
   });
 }
 
-async function marketFaults(page) {
-  return [...await nestedScrollFaults(page), ...await goodsRowFaults(page)];
+async function bandFaults(page) {
+  const found = await page.evaluate(() => {
+    const root = document.querySelector('.town-page, .modal:not([style*="display: none"])');
+    if (!root || innerWidth < 1000) return [];
+    const probe = document.createElement('div');
+    document.body.append(probe);
+    const step = (token) => {
+      probe.style.cssText = `position:absolute;visibility:hidden;height:var(${token})`;
+      return probe.getBoundingClientRect().height;
+    };
+    const tight = step('--space-2'), wide = step('--space-4');
+    probe.remove();
+    const faults = [];
+    const rows = (band) => [...band.children].filter((n) => n.getBoundingClientRect().height > 0);
+    for (const split of root.querySelectorAll('.town-split.banded')) {
+      for (const band of split.querySelectorAll('.town-band')) {
+        const top = band.getBoundingClientRect().top;
+        const [first] = rows(band);
+        const seated = first && first.classList.contains('inv-keys');
+        const off = !first ? 0 : seated ? band.getBoundingClientRect().bottom - first.getBoundingClientRect().bottom : first.getBoundingClientRect().top - top;
+        if (off > 1) faults.push(`${first.className} ${seated ? 'ends' : 'starts'} ${Math.round(off)} px ${seated ? 'above its band bottom' : 'below its band top'}`);
+      }
+      const shopBand = split.querySelector('.town-shop > .town-band');
+      const body = split.querySelector('.shop-body');
+      if (shopBand && body) {
+        const last = rows(shopBand).pop();
+        const gap = last ? body.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 0;
+        if (gap > wide + 1) faults.push(`${Math.round(gap)} px of bare metal between the band rows and the shop screen, more than ${Math.round(wide)}`);
+        const [tabs, filters] = rows(shopBand);
+        if (tabs && filters) {
+          const between = filters.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom;
+          if (between > tight + 1) faults.push(`${Math.round(between)} px between the tab row and the filter row, more than ${Math.round(tight)}`);
+        }
+      }
+    }
+    return faults;
+  });
+  return found.map((text) => ({ kind: 'band-gap', path: '', text, sizes: '' }));
 }
 
-async function openGarageStorage(page) {
-  await page.evaluate(async () => {
+async function shopFaults(page) {
+  return [...await nestedScrollFaults(page), ...await bandFaults(page)];
+}
+
+async function marketFaults(page) {
+  return [...await nestedScrollFaults(page), ...await bandFaults(page), ...await goodsRowFaults(page)];
+}
+
+const openGarageStorage = (page) => storeParts(page, false);
+const openGarageStorageFiltered = (page) => storeParts(page, true);
+
+async function storeParts(page, filtered) {
+  await page.evaluate(async (filtered) => {
     const { makePart } = await import('/src/sim/factory.ts');
     const g = window.__ROAM__;
     window.__layoutWorld = (await import('/src/sim/world.ts')).cloneWorld(g.state);
     const world = (await import('/src/sim/world.ts')).cloneWorld(g.state);
     const { PARTS } = await import('/src/data/parts.ts');
     const ids = (Array.isArray(PARTS) ? PARTS : Object.values(PARTS)).map((part) => part.id).slice(0, 8);
-    for (const id of ids) world.player.storage.push(makePart(world, id, 0));
+    const repeats = ['scrapPanels', 'scrapPanels', 'mg', 'stockEngine', 'scrapPanels', 'scanner'];
+    for (const id of filtered ? [...ids, ...repeats] : ids) world.player.storage.push(makePart(world, id, 0));
     g.apply(world);
-  });
+  }, filtered);
   await openTown(page, 'trucks');
   await page.waitForTimeout(300);
   await page.evaluate(() => {
@@ -1075,6 +1243,10 @@ async function openGarageStorage(page) {
     window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 1, clientY: 1 }));
   });
   await page.waitForTimeout(300);
+  if (filtered) {
+    await page.evaluate(() => document.querySelectorAll('.town-band > .inv-storage-keys button')[3]?.click());
+    await page.waitForTimeout(300);
+  }
 }
 
 async function closeGarageStorage(page) {
@@ -1094,14 +1266,22 @@ async function hostedColumnFaults(page) {
       const k = keys.getBoundingClientRect();
       if (c.top - k.bottom > 40 || c.top < k.bottom - 1 || c.left < k.left - 1 || c.left > k.right) faults.push('action costs are not right under the keys');
     }
-    for (const box of document.querySelectorAll('.truck-body .inv-side > *')) {
+    for (const box of document.querySelectorAll('.truck-body :is(.inv-side, .inv-store) > *')) {
       if (box.scrollHeight > box.clientHeight + 1) faults.push(`${name(box)} is shorter than its content`);
       const bottom = box.getBoundingClientRect().bottom;
       for (const row of box.querySelectorAll('.inv-chip, .inv-details, .inv-costs, .action-rows')) if (row.getBoundingClientRect().bottom > bottom + 1) faults.push(`${name(row)} draws below ${name(box)}`);
     }
+    const row = document.querySelector('.town-band > .inv-storage-keys .tabs');
+    const side = document.querySelector('.truck-body .inv-side');
+    if (row && side) {
+      const r = row.getBoundingClientRect();
+      const s = side.getBoundingClientRect();
+      if (r.left < s.left - 1 || r.right > s.right + 1) faults.push('storage filter keys do not sit over the side screen');
+      for (const b of row.querySelectorAll('button')) if (b.scrollWidth > b.clientWidth + 1 || b.getBoundingClientRect().top > r.top + r.height / 2) faults.push('a storage filter key clips or wraps');
+    }
     return faults;
   });
-  const nested = await nestedScrollFaults(page);
+  const nested = [...await nestedScrollFaults(page), ...await storeScreenFaults(page)];
   return [...found.map((text) => ({ kind: 'hosted-column', path: '', text, sizes: '' })), ...nested];
 }
 
@@ -1116,13 +1296,13 @@ const BENCH_AUDIT = () => {
   const costs = frame.querySelector('.inv-costs');
   const keys = frame.querySelector('.inv-foot .inv-keys:not(.loot) .action-rows');
   const apart = (c, k) => c.top > k.bottom || k.top - c.bottom > 40 || c.left < k.left - 1 || c.left > k.right;
-  const title = frame.querySelector('.inv-title');
+  const title = frame.querySelector('.panel-tabs');
   const close = frame.querySelector('.close');
   return [
     m.bottom > innerHeight + 1 || m.right > innerWidth + 1 || m.left < -1 ? ['frame outside the window'] : [],
     all('.inv-side-column, .inv-middle, .well, .inv-details > .stat-grid').concat(frame).filter(scrolls).map((n) => `scroll in ${n.className}`),
     all('.well > *, .inv-grid').filter((n) => n.getBoundingClientRect().bottom > m.bottom + 1).map((n) => `cut off ${n.className}`),
-    Math.abs(middle(title) - middle(close)) > 2 ? ['Close is off the title row'] : [],
+    Math.abs(middle(title) - middle(close)) > 2 ? ['Close is off the tab row'] : [],
     costs && keys && costs.children.length > 0 && apart(costs.getBoundingClientRect(), keys.getBoundingClientRect()) ? ['action costs are not right over the keys'] : [],
     Math.max(...tops) - Math.min(...tops) > 1 ? [`column tops ${tops}`] : [],
     all('.inv-inspection .action-rows').filter((rows) => widths(rows) > 1).map(() => 'action buttons differ in width'),
@@ -1202,9 +1382,30 @@ async function openOutpost(page, tab, truck) {
     state.screen = new OutpostScreen(host);
     state.screen.open();
     window.__layoutOutpost = state;
+    window.__ROAM__.hud.tips.setOn(false);
   });
   await page.click(`.outpost-screen [data-truck="${truck}"]`);
   await page.click(`.outpost-screen [data-tab="${tab}"]`);
+}
+
+async function zoomInTwice(page, screen) {
+  for (let i = 0; i < 2; i++) {
+    await page.click(`${screen} .screen-zoom button:last-child`);
+    await frames(page);
+  }
+}
+
+async function zoomedBoxFaults(page, screen) {
+  const found = await page.evaluate((screen) => {
+    const pan = document.querySelector(`${screen} .truck-pan`);
+    const keys = document.querySelector(`${screen} .screen-zoom`).getBoundingClientRect();
+    const box = pan.getBoundingClientRect();
+    const out = [];
+    if (!pan.style.height) out.push('the zoomed truck screen was not pinned to its fit size');
+    if (keys.right > box.right + 1 || keys.bottom > box.bottom + 1) out.push('the zoom keys leave the truck screen');
+    return out;
+  }, screen);
+  return found.map((text) => ({ kind: 'zoomed-screen', path: screen, text, sizes: '' }));
 }
 
 const closeOutpost = async (page) => {
@@ -1216,9 +1417,14 @@ const closeOutpost = async (page) => {
   });
 };
 
+const ZOOMED_STATES = {
+  'inventory-zoomed': { setup: async (page) => { await openInventory(page); await zoomInTwice(page, '.inventory-screen'); }, teardown: escape, check: async (page) => zoomedBoxFaults(page, '.inventory-screen') },
+  'outpost-market-hauler-zoomed': { setup: async (page) => { await openOutpost(page, 'market', 'hauler'); await zoomInTwice(page, '.outpost-screen'); }, teardown: closeOutpost, viewports: ONE_WINDOW, check: async (page) => zoomedBoxFaults(page, '.outpost-screen') },
+};
+
 const OUTPOST_STATES = Object.fromEntries(
   ['market', 'buyParts', 'sellParts', 'trucks', 'paint'].flatMap((tab) =>
-    ['truck', 'hauler'].map((truck) => [`outpost-${tab}-${truck}`, { setup: (page) => openOutpost(page, tab, truck), teardown: closeOutpost, viewports: ONE_WINDOW, check: nestedScrollFaults }]),
+    ['truck', 'hauler'].map((truck) => [`outpost-${tab}-${truck}`, { setup: (page) => openOutpost(page, tab, truck), teardown: closeOutpost, viewports: ONE_WINDOW, check: async (page) => [...await shopFaults(page), ...await storeScreenFaults(page)] }]),
   ),
 );
 
@@ -1303,18 +1509,22 @@ async function closeNewGameScreen(page) {
 const HEAT_LAMP_LIT = '#ui .drive-plate .heat-lamp.lit';
 const heatLampLit = (page) => page.evaluate((sel) => document.querySelector(sel) !== null, HEAT_LAMP_LIT);
 
-const overheatEngine = async (page) => {
+const heatEngineTo = (heat) => async (page) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.evaluate(async () => {
+  await page.evaluate(async (level) => {
     const g = window.__ROAM__;
     const { setEngineHeat } = await import('/src/sim/cheats.ts');
     const { playerVehicle } = await import('/src/sim/damage.ts');
+    g.hud.tips.setOn(false);
     window.__layoutWorld = structuredClone(g.state);
-    const world = setEngineHeat(structuredClone(g.state), 1);
+    const world = setEngineHeat(structuredClone(g.state), level);
     playerVehicle(world).speed = 20;
     g.apply(world);
-  });
+  }, heat);
 };
+
+const overheatEngine = heatEngineTo(1);
+const runHotEngine = heatEngineTo(0.8);
 
 const cooldownEngine = async (page) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -1330,19 +1540,22 @@ const closeDeath = (page) => page.evaluate(() => {
 });
 
 const STATES = {
-  menu: { setup: () => undefined, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: heatLampFaults(false) },
-  overheat: { setup: overheatEngine, teardown: cooldownEngine, viewports: [...VIEWPORTS, PHONE], check: heatLampFaults(true) },
+  utilities: { setup: utilityTruck, teardown: (page) => page.evaluate(() => window.__ROAM__.apply(window.__layoutWorld)), viewports: [...VIEWPORTS, COMPACT], check: async (page) => faultsOf('utility-lamp')(await utilityLampFaults(page)) },
+  menu: { setup: () => undefined, check: heatLampFaults(false) },
+  overheat: { setup: overheatEngine, teardown: cooldownEngine, check: heatLampFaults(true) },
+  'run-hot': { setup: runHotEngine, teardown: cooldownEngine, check: heatLampFaults(true) },
   log: { setup: fillLog },
-  inventory: { setup: openInventory, teardown: escape, check: inventoryBenchFaults, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL] },
-  'quest-page': { setup: openQuestPage, teardown: closeQuestPage, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL] },
+  inventory: { setup: openInventory, teardown: escape, check: inventoryBenchFaults },
+  'quest-page': { setup: openQuestPage, teardown: closeQuestPage },
   'quest-inventory': { setup: openQuestInventory, teardown: async (page) => { await escape(page); await closeQuestPage(page); } },
-  shop: { setup: (page) => openTown(page, 'buyParts'), teardown: closeTown, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: nestedScrollFaults },
-  trade: { setup: (page) => openTown(page, 'market'), teardown: closeTown, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: marketFaults },
-  'full-shop': { setup: (page) => page.evaluate(() => window.__ROAM__.openFullShop()), teardown: escape, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL], check: nestedScrollFaults },
+  shop: { setup: (page) => openTown(page, 'buyParts'), teardown: closeTown, check: shopFaults },
+  trade: { setup: (page) => openTown(page, 'market'), teardown: closeTown, check: marketFaults },
+  'full-shop': { setup: (page) => page.evaluate(() => window.__ROAM__.openFullShop()), teardown: escape, check: shopFaults },
   'trade-untraded': { setup: openUntradedMarket, teardown: closeTown, check: marketFaults },
   'trade-shortage': { setup: openShortMarket, teardown: closeTown, check: marketFaults },
   charts: { setup: (page) => openTown(page, 'charts'), teardown: closeTown, check: nestedScrollFaults },
-  'journal-survey': { setup: openSurveyJournal, teardown: closeSurveyJournal, viewports: [...JOURNAL_VIEWPORTS, PHONE], check: journalFaults },
+  'journal-claim': { setup: openClaimJournal, teardown: closeClaimJournal, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
+  'journal-survey': { setup: openSurveyJournal, teardown: closeSurveyJournal, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
   'journal-empty': { setup: openJournalWith('empty'), teardown: closeJournalState, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
   'journal-longest': { setup: openJournalWith('longest'), teardown: closeJournalState, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
   'journal-wrecks': { setup: openJournalWith('wrecks'), teardown: closeJournalState, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
@@ -1351,25 +1564,27 @@ const STATES = {
   'journal-over-scene': { setup: openJournalOverScene, teardown: closeJournalOverScene, viewports: JOURNAL_VIEWPORTS, check: journalFaults },
   'world-map': { setup: (page) => key(page, 'KeyM'), teardown: escape },
   minimap: { setup: (page) => setMinimap(page, true), teardown: (page) => setMinimap(page, false) },
-  'garage-full': { setup: openFullYard(null), teardown: closeFullYard, viewports: [...VIEWPORTS, TALL, COMPACT], check: nestedScrollFaults },
-  'garage-full-sorokonoga': { setup: openFullYard('sorokonoga'), teardown: closeFullYard, viewports: [...VIEWPORTS, TALL, COMPACT], check: nestedScrollFaults },
-  garage: { setup: (page) => openTown(page, 'trucks'), teardown: closeTown, check: nestedScrollFaults },
-  'garage-storage': { setup: openGarageStorage, teardown: closeGarageStorage, check: hostedColumnFaults },
-  'town-front': { setup: (page) => openTown(page, 'front'), teardown: closeTown, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL] },
+  'garage-full': { setup: openFullYard(null), teardown: closeFullYard, viewports: [...VIEWPORTS, TALL, COMPACT], check: shopFaults },
+  'garage-full-sorokonoga': { setup: openFullYard('sorokonoga'), teardown: closeFullYard, viewports: [...VIEWPORTS, TALL, COMPACT], check: shopFaults },
+  garage: { setup: (page) => openTown(page, 'trucks'), teardown: closeTown, check: shopFaults },
+  'garage-storage': { setup: openGarageStorage, teardown: closeGarageStorage, viewports: [...VIEWPORTS, COMPACT], check: hostedColumnFaults },
+  'garage-storage-filter': { setup: openGarageStorageFiltered, teardown: closeGarageStorage, viewports: [...VIEWPORTS, COMPACT], check: hostedColumnFaults },
+  'town-front': { setup: (page) => openTown(page, 'front'), teardown: closeTown },
   'town-board': { setup: (page) => openTown(page, 'contracts'), teardown: closeTown, viewports: JOURNAL_VIEWPORTS, check: boardFaults },
   'board-kinds': { setup: openBoardKinds({ offerKinds: ['haul', 'procure', 'escort'], heldCount: 2 }), teardown: closeBoardKinds, viewports: JOURNAL_VIEWPORTS, check: boardFaults },
   'board-kinds-more': { setup: openBoardKinds({ offerKinds: ['claim', 'search', 'survey'], heldCount: 1 }), teardown: closeBoardKinds, viewports: JOURNAL_VIEWPORTS, check: boardFaults },
   'board-full': { setup: openBoardKinds({ offerKinds: ['haul', 'claim', 'survey'], heldCount: 3 }), teardown: closeBoardKinds, viewports: JOURNAL_VIEWPORTS, check: boardFaults },
-  'town-nav': { setup: openTownClear, teardown: closeTown, check: townNavFaults, viewports: [...VIEWPORTS, TALL, PHONE, PHONE_SMALL] },
+  'town-nav': { setup: openTownClear, teardown: closeTown, check: townNavFaults, viewports: [...VIEWPORTS, TALL] },
   'town-people': { setup: (page) => openTown(page, 'people'), teardown: closeTown },
-  paint: { setup: (page) => openTown(page, 'paint'), teardown: closeTown, check: nestedScrollFaults },
-  'call-hub': { setup: (page) => openCall(page, 'hub'), teardown: hangUp },
-  'call-group': { setup: (page) => openCall(page, 'group'), teardown: hangUp },
-  'call-attacker': { setup: (page) => openCall(page, 'attacker'), teardown: hangUp },
-  'call-directions': { setup: (page) => openCall(page, 'directions'), teardown: hangUp },
-  'call-deal': { setup: (page) => openCall(page, 'deal'), teardown: hangUp },
+  paint: { setup: (page) => openTown(page, 'paint'), teardown: closeTown, check: shopFaults },
+  'call-hub': { setup: (page) => openCall(page, 'hub'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
+  'call-group': { setup: (page) => openCall(page, 'group'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
+  'call-attacker': { setup: (page) => openCall(page, 'attacker'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
+  'call-directions': { setup: (page) => openCall(page, 'directions'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
+  'call-deal': { setup: (page) => openCall(page, 'deal'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
+  'call-story': { setup: (page) => openCall(page, 'story'), teardown: hangUp, viewports: CALL_VIEWPORTS, check: callFaults },
   help: { setup: openHelp, teardown: closeHelp },
-  character: { setup: (page) => key(page, 'KeyC'), teardown: escape, viewports: [...VIEWPORTS, PHONE, PHONE_SMALL] },
+  character: { setup: (page) => key(page, 'KeyC'), teardown: escape },
   saves: { setup: openSaves, teardown: escape },
   options: { setup: openOptions, teardown: escape },
   'start-menu': { setup: openStartMenu, teardown: closeStartMenu },
@@ -1377,7 +1592,7 @@ const STATES = {
   'start-options': { setup: openStartOptions, teardown: async (page) => { await escape(page); await closeStartMenu(page); } },
   inspect: { setup: (page) => inspectNpc(page, true), teardown: clearInspect, viewports: INSPECT_VIEWPORTS, check: inspectFaults },
   'inspect-unarmed': { setup: (page) => inspectNpc(page, false), teardown: clearInspect, viewports: INSPECT_VIEWPORTS, check: cardFaults },
-  'inspect-hauler': { setup: inspectHauler, teardown: clearInspect, viewports: [...INSPECT_VIEWPORTS, PHONE], check: cardFaults },
+  'inspect-hauler': { setup: inspectHauler, teardown: clearInspect, viewports: INSPECT_VIEWPORTS, check: cardFaults },
   'inspect-nine': { setup: inspectNine, teardown: clearInspect, viewports: INSPECT_VIEWPORTS, check: cardFaults },
   'hud-armed': { setup: armTruck, teardown: (page) => page.evaluate(() => window.__ROAM__.apply(window.__layoutWorld)), check: async (page) => faultsOf('bottom-left')(await bottomLeftFaults(page)), viewports: [...VIEWPORTS, TALL, COMPACT, REPORT] },
   'inventory-empty': { setup: pressInventory, teardown: escape, viewports: ONE_WINDOW },
@@ -1389,6 +1604,7 @@ const STATES = {
   downed: { setup: openDowned, teardown: async (page) => { await escape(page); await page.evaluate(() => window.__ROAM__.apply(window.__layoutWorld)); }, viewports: [...VIEWPORTS, COMPACT, TALL], check: targetFaults },
   loot: { setup: openLoot, teardown: escape, viewports: ONE_WINDOW },
   ...OUTPOST_STATES,
+  ...ZOOMED_STATES,
 };
 
 const GALLERY_ONLY = {
@@ -1474,7 +1690,7 @@ async function checkLocale(page, locale) {
 
 const SIZE_STATES = ['menu', 'inventory', 'shop', 'options', 'world-map', 'minimap'];
 const RATIO_STATES = ['world-map', 'minimap'];
-const SIZE_PASSES = [[[1280, 720], 1.3], [[1280, 720], 0.8], [[640, 360], 1]];
+const SIZE_PASSES = [[TALL, 1.3], [[1280, 720], 0.8]];
 
 const setUiSize = (page, size) => page.evaluate(async (s) => (await import('/src/ui/ui-size.ts')).uiSize().set(s), size);
 

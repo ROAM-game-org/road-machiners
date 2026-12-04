@@ -2,7 +2,7 @@
 import { keyPress } from './control-sound';
 import { ESCAPE, keyTip, RECENTER_KEY, touchMode } from "./input-mode";
 import { LOOK_OVER } from "../data/npcs";
-import { uiSize } from "./ui-size";
+import { uiSize, widenShortCard } from "./ui-size";
 import { escortStatus, type EscortContract } from "../sim/escort-job";
 import { callError, DialoguePanel, type DialogueHost } from "./dialogue";
 import { markError } from "../sim/detect";
@@ -28,6 +28,7 @@ import {
   dockSummary,
   guardLeavesIn,
   heldContractClock,
+  heldClockSizers,
   heldContractDeadline,
   contractSummary,
   surveyProgress,
@@ -59,7 +60,7 @@ import { isPlayerTruck, playerVehicle } from "../sim/damage";
 import { playerGuard } from "../sim/hire";
 import { affordableRanks, basicSkill, hasBasic, hasPerk, pendingPerkPairs } from "../sim/progress";
 import { knowsCargo, lookOverError } from "../sim/look-over";
-import { douseBlock, engineOverheating, type DouseBlock } from "../sim/engine-heat";
+import { douseBlock, engineHot, type DouseBlock } from "../sim/engine-heat";
 import { firstAidTurnSupplies } from "../sim/health";
 import { ENGINE_HEAT } from "../data/wear";
 import type { RadioPanel } from "./radio";
@@ -74,6 +75,7 @@ import { backgroundNeeds } from "./garage-draw";
 import { setText } from "../text/language";
 import { list, SPACE, t, type Msg } from "../text/msg";
 import { isLate, isMet, type Contract } from "../sim/market";
+import { followedId, followError } from "../sim/follow";
 import { driverName, factionName, refusalText, siteName, templateName, vehicleTitle } from "../text/names";
 
 export type ContextTarget =
@@ -168,6 +170,7 @@ type HudActions = {
   openInventory: () => void;
   openCharacter: () => void;
   openJournal: () => void;
+  openContract: (id: string) => void;
   openMap: () => void;
   toggleManual: () => void;
   toggleOverdrive: () => void;
@@ -186,7 +189,7 @@ type HudActions = {
   aimPart: (vehicleId: string, partId: string) => void;
   aimState: (vehicleId: string) => AimState;
 };
-export type CardAction = 'mark' | 'lookOver';
+export type CardAction = 'mark' | 'lookOver' | 'follow';
 
 const TOAST_MS = 3500;
 const CONDITION_LENGTH_M = 7.8;
@@ -208,7 +211,7 @@ export class Hud {
   private inspectedId: string | null = null;
   private readonly zoomOutKey = el("button", { class: "screen-btn icon-btn", title: t("map.zoomOut"), "aria-label": t("map.zoomOut"), onclick: () => this.inspected.zoomStep(-1) }, createIcon("minus"));
   private readonly zoomInKey = el("button", { class: "screen-btn icon-btn", title: t("map.zoomIn"), "aria-label": t("map.zoomIn"), onclick: () => this.inspected.zoomStep(1) }, createIcon("plus"));
-  private readonly zoomKeys = el("div", { class: "info-zoom", onpointerdown: (e: Event) => e.stopPropagation() }, this.zoomOutKey, this.zoomInKey);
+  private readonly zoomKeys = el("div", { class: "info-zoom screen-zoom", onpointerdown: (e: Event) => e.stopPropagation() }, this.zoomOutKey, this.zoomInKey);
   private infoColumn = el("div", { class: "info-column" });
   private contracts = panel("contracts dock-panel hud-panel", rightDock());
   private wanted = panel("wanted dock-panel hud-panel", rightDock());
@@ -289,7 +292,9 @@ export class Hud {
     const gap = parseFloat(token("--hud-gap"));
     const top = uiSize().layerRect(topRight()).bottom + gap;
     this.info.style.top = `${top}px`;
-    this.info.style.maxHeight = `${this.clearOfDock(this.floorOfInfo(), this.info) - top}px`;
+    const room = this.clearOfDock(this.floorOfInfo(), this.info) - top;
+    widenShortCard(this.info, room);
+    this.info.style.maxHeight = `${room}px`;
     this.coverUnder(uiSize().layerRect(this.info).bottom);
     this.placeSide();
     this.inspected.fitTo(this.inspectedDraw);
@@ -391,7 +396,7 @@ export class Hud {
     this.siteStatus.style.display = "none";
     this.stranded.style.display = "none";
     this.recenter.style.display = "none";
-    this.recenter.append(el("div", { class: "tooltip hover-tip recenter-tip", role: "button", onclick: () => actions.recenter() }, keyTip(t("hud.recenter"), RECENTER_KEY)));
+    this.recenter.append(recenterTip(() => actions.recenter()));
   }
 
   systemKey(name: SystemKey): HTMLButtonElement {
@@ -422,6 +427,10 @@ export class Hud {
 
   tipSwitch(): TipSwitch {
     return { isOn: () => this.tips.isOn(), setOn: (on) => this.tips.setOn(on) };
+  }
+
+  closeTipOr(otherwise: () => void): void {
+    if (!this.tips.closeShown()) otherwise();
   }
 
   getInspectionRoot(): HTMLElement {
@@ -535,7 +544,7 @@ export class Hud {
     replaceChanged(
       this.contracts,
       panelHead(t("hud.contracts")),
-      screen(...w.player.contracts.map((c) => heldContractLine(w, c)), ...(guard ? [guardLine(w, guard.merc, guard.turnsLeft)] : [])),
+      screen(...w.player.contracts.map((c) => heldContractLine(w, c, (id) => this.actions.openContract(id))), ...(guard ? [guardLine(w, guard.merc, guard.turnsLeft)] : [])),
     );
   }
 
@@ -573,7 +582,7 @@ export class Hud {
       heat: p.engineHeat,
       heatTitle: t("hud.readout", { label: t("readout.engineHeat"), value: engine.value }),
       heatWarn: engine.warning,
-      heatAlarm: engineOverheating(w),
+      heatAlarm: engineHot(w),
       ...driveControlsOf(w, readout.manual, this.actions.headlightsOn()),
     });
   }
@@ -723,6 +732,7 @@ export class Hud {
     this.inspectedId = v?.id ?? null;
     this.wantPortraits(w, v);
     if (!v) {
+      this.inspected.endGesture();
       this.info.style.display = "none";
       if (this.infoPlacedFor !== null) this.placeSide();
       this.infoPlacedFor = null;
@@ -763,11 +773,16 @@ function infoFacts(w: World, v: Vehicle, hostile: boolean): HTMLElement | null {
 
 export interface CardHandlers {
   call: () => void;
-  act: (action: "mark" | "lookOver") => void;
+  act: (action: CardAction) => void;
 }
 
-function actionButton(label: Msg, key: string, refusal: Msg | null, onclick: () => void, tip: Msg = label): HTMLElement[] {
-  return [el("button", { class: "hud-key", "data-shortcut": key, ...disabledWith(refusal, onclick), title: keyTip(refusal ?? tip, key) }, el("span", { class: "key-label" }, label))];
+function actionButton(label: Msg, key: string, refusal: Msg | null, onclick: () => void, tip: Msg = label, pressed?: boolean): HTMLElement[] {
+  const state = pressed === undefined ? {} : { "aria-pressed": String(pressed) };
+  return [el("button", { class: pressed ? "hud-key on" : "hud-key", "data-shortcut": key, ...state, ...disabledWith(refusal, onclick), title: keyTip(refusal ?? tip, key) }, el("span", { class: "key-label" }, label))];
+}
+
+export function recenterTip(onclick: () => void): HTMLElement {
+  return el("button", { type: "button", class: "tooltip hover-tip recenter-tip", onclick }, keyTip(t("hud.recenter"), RECENTER_KEY));
 }
 
 export function cardActions(w: World, v: Vehicle, handlers: CardHandlers): HTMLElement | null {
@@ -779,8 +794,15 @@ function otherTruckButtons(w: World, v: Vehicle, handlers: CardHandlers): HTMLEl
   const buttons: HTMLElement[] = [];
   if (v.brain && modeRules(w).radio) buttons.push(...actionButton(t("card.call"), "T", callError(w, v.id), handlers.call));
   if (hasBasic(w, "lookOver")) buttons.push(...lookOverButton(w, v, handlers));
+  buttons.push(...followButton(w, v, handlers));
   if (hasPerk(w, "spotter")) buttons.push(...actionButton(t("card.mark"), "N", reasonOf(w, markError(w, v.id)), () => handlers.act("mark")));
   return buttons;
+}
+
+function followButton(w: World, v: Vehicle, handlers: CardHandlers): HTMLElement[] {
+  const following = followedId(w) === v.id;
+  const refusal = following ? null : reasonOf(w, followError(w, v.id));
+  return actionButton(t("card.follow"), "K", refusal, () => handlers.act("follow"), t("card.followTip"), following);
 }
 
 function lookOverButton(w: World, v: Vehicle, handlers: CardHandlers): HTMLElement[] {
@@ -807,14 +829,19 @@ function shownWork(action: ContextAction | null, work: Work | null): Work | null
   return action && !action.hint && !blocks ? null : work;
 }
 
-export function heldContractLine(w: World, c: Contract): HTMLElement {
+export function heldContractLine(w: World, c: Contract, open: (id: string) => void): HTMLElement {
   const survey = c.kind === 'survey' && !isMet(c);
   return el(
-    'div',
-    { class: 'contract-line' },
+    'button',
+    { type: 'button', class: 'contract-line', 'data-contract': c.id, title: t('hud.openInJournal'), onclick: (e: Event) => { (e.currentTarget as HTMLElement | null)?.blur(); open(c.id); } },
     el('span', {}, survey ? contractSummary(c) : dockSummary(c), survey ? el('span', { class: 'dim' }, SPACE, surveyProgress(c), ...surveyClueLines(c)) : null, claimRivalMark(w, c)),
-    c.kind === 'escort' ? escortLine(w, c) : el('span', { class: isLate(w, c) ? 'num bad' : 'num', title: heldContractDeadline(w, c) ?? undefined }, heldContractClock(w, c)),
+    c.kind === 'escort' && !isMet(c) ? escortLine(w, c) : heldClockCell(w, c),
   );
+}
+
+function heldClockCell(w: World, c: Contract): HTMLElement {
+  const sizers = heldClockSizers(c).map((msg) => el('span', { class: 'clock-sizer', 'aria-hidden': 'true' }, msg));
+  return el('span', { class: isLate(w, c) ? 'num clock-cell bad' : 'num clock-cell', title: heldContractDeadline(w, c) ?? undefined }, ...sizers, el('span', { class: 'clock-now' }, heldContractClock(w, c)));
 }
 
 function guardLine(w: World, merc: Vehicle, turnsLeft: number): HTMLElement {

@@ -19,6 +19,7 @@ class FakeNode {
   constructor(readonly tag: string) {}
   append(...c: (FakeNode | string)[]) { this.children.push(...c); }
   replaceChildren(...c: (FakeNode | string)[]) { this.children = c; }
+  querySelectorAll() { return []; }
   setAttribute(k: string, v: string) { this.attrs.set(k, v); }
   removeAttribute(k: string) { this.attrs.delete(k); }
   listeners = new Map<string, () => void>();
@@ -43,13 +44,13 @@ function stubDom(): void {
 
 function characterScreen(world: World): { screen: CharacterScreen; root: FakeNode } {
   stubDom();
-  const screen = new CharacterScreen({ world: () => world, apply: () => {}, announce: () => {} } as never);
+  const screen = new CharacterScreen({ world: () => world, apply: () => {}, announce: () => {} } as never, () => {});
   return { screen, root: ui.children[ui.children.length - 1] as FakeNode };
 }
 
 function openCharacter(world: World, tab: CharacterTab = "skills"): FakeNode {
   const { screen, root } = characterScreen(world);
-  screen.toggle(tab);
+  screen.open(tab, true);
   return root;
 }
 
@@ -66,20 +67,18 @@ describe("character screen", () => {
     vi.unstubAllGlobals();
   });
 
-  it("opens the map as a tab beside the skills, and the same key closes it", () => {
+  it("opens the map as a tab beside the skills", () => {
     const { screen, root } = characterScreen(emptyWorld());
-    screen.toggle("map");
+    screen.open("map", true);
     expect(pressedTab(root)).toEqual(["map"]);
     expect(root.all(classed("map-tab"))).toHaveLength(1);
     expect(rankButtons(root)).toHaveLength(0);
     expect(root.all((n) => n.className === "close")[0].text()).toBe("Close");
-    screen.toggle("skills");
+    screen.open("skills", false);
     expect(screen.isOpen()).toBe(true);
     expect(pressedTab(root)).toEqual(["skills"]);
     expect(root.all(classed("map-tab"))).toHaveLength(0);
     expect(rankButtons(root)).toHaveLength(1);
-    screen.toggle("skills");
-    expect(screen.isOpen()).toBe(false);
   });
 
   it("gives a disabled rank button its reason", () => {
@@ -249,14 +248,38 @@ describe("character screen", () => {
     expect(values.reduce((a, b) => a + b, 0)).toBe(-38);
   });
 
+  it("keeps the picked skill across tab switches and forgets it on a fresh open", () => {
+    const { screen, root } = characterScreen(emptyWorld());
+    const shownSkill = () => root.all((n) => n.className === "skill-tab on")[0]?.attrs.get("data-skill");
+    screen.open("skills", true);
+    root.all((n) => n.attrs.get("data-skill") === "machining")[0].listeners.get("click")!();
+    screen.close();
+    screen.open("map", false);
+    screen.open("skills", false);
+    expect(shownSkill()).toBe("machining");
+    screen.close();
+    screen.open("skills", true);
+    expect(shownSkill()).toBe("driving");
+  });
+
+  it("presses every other panel tab through its press callback", () => {
+    stubDom();
+    const pressed: string[] = [];
+    const screen = new CharacterScreen({ world: () => emptyWorld(), apply: () => {}, announce: () => {} } as never, (tab) => pressed.push(tab));
+    const root = ui.children[ui.children.length - 1] as FakeNode;
+    screen.open("skills", true);
+    for (const tab of root.all((n) => n.attrs.get("data-tab") !== undefined)) tab.listeners.get("click")!();
+    expect(pressed).toEqual(["truck", "standing", "map", "journal"]);
+  });
+
   it("offers Standing and Map in Roaming and neither on Chaos Highway", () => {
     const world = emptyWorld();
     const tabs = (root: FakeNode) => root.all((n) => n.attrs.get("data-tab") !== undefined).map((n) => n.attrs.get("data-tab"));
-    expect(tabs(openCharacter(world))).toEqual(["skills", "standing", "map"]);
+    expect(tabs(openCharacter(world))).toEqual(["truck", "skills", "standing", "map", "journal"]);
     world.setup = { ...world.setup, mode: "chaosHighway" };
     ui.children = [];
     const highway = openCharacter(world, "standing");
-    expect(tabs(highway)).toEqual(["skills"]);
+    expect(tabs(highway)).toEqual(["truck", "skills", "journal"]);
     expect(highway.all(classed("standing-row"))).toEqual([]);
   });
 

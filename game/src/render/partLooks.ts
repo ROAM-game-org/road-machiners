@@ -18,6 +18,7 @@ export const PLAN_PAD = 0.5;
 
 export const TRUCK_LOOK = {
   wheelPush: 0.12,
+  ramGroundGap: 0.05,
   armorDepth: 0.12,
   armorDeepScale: 0.5,
   armorRise: 0.1,
@@ -38,6 +39,14 @@ export function drawnWheelPoints(b: Body, unit: number): DrawnWheel[] {
   const tandem = b.tandem;
   if (tandem === null) return own;
   return [...own, ...own.filter((m) => m.x < 0).map((m) => ({ ...m, x: m.x + tandem }))];
+}
+
+export type DrawnDual = { x: number; y: number; z: number; follows: number; beside: number };
+
+export function dualWheelPoints(b: Body, unit: number): DrawnDual[] {
+  const step = b.dualStep;
+  if (step === null) return [];
+  return drawnWheelPoints(b, unit).flatMap((m, beside) => (m.x < 0 ? [{ ...m, z: m.z - Math.sign(m.z) * (TRUCK_LOOK.wheelPush + step), beside }] : []));
 }
 
 const BASE_MODELS: Record<string, ModelName> = {
@@ -186,13 +195,13 @@ export type WeaponPool = { mount: ModelName[]; receiver: ModelName[]; barrel: Mo
 
 export const WEAPON_POOLS: Record<string, WeaponPool> = {
   mg: {
-    mount: ['wmount_ring_small', 'wmount_pintle'],
+    mount: ['wmount_ring_small'],
     receiver: ['wrec_mg_a', 'wrec_mg_b'],
     barrel: ['wbar_mg'],
     extra: [],
   },
   shotgun: {
-    mount: ['wmount_ring_small', 'wmount_pintle'],
+    mount: ['wmount_ring_small'],
     receiver: ['wrec_shotgun'],
     barrel: ['wbar_shotgun'],
     extra: ['wext_shield'],
@@ -240,13 +249,13 @@ export const WEAPON_POOLS: Record<string, WeaponPool> = {
     extra: ['wext_fuel_tanks'],
   },
   pneumobolter: {
-    mount: ['wmount_ring_small', 'wmount_pintle'],
+    mount: ['wmount_ring_small'],
     receiver: ['wrec_autocannon'],
     barrel: ['wbar_autocannon'],
     extra: ['wext_air_tank'],
   },
   slugCannon: {
-    mount: ['wmount_ring_wide'],
+    mount: ['wmount_ring_small'],
     receiver: ['wrec_autocannon'],
     barrel: ['wbar_cannon'],
     extra: ['wext_shield'],
@@ -258,13 +267,13 @@ export const WEAPON_POOLS: Record<string, WeaponPool> = {
     extra: ['wext_shield'],
   },
   amRifle: {
-    mount: ['wmount_cradle'],
+    mount: ['wmount_ring_small'],
     receiver: ['wrec_sniper'],
     barrel: ['wbar_sniper'],
     extra: [],
   },
   recoilless: {
-    mount: ['wmount_ring_wide'],
+    mount: ['wmount_ring_small'],
     receiver: ['wrec_cannon'],
     barrel: ['wbar_recoilless'],
     extra: [],
@@ -294,7 +303,7 @@ export const WEAPON_POOLS: Record<string, WeaponPool> = {
     extra: [],
   },
   harpoon: {
-    mount: ['wmount_pintle', 'wmount_ring_small'],
+    mount: ['wmount_pintle'],
     receiver: ['wrec_harpoon'],
     barrel: ['wbar_harpoon'],
     extra: [],
@@ -538,16 +547,16 @@ export type IconEntry = {
 
 export const ICON_WEAPON_PICKS: Record<string, WeaponLook> = {
   mg: { mount: 'wmount_ring_small', receiver: 'wrec_mg_a', barrel: 'wbar_mg', extra: null },
-  shotgun: { mount: 'wmount_pintle', receiver: 'wrec_shotgun', barrel: 'wbar_shotgun', extra: 'wext_shield' },
+  shotgun: { mount: 'wmount_ring_small', receiver: 'wrec_shotgun', barrel: 'wbar_shotgun', extra: 'wext_shield' },
   longRifle: { mount: 'wmount_pintle', receiver: 'wrec_mg_b', barrel: 'wbar_mg_long', extra: null },
   flamer: { mount: 'wmount_ring_small', receiver: 'wrec_shotgun', barrel: 'wbar_flamer', extra: 'wext_fuel_tanks' },
   pneumobolter: { mount: 'wmount_ring_small', receiver: 'wrec_autocannon', barrel: 'wbar_autocannon', extra: 'wext_air_tank' },
-  slugCannon: { mount: 'wmount_ring_wide', receiver: 'wrec_autocannon', barrel: 'wbar_cannon', extra: 'wext_shield' },
+  slugCannon: { mount: 'wmount_ring_small', receiver: 'wrec_autocannon', barrel: 'wbar_cannon', extra: 'wext_shield' },
   heavyMg: { mount: 'wmount_ring_small', receiver: 'wrec_mg_a', barrel: 'wbar_hmg', extra: 'wext_shield' },
   cannon: { mount: 'wmount_cradle', receiver: 'wrec_cannon', barrel: 'wbar_cannon', extra: 'wext_shield' },
-  amRifle: { mount: 'wmount_cradle', receiver: 'wrec_sniper', barrel: 'wbar_sniper', extra: null },
+  amRifle: { mount: 'wmount_ring_small', receiver: 'wrec_sniper', barrel: 'wbar_sniper', extra: null },
   autocannon: { mount: 'wmount_ring_wide', receiver: 'wrec_autocannon', barrel: 'wbar_autocannon', extra: 'wext_box_mag' },
-  recoilless: { mount: 'wmount_ring_wide', receiver: 'wrec_cannon', barrel: 'wbar_recoilless', extra: null },
+  recoilless: { mount: 'wmount_ring_small', receiver: 'wrec_cannon', barrel: 'wbar_recoilless', extra: null },
   battleRifle: { mount: 'wmount_pintle', receiver: 'wrec_mg_b', barrel: 'wbar_mg_long', extra: 'wext_drum' },
   gatling: { mount: 'wmount_ring_wide', receiver: 'wrec_autocannon', barrel: 'wbar_gatling', extra: null },
   rocketRack: { mount: 'wmount_ring_wide', receiver: 'wrec_rocket_pod', barrel: 'wbar_rocket_tubes', extra: null },

@@ -1,15 +1,16 @@
 import { FORTRESS, FORTRESS_STYLES } from '../data/fortress';
 import { CHAOS_HIGHWAY, HIGHWAY, type BandRule, type GroundBand } from '../data/modes';
 import type { SiteLocationDef } from '../data/region';
+import { ROAD_CLASSES, roadClassHalf, roadClassWidth } from '../data/roads';
 import type { TerrainTypeId } from '../data/terrain';
-import type { Atlas } from './atlas';
+import type { Atlas, AtlasRoad } from './atlas';
 import { decksOf } from './bridge';
 import { fortressProps } from './fortress';
 import { closurePieces, craterDip, sceneAt, scenePieces, stretchLayout, windowCraters, windowStretches, type Crater } from './road-hazards';
 import { INDEX_CELL, RoadIndex } from './road-index';
 import { modeMap } from './settings';
 import { hashRandom, nextRandom, randInt, randRange, type Rng } from './rng';
-import type { BakedMap, BakedProp, PropKind, Terrain } from './terrain';
+import { sealTerrain, type BakedMap, type BakedProp, type PropKind, type Terrain } from './terrain';
 import type { WorldSetup } from './types';
 import { DEG, type Vec } from './vec';
 
@@ -516,9 +517,7 @@ function bakedProps(seed: number, window: number): BakedProp[] {
 export function highwayMap(seed: number, window: number): BakedMap {
   if (!Number.isInteger(window) || window < 0) throw new Error(`Highway window ${window} is not a whole number from 0`);
   const land = landOf(seed, window);
-  Object.freeze(land.heights);
-  Object.freeze(land.types);
-  const terrain: Terrain = Object.freeze({ size: SIZE, ...land, atlas: Object.freeze({ kind: 'highway', seed, window }) });
+  const terrain = sealTerrain({ size: SIZE, ...land, atlas: Object.freeze({ kind: 'highway', seed, window }) });
   return { hash: highwayHash(seed, window), seed, terrain, props: bakedProps(seed, window) };
 }
 
@@ -539,11 +538,10 @@ export function highwayLine(seed: number, window: number): Vec[] {
 
 export function highwayAtlas(seed: number, window: number): Atlas {
   const line = highwayLine(seed, window);
-  const width = ROAD.asphalt * 2;
+  const roads: AtlasRoad[] = [{ points: line, kind: 'highway', width: roadClassWidth('highway'), lanes: ROAD_CLASSES.highway.lanes }];
   return {
-    roads: [{ points: line, width, lanes: ROAD.lanes.length }],
-    roadWidth: width,
-    roadIndex: new RoadIndex([line], INDEX_CELL),
+    roads,
+    roadIndex: new RoadIndex([{ points: line, half: roadClassHalf('highway') }], INDEX_CELL),
     towns: [],
     locations: windowForts(seed, window),
     decks: decksOf({ kind: 'highway', seed, window }),

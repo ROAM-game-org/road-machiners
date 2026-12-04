@@ -126,16 +126,11 @@
   white-space: nowrap;
   zoom: var(--cond-unzoom, 1);
 }
-.cond-plan,
-.cond-plan-turned {
+.cond-plan {
   position: absolute;
   left: 0;
   top: 0;
   transform-origin: 0 0;
-}
-.cond-plan-turned {
-  transform-origin: 50% 50%;
-  transform: rotate(180deg);
 }
 .cond-plan-part {
   position: absolute;
@@ -145,7 +140,6 @@
 .cond-plan-part > .icon {
   width: 100%;
   height: 100%;
-  transform: rotate(180deg);
 }
 .cond-plan-part[data-tier="hurt"] {
   background: var(--garage-tint-hurt);
@@ -173,4 +167,9 @@
 }
 .truck-condition.magnified .condition-stage {
   will-change: transform;
+}
+#ui.no-blur .truck-condition {
+  background: var(--cond-panel-flat);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }

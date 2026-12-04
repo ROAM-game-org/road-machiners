@@ -191,7 +191,7 @@ function bindText(node: HTMLElement, k: string, msg: Msg): void {
   bindAttr(node, attr, msg);
 }
 
-export type LayoutFaultKind = "page-overflow" | "clipped-text" | "text-escapes" | "control-overlap" | "unreachable-control" | "missing-glyphs" | "leak" | "sideways-overflow" | "covered-control" | "small-target" | "key-cap" | "stretched-piece";
+export type LayoutFaultKind = "page-overflow" | "clipped-text" | "text-escapes" | "control-overlap" | "unreachable-control" | "missing-glyphs" | "leak" | "stretched-piece";
 export type LayoutFault = { kind: LayoutFaultKind; path: string; text: string; sizes: string };
 export type LayoutOptions = { locale: DevLocale; allow: readonly string[]; glyphs: { font: string; letter: string } };
 
@@ -205,19 +205,6 @@ export function clipped(box: { clientWidth: number; clientHeight: number; scroll
   return wide || tall;
 }
 
-export function sidewaysOverflow(box: { scrollWidth: number; clientWidth: number }): boolean {
-  return box.scrollWidth > box.clientWidth + SLACK_PX;
-}
-
-export function coveredControl(hit: Element | null, control: Element): boolean {
-  return hit === null || !(hit === control || control.contains(hit));
-}
-
-export function smallTarget(box: Box, min: number): boolean {
-  if (box.right <= box.left || box.bottom <= box.top) return false;
-  return box.right - box.left < min - SLACK_PX || box.bottom - box.top < min - SLACK_PX;
-}
-
 const PIECE_ASPECT_SLACK = 0.03;
 
 type Size = { width: number; height: number };
@@ -225,11 +212,6 @@ type Size = { width: number; height: number };
 export function stretched(box: Size, natural: Size): boolean {
   if (box.width <= 0 || box.height <= 0 || natural.width <= 0 || natural.height <= 0) return false;
   return Math.abs(box.width / box.height / (natural.width / natural.height) - 1) > PIECE_ASPECT_SLACK;
-}
-
-export function outsideViewport(box: Box, viewport: { width: number }): boolean {
-  if (box.right <= box.left) return false;
-  return box.left < -SLACK_PX || box.right > viewport.width + SLACK_PX;
 }
 
 export function escapes(text: Box, clip: Box): boolean {
@@ -337,17 +319,26 @@ function escapeFaults(root: Element): LayoutFault[] {
   });
 }
 
+const PANNED = ".truck-pan";
+
+function pannedOut(el: Element): boolean {
+  const pan = el.parentElement?.closest(PANNED);
+  if (!pan) return false;
+  const box = intersect(el.getBoundingClientRect(), pan.getBoundingClientRect());
+  return box.right <= box.left || box.bottom <= box.top;
+}
+
 function controls(root: Element): HTMLElement[] {
   const modal = [...root.querySelectorAll(".modal")].find(isShown);
   const menu = modal ? [...root.querySelectorAll<HTMLElement>(".game-menu .menu-button")] : [];
-  return [...(modal ?? root).querySelectorAll<HTMLElement>(CONTROLS), ...menu].filter(isShown);
+  return [...(modal ?? root).querySelectorAll<HTMLElement>(CONTROLS), ...menu].filter((el) => isShown(el) && !pannedOut(el));
 }
 
 function scrolledBox(el: Element): Box {
   let box: Box = el.getBoundingClientRect();
   for (let node = el.parentElement; node; node = node.parentElement) {
     const style = getComputedStyle(node);
-    if (scrolls(style.overflowX) || scrolls(style.overflowY)) box = intersect(box, node.getBoundingClientRect());
+    if (scrolls(style.overflowX) || scrolls(style.overflowY) || node.matches(PANNED)) box = intersect(box, node.getBoundingClientRect());
   }
   return box;
 }
@@ -415,76 +406,25 @@ export function findLayoutFaults(root: Element, opts: LayoutOptions): LayoutFaul
     ...(opts.locale === "ru" ? leakFaults(root, opts.allow) : []),
   ];
 }
+export type ScrollMark = { path: number[]; kind: string; top: number };
 
-export type MobileOptions = { viewportWidth: number; primary: readonly string[]; minTarget: number; sidewaysOk: readonly string[]; smallOk: readonly string[] };
+function childPath(root: Element, node: Element): number[] {
+  const path: number[] = [];
+  for (let at = node; at !== root && at.parentElement; at = at.parentElement) path.unshift([...at.parentElement.children].indexOf(at));
+  return path;
+}
 
-function hasClippingAncestor(el: Element): boolean {
-  for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
-    if (getComputedStyle(node).overflowX !== "visible") return true;
+function nodeAt(root: Element, path: readonly number[]): Element | null {
+  return path.reduce<Element | null>((at, i) => at?.children[i] ?? null, root);
+}
+
+export function keptScroll(root: HTMLElement): ScrollMark[] {
+  return [...root.querySelectorAll<HTMLElement>('*')].filter((node) => node.scrollTop > 0).map((node) => ({ path: childPath(root, node), kind: node.classList[0] ?? '', top: node.scrollTop }));
+}
+
+export function restoreScroll(root: HTMLElement, marks: readonly ScrollMark[]): void {
+  for (const mark of marks) {
+    const node = nodeAt(root, mark.path);
+    if (node && (node.classList[0] ?? '') === mark.kind) node.scrollTop = mark.top;
   }
-  return false;
-}
-
-function scrollerFaults(root: Element, okSelectors: readonly string[]): LayoutFault[] {
-  return [...root.querySelectorAll("*")].flatMap((el) => {
-    if (!scrolls(getComputedStyle(el).overflowX) || !isShown(el) || !sidewaysOverflow(el)) return [];
-    if (okSelectors.some((selector) => el.matches(selector))) return [];
-    return [{ kind: "sideways-overflow", path: cssPath(el), text: "", sizes: `client ${el.clientWidth}, scroll ${el.scrollWidth}` }];
-  });
-}
-
-function offscreenFaults(root: Element, viewportWidth: number, okSelectors: readonly string[]): LayoutFault[] {
-  const viewport = { width: viewportWidth };
-  return [...root.querySelectorAll("*")].flatMap((el) => {
-    if (!isShown(el) || hasClippingAncestor(el) || okSelectors.some((selector) => el.matches(selector))) return [];
-    const box = el.getBoundingClientRect();
-    if (!outsideViewport(box, viewport)) return [];
-    return [{ kind: "sideways-overflow", path: cssPath(el), text: "", sizes: `${sizeOf(box)}, window ${viewport.width}` }];
-  });
-}
-
-function sidewaysFaults(root: Element, viewportWidth: number, okSelectors: readonly string[]): LayoutFault[] {
-  const page = document.documentElement;
-  const faults = sidewaysOverflow({ scrollWidth: page.scrollWidth, clientWidth: viewportWidth }) ? [{ kind: "sideways-overflow" as const, path: "html", text: "", sizes: `scroll ${page.scrollWidth}, device ${viewportWidth}` }] : [];
-  return [...faults, ...scrollerFaults(root, okSelectors), ...offscreenFaults(root, viewportWidth, okSelectors)];
-}
-
-function coveredFaults(root: Element, primary: readonly string[]): LayoutFault[] {
-  return primary.flatMap((selector) =>
-    [...root.querySelectorAll<HTMLElement>(selector)].filter(isShown).flatMap((el) => {
-      const r = el.getBoundingClientRect();
-      const hit = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
-      if (!coveredControl(hit, el)) return [];
-      return [{ kind: "covered-control" as const, path: cssPath(el), text: el.innerText.trim(), sizes: `${sizeOf(r)}, hit ${hit ? cssPath(hit) : "nothing"}` }];
-    }),
-  );
-}
-
-function smallFaults(root: Element, min: number, okSelectors: readonly string[]): LayoutFault[] {
-  return controls(root)
-    .filter((el) => !(el as HTMLButtonElement).disabled && !okSelectors.some((selector) => el.matches(selector)))
-    .flatMap((el) => {
-      const box = el.getBoundingClientRect();
-      if (!smallTarget(box, min)) return [];
-      return [{ kind: "small-target" as const, path: cssPath(el), text: el.innerText.trim(), sizes: sizeOf(box) }];
-    });
-}
-
-const KEY_CAP = /\[(?:[A-Z0-9]|Esc)\]|\([A-Z]\)/;
-
-export function namesKey(text: string): boolean {
-  return KEY_CAP.test(text);
-}
-
-export function keyCapFaults(root: Element): LayoutFault[] {
-  const shownText = textNodes(root).filter((node) => namesKey(node.textContent!)).map((node) => ({ el: node.parentElement!, text: node.textContent!.trim() }));
-  const shownAttrs = [...root.querySelectorAll<HTMLElement>("[title], [data-reason]")]
-    .filter(isShown)
-    .map((el) => ({ el, text: `${el.getAttribute("title") ?? ""} ${el.getAttribute("data-reason") ?? ""}` }))
-    .filter((hit) => namesKey(hit.text));
-  return [...shownText, ...shownAttrs].map((hit) => ({ kind: "key-cap" as const, path: cssPath(hit.el), text: hit.text.trim(), sizes: "" }));
-}
-
-export function findMobileFaults(root: Element, opts: MobileOptions): LayoutFault[] {
-  return [...sidewaysFaults(root, opts.viewportWidth, opts.sidewaysOk), ...coveredFaults(root, opts.primary), ...smallFaults(root, opts.minTarget, opts.smallOk), ...keyCapFaults(root)];
 }

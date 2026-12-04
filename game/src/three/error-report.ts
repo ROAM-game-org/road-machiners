@@ -3,13 +3,13 @@ import type { DriveSnapshot } from '../phys/drive';
 import type { World } from '../sim/types';
 import { saveOf } from './save';
 import type { SaveSlots } from './save-db';
-import { listSaves } from './save-slots';
+import { autosaveOf, autosaveSlot, listSaves, type SlotId } from './save-slots';
 import { noteError } from './crash';
 import { TurnFailure } from './travel';
 import { uiSize } from '../ui/ui-size';
 import type { FramePaceSummary, PaceSlice } from './frame-pace';
 
-export type GraphicsFacts = { renderer: string; drawn: { width: number; height: number }; renderScale: number; frames: FramePaceSummary; timeline: PaceSlice[] };
+export type GraphicsFacts = { renderer: string; drawn: { width: number; height: number }; renderScale: number; autoScale: number; frames: FramePaceSummary; timeline: PaceSlice[] };
 
 export type ReportContext = {
   build: string;
@@ -42,6 +42,7 @@ export class GameContext {
   private source: ReportSource | null = null;
   private slots: SaveSlots | null = null;
   private graphics: (() => GraphicsFacts) | null = null;
+  private runId: string | null = null;
 
   constructor(
     private readonly build: string,
@@ -51,6 +52,16 @@ export class GameContext {
 
   watchSaves(slots: SaveSlots): void {
     this.slots = slots;
+  }
+
+  watchRun(runId: string): void {
+    this.runId = runId;
+  }
+
+  autosaveSlot(): SlotId | null {
+    if (this.runId !== null) return autosaveSlot('auto', this.runId);
+    const newest = this.slots ? listSaves(this.slots, CONFIG.saveSlots).find((info) => autosaveOf(info.slot)?.kind === 'auto') : undefined;
+    return newest?.slot ?? null;
   }
 
   watchGraphics(source: () => GraphicsFacts): void {
@@ -64,7 +75,7 @@ export class GameContext {
   capture(): ReportContext {
     const { worldTurn, ...game } = this.liveGame();
     const autosave = this.autosaveOf();
-    const autosaveIsWorld = autosave !== null && worldTurn !== null && autosaveTurn(this.slots) === worldTurn;
+    const autosaveIsWorld = autosave !== null && worldTurn !== null && autosaveTurn(this.slots, this.autosaveSlot()) === worldTurn;
     return { ...this.head(), ...game, autosave: autosaveIsWorld ? null : autosave, autosaveIsWorld };
   }
 
@@ -90,7 +101,8 @@ export class GameContext {
   }
 
   private autosaveOf(): string | null {
-    return this.slots?.has('auto') ? JSON.stringify(this.slots.get('auto')) : null;
+    const slot = this.autosaveSlot();
+    return slot !== null && this.slots?.has(slot) ? JSON.stringify(this.slots.get(slot)) : null;
   }
 
   private liveGame(): LiveGame {
@@ -107,9 +119,9 @@ export class GameContext {
 
 export const gameContext = new GameContext(ERROR_REPORT_BUILD, GAME_VERSION, noteError);
 
-function autosaveTurn(slots: SaveSlots | null): number | null {
-  if (!slots) return null;
-  const info = listSaves(slots, CONFIG.saveSlots).find((slot) => slot.slot === 'auto');
+function autosaveTurn(slots: SaveSlots | null, autosave: SlotId | null): number | null {
+  if (!slots || autosave === null) return null;
+  const info = listSaves(slots, CONFIG.saveSlots).find((slot) => slot.slot === autosave);
   return info ? info.turn : null;
 }
 

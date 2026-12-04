@@ -1,17 +1,17 @@
 .town-page.under-quest {
   visibility: hidden;
 }
-#ui:not(.narrow) .town-page.front-page .ink-band {
+#ui .town-page.front-page .ink-band {
   flex: 1 1 0;
   display: flex;
   flex-direction: column;
   min-height: var(--ink-band-height);
 }
-#ui:not(.narrow) .town-page.front-page .ink-band > .art-band {
+#ui .town-page.front-page .ink-band > .art-band {
   flex: 1;
   height: auto;
 }
-#ui:not(.narrow) .town-page.front-page .ink-body {
+#ui .town-page.front-page .ink-body {
   flex: 0 1 auto;
 }
 .town-page .ink-panel.wide > .town-split {
@@ -105,11 +105,6 @@
 .town-services .caption {
   display: none;
 }
-:where(#ui.narrow) .town-page .town-services {
-  width: 100%;
-  justify-content: flex-start;
-  margin-left: 0;
-}
 .town-page :is(.ink-choices, .ink-panel.fit).screen-block {
   min-height: calc(2 * var(--btn-h-s) + 2 * var(--hud-screen-pad-y));
 }
@@ -155,8 +150,6 @@
 }
 #ui .town-page .ink-panel.wide > .board {
   gap: var(--space-9);
-}
-#ui:not(.narrow) .town-page .ink-panel.wide > .board {
   flex: 1 1 0;
   min-height: 0;
   grid-template-rows: minmax(0, 1fr);
@@ -214,4 +207,8 @@
 }
 .town-page.ink-page .ink-head .quest-place {
   padding-top: var(--space-1);
+}
+
+#ui .town-page .ink-scroll:has(> .ink-panel.wide) > .ink-head .qt-line {
+  margin-bottom: var(--space-3);
 }

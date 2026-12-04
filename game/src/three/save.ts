@@ -22,7 +22,7 @@ import { stockOldSpots } from '../sim/salvage';
 import { checkCompanies } from '../sim/companies';
 import { checkRigs } from '../sim/rig';
 import { clockOf } from '../sim/sun';
-import { allSlots, listSaves, manualSlots, requestBoot, slotLabel, type BootRequest, type SlotId } from './save-slots';
+import { autosaveSlot, envelopeRunId, hasListedSave, listSaves, manualSlots, requestBoot, slotLabel, type BootRequest, type SlotId } from './save-slots';
 import type { SaveSlots } from './save-db';
 import { reloadPage, reportError } from './crash';
 import { CONFIG, GAME_VERSION } from '../config';
@@ -126,27 +126,15 @@ export function clearSlot(slots: SaveSlots, slot: SlotId): void {
   slots.remove(slot);
 }
 
-export const AUTOSAVE_SLOTS: readonly SlotId[] = ['auto', 'day'];
-
-export function clearGame(slots: SaveSlots, storage: Storage): void {
-  AUTOSAVE_SLOTS.forEach((slot) => clearSlot(slots, slot));
+export function resetForNewGame(storage: Storage): void {
   clearTips(storage);
-}
-
-export function hasSave(slots: SaveSlots, ids: readonly SlotId[]): boolean {
-  return ids.some((slot) => slots.has(slot));
 }
 
 export function storedSave(slots: SaveSlots, slot: SlotId): unknown {
   return slots.get(slot) ?? undefined;
 }
 
-export function savedRunId(envelope: unknown): string | null {
-  const save = envelope as { runId?: unknown; world?: { seed?: unknown } } | null;
-  if (typeof save?.runId === 'string') return save.runId;
-  if (typeof save?.world?.seed === 'number') return `legacy-${save.world.seed}`;
-  return null;
-}
+export const savedRunId = envelopeRunId;
 
 export function mapFor(saved: Pick<World, 'mapHash' | 'seed' | 'setup' | 'chaosHighway'>, icarus: BakedMap): BakedMap {
   const highway = saved.mapHash.startsWith('highway:');
@@ -409,16 +397,16 @@ export function isDayStart(turn: number): boolean {
 export function saveWorld(slots: SaveSlots, world: World, runId: string, interval: number, savedAt: number, log?: SavedLog): void {
   if (!Number.isInteger(interval) || interval <= 0) throw new Error('Invalid save interval');
   if (world.player.state === 'dead') return;
-  if ((world.turn - 1) % interval === 0) writeSave(slots, 'auto', world, runId, savedAt, log);
-  if (isDayStart(world.turn)) writeSave(slots, 'day', world, runId, savedAt, log);
+  if ((world.turn - 1) % interval === 0) writeSave(slots, autosaveSlot('auto', runId), world, runId, savedAt, log);
+  if (isDayStart(world.turn)) writeSave(slots, autosaveSlot('day', runId), world, runId, savedAt, log);
 }
 
 export function saveInTown(slots: SaveSlots, world: World, runId: string, savedAt: number, log?: SavedLog): void {
-  if (world.player.state === 'active' && (townAt(world) || reachedOutpostAt(world))) writeSave(slots, 'auto', world, runId, savedAt, log);
+  if (world.player.state === 'active' && (townAt(world) || reachedOutpostAt(world))) writeSave(slots, autosaveSlot('auto', runId), world, runId, savedAt, log);
 }
 
 export function saveOnArrival(slots: SaveSlots, world: World, runId: string, savedAt: number, log?: SavedLog): void {
-  if (world.player.state === 'active' && world.events.some((e) => e.t === 'outpostReached')) writeSave(slots, 'auto', world, runId, savedAt, log);
+  if (world.player.state === 'active' && world.events.some((e) => e.t === 'outpostReached')) writeSave(slots, autosaveSlot('auto', runId), world, runId, savedAt, log);
 }
 
 export function writeSave(slots: SaveSlots, slot: SlotId, world: World, runId: string, savedAt: number, log?: SavedLog): boolean {
@@ -472,15 +460,20 @@ export function saveStore(slots: SaveSlots, log: RunLog, session: Storage, world
   return {
     list: () => listSaves(slots, slotCount),
     manualSlots: () => manualSlots(slotCount),
-    hasSave: () => hasSave(slots, allSlots(slotCount)),
+    hasSave: () => hasListedSave(slots, slotCount),
     mode: () => world().setup.mode,
     save: (slot: SlotId) => writeSave(slots, slot, world(), runId, Date.now(), savedLog?.()),
     reboot: (request: BootRequest) => {
       requestBoot(session, SAVE_KEY, request);
       Promise.all([slots.flush(), log.flush()]).then(reloadPage, reportError);
     },
+    mainMenu: () => {
+      if (!writeSave(slots, autosaveSlot('auto', runId), world(), runId, Date.now(), savedLog?.())) return false;
+      requestBoot(session, SAVE_KEY, 'menu');
+      Promise.all([slots.flush(), log.flush()]).then(reloadPage, reportError);
+      return true;
+    },
     newGame: {
-      hasAutosave: () => hasSave(slots, AUTOSAVE_SLOTS),
       requestBoot: (request: BootRequest) => requestBoot(session, SAVE_KEY, request),
       reload: () => void Promise.all([slots.flush(), log.flush()]).then(reloadPage, reportError),
     } satisfies NewGameActions,
@@ -522,9 +515,9 @@ export function changeMapIfMoved(run: Run, world: World, session: Storage, reloa
   if (world.mapHash === run.mapHash) return false;
   if (!world.events.some((e) => e.t === 'roadOpened')) throw new Error(`The map moved to ${world.mapHash} with no road opened`);
   run.log.note(world);
-  if (!writeSave(run.slots, 'auto', world, run.runId, Date.now(), run.savedLog?.())) throw new Error(`The map moved to ${world.mapHash} but the world failed the save check, so a reboot would lose the turn`);
+  if (!writeSave(run.slots, autosaveSlot('auto', run.runId), world, run.runId, Date.now(), run.savedLog?.())) throw new Error(`The map moved to ${world.mapHash} but the world failed the save check, so a reboot would lose the turn`);
   run.mapHash = world.mapHash;
-  requestBoot(session, SAVE_KEY, { slot: 'auto', reason: 'road' });
+  requestBoot(session, SAVE_KEY, { slot: autosaveSlot('auto', run.runId), reason: 'road' });
   Promise.all([run.slots.flush(), run.log.flush()]).then(reload, reportError);
   return true;
 }
@@ -542,6 +535,11 @@ export class GameSaves {
     return {
       ...saves,
       save: (slot: SlotId) => this.saveManual(slot, saves.save),
+      mainMenu: () => {
+        if (this.hold.held) return this.note(SAVE_HELD_NOTE);
+        saves.mainMenu();
+      },
+      mainMenuReason: (): Msg | null => (this.hold.held ? SAVE_HELD_NOTE : null),
       exportSave: () => this.exportSave(world()),
       importSave: this.run.importSave,
       exportLog: () => this.exportLog(world()).catch((err) => this.failed(err)),

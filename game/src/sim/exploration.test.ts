@@ -1,3 +1,4 @@
+import { ROAD_CLASS_MAX_HALF } from "../data/roads";
 import { describe, expect, it } from 'vitest';
 import { MAP_SCALE, onOrchardRoad, REGION } from '../data/region';
 import { TERRAIN } from '../data/terrain';
@@ -10,6 +11,7 @@ import { discoverSites, mappedSites } from './locations';
 import { buyChart } from './charts';
 import { gridSquareOf } from './map-grid';
 import { emptyWorld } from './testkit';
+import type { World } from './types';
 import { refreshVision, tileCenter } from './vision';
 import { bodyOf } from './body';
 import { standardWorld } from '../test/world-cache';
@@ -41,7 +43,7 @@ describe('Icarus exploration distances', () => {
     expect(toRoad).toBeLessThan(gray);
     expect(toRoad).toBeGreaterThan(TERRAIN.vision.radius * (1 + SKILL_EFFECTS.perception.sight * MAX_RANK));
     const ahead = { x: player.pos.x + Math.cos(player.heading) * gray, y: player.pos.y + Math.sin(player.heading) * gray };
-    expect(polylineDist(ahead, REGION.roads[REGION.playerStart.road])).toBeLessThan(gray - toRoad + REGION.roadWidth);
+    expect(polylineDist(ahead, REGION.roads[REGION.playerStart.road])).toBeLessThan(gray - toRoad + (2 * ROAD_CLASS_MAX_HALF));
     for (const site of [...REGION.towns, ...REGION.locations]) expect(siteGap(site, player.pos)).toBeGreaterThan(TERRAIN.vision.radius);
   }, budget(15_000));
 
@@ -57,14 +59,23 @@ describe('Icarus exploration distances', () => {
 
   it('shares immutable terrain between turns without sharing mutable state', () => {
     const world = standardWorld(1337);
+    const before = terrainChecksum(world.terrain);
     const next = setMoveOrder(world, { kind: 'stopAt', dest: { x: 100, y: 440 } });
     expect(next.terrain).toBe(world.terrain);
-    expect(Object.isFrozen(next.terrain.heights)).toBe(true);
+    expect(Object.isFrozen(next.terrain)).toBe(true);
+    expect(terrainChecksum(next.terrain)).toBe(before);
     expect(next.player).not.toBe(world.player);
     expect(next.vehicles).not.toBe(world.vehicles);
     expect(world.vehicles[0].order).toBeNull();
   }, budget(60_000));
 });
+
+function terrainChecksum(terrain: World['terrain']): number {
+  let sum = 0;
+  for (let k = 0; k < terrain.heights.length; k++) sum = (sum * 31 + terrain.heights[k] * 1000) % 1_000_000_007;
+  for (let k = 0; k < terrain.types.length; k++) sum = (sum * 31 + terrain.types[k].length + terrain.types[k].charCodeAt(0)) % 1_000_000_007;
+  return sum;
+}
 
 describe('discovering an outlined territory', () => {
   const orchard = REGION.locations.find((l) => l.id === 'orchard')!;

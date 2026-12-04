@@ -664,7 +664,7 @@ describe('the bot in a fight', () => {
     const w = emptyWorld({ x: 30, y: 30 });
     const me = playerVehicle(w);
     me.order = { kind: 'stopAt', dest: { x: me.pos.x + 60, y: me.pos.y } };
-    const raider = addVehicle(w, 'scrapjaw', 'wagon', ['mg', 'heavyDiesel', 'haulingRack', 'rack'], { x: me.pos.x + 14, y: me.pos.y });
+    const raider = addVehicle(w, 'scrapjaw', 'van', ['mg', 'flatFour', 'haulingRack', 'plates'], { x: me.pos.x + 14, y: me.pos.y });
     raider.brain = npcBrain('gunwagon', raider.pos, ['raider']);
     expect(Math.abs(judgeDanger(w, me, raider) - 1)).toBeLessThan(NPC_BEHAVIOR.dangerSpread / 2);
     const orders = Array.from({ length: 12 }, (_, i) => {
@@ -760,6 +760,19 @@ describe('the bot in a fight', () => {
 
     expect(turn.world.player.contracts).toEqual([]);
     expect(turn.world.player.pastContracts.map((p) => [p.outcome, p.amount])).toEqual([['late', 0]]);
+  });
+
+  it('has a hauler report a finished escort at its destination and drive there from elsewhere', () => {
+    const escort = { id: 'ct-esc', shop: 'bowl', kind: 'escort', client: 'v-gone', to: 'nose', reward: 80, deadline: 5000, window: 600, tier: 1, threat: 2, span: 100, together: 0, seen: null, apart: 0, stuck: 0, holdUntil: null, ended: 'done' } as Contract;
+    const at = parkedAt('nose');
+    at.player.contracts = [escort];
+    const paid = botOrders(at, 'hauler').world;
+    expect(paid.player.contracts).toEqual([]);
+    expect(paid.player.pastContracts.map((p) => [p.outcome, p.amount])).toEqual([['done', 80]]);
+
+    const away = parkedAt('bowl');
+    away.player.contracts = [escort];
+    expect(botOrders(away, 'hauler').world.player.contracts).toHaveLength(1);
   });
 
   it('has a trader keep the crates a held haul owes when it sells at a shop', () => {
@@ -937,7 +950,7 @@ describe('the bot in a fight', () => {
       const w = emptyWorld({ x: 30, y: 30 });
       const me = playerVehicle(w);
       if (slowed) for (const wheel of mountedParts(me).filter((p) => p.defId.includes('wheel'))) wheel.hp = 0;
-      const raider = addVehicle(w, 'scrapjaw', 'wagon', [...weapons, slowed ? 'tunedEngine' : 'stockEngine'], { x: slowed ? 33 : 36, y: 30 });
+      const raider = addVehicle(w, 'scrapjaw', 'tractor', [...weapons, slowed ? 'tunedEngine' : 'stockEngine'], { x: slowed ? 33 : 36, y: 30 });
       raider.brain = npcBrain('buggy', raider.pos, ['raider']);
       startCombat(w, raider, me);
       return { w, raider, me };

@@ -19,7 +19,6 @@ const BOOT_LIMIT_MS = timeoutsOff ? 0 : 60000;
 const SLOW_MS = 1500;
 const VIEWPORTS = [
   { name: 'wide', width: 1280, height: 800 },
-  { name: 'narrow', width: 390, height: 844 },
 ];
 const FAILED_CODE_TEXT = 'The game failed to load. Check your connection and reload the page.';
 const START_TEXT = {
@@ -194,7 +193,6 @@ async function rescue(browser, viewport) {
   await reportReachable(page, viewport, 'rescue');
   await page.getByRole('button', { name: 'New game' }).click();
   await page.getByRole('button', { name: 'Start', exact: true }).click();
-  await page.locator('.confirm-dialog').getByRole('button', { name: 'Start new game' }).click();
   await cleared(page);
   const log = await bootLog(page);
   expect(stages(log).includes('Starting a new game'), `${viewport.name}: #boot returns after the choice and reads "Starting a new game"`);
@@ -226,7 +224,7 @@ async function startMenu(browser, viewport) {
   expect((await continueOff()) === null, `${viewport.name}: Continue is on with a save`);
   expect((await page.locator('#start-save').textContent()).includes('Autosave'), `${viewport.name}: the caption names the save Continue resumes`);
   await page.getByRole('button', { name: 'Load', exact: true }).click();
-  expect((await page.locator('.save-panel .save-row[data-slot="auto"]').count()) === 1, `${viewport.name}: Load lists the autosave`);
+  expect((await page.locator('.save-panel .save-row[data-slot^="auto-"]').count()) === 1, `${viewport.name}: Load lists the autosave`);
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await cleared(page);
@@ -432,7 +430,7 @@ async function lostDatabase(browser, viewport, breaking) {
     expect(Object.keys(local).length === 0, `${label} leaves local storage empty ${JSON.stringify(local)} ${warnings.filter((text) => text.includes('save')).join('; ')}`);
   } else {
     expect(local['roam.save:slot1'] === saved, `${label} lands the save in local storage ${JSON.stringify(local)}`);
-    expect('roam.save' in local, `${label} moves the autosave to local storage too`);
+    expect(Object.keys(local).some((key) => key.startsWith('roam.save:auto-')), `${label} moves the autosave to local storage too`);
     expect(warnings.some((text) => text.includes('Saves go to local storage')), `${label} warns that saves go to local storage`);
   }
   await page.evaluate(() => (window.__bootLog = []));

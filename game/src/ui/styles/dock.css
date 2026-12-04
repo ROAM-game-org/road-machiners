@@ -67,9 +67,29 @@
   padding: var(--space-1) 0;
   color: var(--ink-muted);
 }
+#ui .contracts.dock-panel button.contract-line {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+#ui .contracts.dock-panel.hud-panel button.contract-line:is(:hover, :focus-visible) {
+  background: var(--hud-amber-dim);
+}
 .contract-line > .num {
   flex: none;
   white-space: nowrap;
+}
+.contract-line > .clock-cell {
+  display: grid;
+  justify-items: end;
+}
+.clock-cell > * {
+  grid-area: 1 / 1;
+}
+.clock-sizer {
+  visibility: hidden;
 }
 .contract-line .claim-rival {
   display: flex;

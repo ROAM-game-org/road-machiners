@@ -1,5 +1,5 @@
 import { PHYSICS } from '../data/physics';
-import { axlesOf, couplingOf, rideOf, unitBody, type Body } from '../sim/body';
+import { axlesOf, couplingOf, rideOf, settledRideOf, unitBody, type Body } from '../sim/body';
 import { heightAt } from '../sim/terrain';
 import type { UnitPose } from '../sim/rig';
 import type { Vehicle, World } from '../sim/types';
@@ -8,16 +8,44 @@ import { headingQuat, rideHeightAt, type Quat, type V3 } from './frames';
 
 const S = PHYSICS.metersPerTile;
 const REFINE_PASSES = 3;
+const REST_PASSES = 2;
+const LENGTH_PASSES = 2;
 
 export type Seat = { pos: V3; rot: Quat; forward: V3 };
 
 type Basis = { x: V3; y: V3; z: V3 };
+type Ride = (b: Pick<Body, 'wheelRadius' | 'wheelY'>) => number;
+type Fit = { ride: Ride; passes: number };
+
+const PHYSICS_FIT: Fit = { ride: rideOf, passes: REFINE_PASSES };
+const REST_FIT: Fit = { ride: settledRideOf, passes: REST_PASSES };
 
 export function seatUnits(w: World, v: Vehicle, poses: UnitPose[]): Seat[] {
   if (v.speed !== 0) return seatLevel(w, v, poses);
-  const front = seatFront(w, v, poses[0]);
+  return seatFitted(w, v, poses, PHYSICS_FIT);
+}
+
+export function restSeat(w: World, v: Vehicle, poses: UnitPose[]): Seat[] {
+  return seatFitted(w, v, poses, REST_FIT);
+}
+
+function seatFitted(w: World, v: Vehicle, poses: UnitPose[], fit: Fit): Seat[] {
+  const front = seatFront(w, v, poses[0], fit);
   if (poses.length === 1) return [front];
-  return [front, seatRear(w, v, poses[1], front)];
+  return [front, seatRear(w, v, poses[1], front, fit)];
+}
+
+export function restWheelLengths(w: World, b: Body, unit: number, seat: Seat): number[] {
+  const basis = basisOf(seat.rot);
+  const down = scale(basis.y, -1);
+  return wheelMounts(b, unit).map((m) => {
+    const hub = add(seat.pos, rotate(basis, m));
+    let reach = (hub.y - groundUnder(w, hub).y) / basis.y.y;
+    for (let pass = 0; pass < LENGTH_PASSES; pass++) reach = (hub.y - groundUnder(w, add(hub, scale(down, reach))).y) / basis.y.y;
+    const length = reach - b.wheelRadius;
+    if (!Number.isFinite(length)) throw new Error(`Cannot find the suspension of a wheel on unit ${unit}: the ground under it gave a non-finite height`);
+    return Math.min(PHYSICS.truck.suspensionRest, Math.max(PHYSICS.truck.suspensionRest - PHYSICS.truck.suspensionTravel, length));
+  });
 }
 
 function seatLevel(w: World, v: Vehicle, poses: UnitPose[]): Seat[] {
@@ -29,20 +57,20 @@ function seatLevel(w: World, v: Vehicle, poses: UnitPose[]): Seat[] {
   }));
 }
 
-function seatFront(w: World, v: Vehicle, pose: UnitPose): Seat {
+function seatFront(w: World, v: Vehicle, pose: UnitPose, fit: Fit): Seat {
   const b = unitBody(v.chassisId, 0);
   const origin = { x: pose.pos.x * S, y: 0, z: pose.pos.y * S };
   let basis = yawBasis(pose.heading);
   let at = origin;
-  for (let pass = 0; pass < REFINE_PASSES; pass++) {
+  for (let pass = 0; pass < fit.passes; pass++) {
     const normal = groundNormal(w, b, 0, at, basis);
     basis = tiltedBasis(pose.heading, normal);
-    at = { x: origin.x, y: groundMean(w, b, 0, at, basis) + rideOf(b) / normal.y, z: origin.z };
+    at = { x: origin.x, y: groundMean(w, b, 0, at, basis) + fit.ride(b) / normal.y, z: origin.z };
   }
   return seatOf(v, pose, at, basis);
 }
 
-function seatRear(w: World, v: Vehicle, pose: UnitPose, front: Seat): Seat {
+function seatRear(w: World, v: Vehicle, pose: UnitPose, front: Seat, fit: Fit): Seat {
   const coupling = couplingOf(v.chassisId);
   if (!coupling) throw new Error(`Rig ${v.chassisId} has no coupling`);
   const f = unitBody(v.chassisId, 0);
@@ -50,19 +78,19 @@ function seatRear(w: World, v: Vehicle, pose: UnitPose, front: Seat): Seat {
   const anchor = add(front.pos, rotate(basisOf(front.rot), { x: coupling.pivotFront, y: f.wheelY, z: 0 }));
   let basis = yawBasis(pose.heading);
   let at = { x: pose.pos.x * S, y: anchor.y, z: pose.pos.y * S };
-  for (let pass = 0; pass < REFINE_PASSES; pass++) {
-    basis = rearBasis(w, b, pose.heading, at, basis, anchor, coupling.pivotRear, f.wheelY);
+  for (let pass = 0; pass < fit.passes; pass++) {
+    basis = rearBasis(w, b, pose.heading, at, basis, anchor, coupling.pivotRear, f.wheelY, fit.ride);
     at = sub(anchor, rotate(basis, { x: coupling.pivotRear, y: f.wheelY, z: 0 }));
   }
   return seatOf(v, pose, at, basis);
 }
 
-function rearBasis(w: World, b: Body, heading: number, at: V3, basis: Basis, anchor: V3, pivotRear: number, low: number): Basis {
+function rearBasis(w: World, b: Body, heading: number, at: V3, basis: Basis, anchor: V3, pivotRear: number, low: number, ride: Ride): Basis {
   const rearAxle = axlesOf(b).rear;
   const axle = groundUnder(w, add(at, rotate(basis, { x: rearAxle, y: 0, z: 0 })));
   const drop = axle.y - anchor.y;
   const dx = pivotRear - rearAxle;
-  const dy = low + rideOf(b);
+  const dy = low + ride(b);
   const reach = Math.hypot(dx, dy);
   const pitch = Math.asin(clampUnit(-drop / reach)) - Math.atan2(dy, dx);
   const pitched = pitchedBasis(heading, pitch);

@@ -33,7 +33,7 @@
 
 /* Text buttons have three fixed heights: small, medium and large. A plain button is medium. The listed tiles and drawn
    hardware size themselves, and only they may be left out of this rule. Screen files place a button and set its width. */
-:is(#ui, #report) button:where(:not(.screen-btn, .screen-line, .radio-next, .inv-item, .part-sum, .mode-card, .dialogue-option, .plate-key, .gun-card, .utility-slot-key, .knob-mark, .gun-page, .knob-key, .key-cap, .rocker, .hud-close, .hud-key, .menu-key)) {
+:is(#ui, #report) button:where(:not(.screen-btn, .screen-line, .contract-line, .radio-next, .inv-item, .part-sum, .mode-card, .dialogue-option, .plate-key, .gun-card, .utility-slot-key, .knob-mark, .gun-page, .knob-key, .key-cap, .rocker, .hud-close, .hud-key, .menu-key)) {
   --key-edge: var(--btn-key-edge-m);
   --off-opacity: var(--key-off-opacity);
   --hover-bg: none;
@@ -114,7 +114,7 @@
 :is(#ui, #report) :where(button[aria-pressed="true"]) {
   --press-sound: latch-lit;
 }
-:is(#ui, #report) :where(.screen-btn, .screen-line, .inv-item, .part-sum, .mode-card, .dialogue-option, .gun-card, .gun-page) {
+:is(#ui, #report) :where(.screen-btn, .screen-line, .contract-line, .inv-item, .part-sum, .mode-card, .dialogue-option, .gun-card, .gun-page) {
   --press-sound: screen;
 }
 :is(#ui, #report) :where(.tabs > button:is(.on, .selected), .option-switch > button[aria-pressed="true"], .knob-mark.on) {
@@ -357,6 +357,9 @@
   animation: quest-art-zoom 40s ease-out forwards;
 }
 
+#ui .panel.modal.ink-page:has(.town-split) {
+  --page-height: calc(var(--layer-h) - var(--modal-top) - var(--page-bottom));
+}
 #ui .panel.modal.ink-page {
   z-index: var(--z-log-open);
   top: var(--modal-top);
@@ -468,10 +471,10 @@
 #ui:has(.town-page.ink-page:not([style*="display: none"])) > .right-column > .hud-radio {
   visibility: hidden;
 }
-#ui:not(.narrow) .ink-page .ink-scroll:has(> .ink-panel.wide) {
+#ui .ink-page .ink-scroll:has(> .ink-panel.wide) {
   overflow: hidden;
 }
-#ui:not(.narrow) .ink-page .ink-scroll > .ink-panel.wide {
+#ui .ink-page .ink-scroll > .ink-panel.wide {
   flex: 1 1 0;
   min-height: 0;
   overflow: hidden;
@@ -504,31 +507,6 @@
   padding: 0 0 0 var(--space-7);
   overflow: auto;
   scrollbar-width: none;
-}
-:where(#ui.narrow) .ink-page .ink-band > .art-band {
-  height: var(--art-band-narrow-height);
-}
-:where(#ui.narrow) .ink-page .ink-chips {
-  position: static;
-  padding: var(--space-3) var(--space-5);
-  background: none;
-}
-:where(#ui.narrow) .ink-page .ink-body {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
-  padding: var(--space-5) var(--space-6);
-}
-:where(#ui.narrow) .ink-page :is(.ink-head, .ink-panel, .ink-panel.wide, .ink-choices, .ink-status, .ink-scroll, .ink-foot) {
-  grid-column: 1;
-}
-:where(#ui.narrow) .ink-page .ink-side {
-  grid-column: 1;
-  grid-row: 5;
-  justify-self: stretch;
-  width: auto;
-  max-height: calc(0.24 * var(--layer-h));
-  padding: var(--space-4) 0 0;
-  border-top: 1px solid var(--surface-raised);
 }
 .ink-page .ink-head .talk-head {
   margin-bottom: var(--space-5);
@@ -625,4 +603,25 @@
   --crt-row: calc(var(--hud-crt-row) * var(--crt-unzoom, 1));
   -webkit-mask-image: repeating-linear-gradient(to bottom, var(--hud-crt-over-lit) 0 var(--crt-row), var(--hud-crt-over-scan) var(--crt-row) calc(2 * var(--crt-row)));
   mask-image: repeating-linear-gradient(to bottom, var(--hud-crt-over-lit) 0 var(--crt-row), var(--hud-crt-over-scan) var(--crt-row) calc(2 * var(--crt-row)));
+}
+
+#ui .screen-zoom {
+  position: absolute;
+  right: var(--space-4);
+  bottom: var(--space-4);
+  z-index: var(--z-hud);
+  display: flex;
+  gap: var(--space-2);
+}
+
+#ui .screen-zoom > .screen-btn {
+  width: var(--btn-h-s);
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+#ui .screen-zoom .icon {
+  width: var(--icon-s);
+  height: var(--icon-s);
 }

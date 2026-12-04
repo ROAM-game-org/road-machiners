@@ -16,8 +16,10 @@ export const SCROLL_SCREENS = [
   ".shop-body",
   ".truck-body",
   ".truck-body .inv-side",
+  ".truck-body .inv-store",
   ".inv-body",
   ".inv-details > .stat-grid",
+  ".inv-details > .item-lore",
   ".inv-bench .well .inv-storage",
   ".inv-bench .inv-side-column > .well",
   ".rank-ladder",
@@ -32,6 +34,7 @@ export const SCROLL_SCREENS = [
   ".dialogue .dialogue-options",
   ".info .info-content > .hud-screen",
   ".info .hitcard",
+  ".save-panel .save-slots",
 ].join(", ");
 
 const FLAT = BAKED.radio.flat;

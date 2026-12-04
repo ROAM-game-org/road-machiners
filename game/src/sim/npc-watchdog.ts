@@ -29,9 +29,25 @@ export function watchStalls(world: World): void {
   const named = namedClients(world);
   for (const v of world.vehicles) {
     if (!v.brain) continue;
+    rebaseProgress(world, v);
     if (madeProgress(world, v, named)) v.brain.progress = progressHere(world, v);
     else if (world.turn - v.brain.progress!.since >= NPC_BEHAVIOR.stallTurns * thinkEvery(world, v)) giveUp(world, v);
   }
+  keepShelteredFresh(world);
+}
+
+function keepShelteredFresh(world: World): void {
+  for (const { vehicle } of world.sheltered) if (vehicle.brain) vehicle.brain.progress = progressHere(world, vehicle);
+}
+
+function rebaseProgress(world: World, v: Vehicle): void {
+  const last = v.brain!.progress;
+  if (!last) return;
+  const now = thinkEvery(world, v);
+  if (last.every !== undefined && last.every !== now) {
+    last.since = world.turn - Math.round(((world.turn - last.since) * now) / last.every);
+  }
+  last.every = now;
 }
 
 function madeProgress(world: World, v: Vehicle, named: ReadonlySet<string>): boolean {
@@ -41,7 +57,7 @@ function madeProgress(world: World, v: Vehicle, named: ReadonlySet<string>): boo
 }
 
 function progressHere(world: World, v: Vehicle): NonNullable<NpcBrain['progress']> {
-  return { key: progressKey(v), since: world.turn, at: { ...v.pos } };
+  return { key: progressKey(v), since: world.turn, at: { ...v.pos }, every: thinkEvery(world, v) };
 }
 
 function waits(world: World, v: Vehicle): boolean {

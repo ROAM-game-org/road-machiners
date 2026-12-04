@@ -56,8 +56,8 @@ function cacheDraw(rng: Rng): ReturnType<typeof prop> {
 function cacheSite(cache: ReturnType<typeof prop>, noiseSeed: number): boolean {
   if (!CRATER) throw new Error('The map has no Fallen Sun for its apron');
   const { from, clump } = CRASH.apron.caches;
-  const roadReach = REGION.roadWidth / 2 + OLD_PLACES.roadGap + cache.r;
-  const off = ROAD_INDEX.nearestWithin(cache.pos.x, cache.pos.y, roadReach) === Infinity;
+  const roadReach = OLD_PLACES.roadGap + cache.r;
+  const off = ROAD_INDEX.edgeWithin(cache.pos.x, cache.pos.y, roadReach) === Infinity;
   return off && siteGap(CRATER, cache.pos) >= from && territoryAt(cache.pos) === null && apronClump(noiseSeed, cache.pos) >= clump;
 }
 

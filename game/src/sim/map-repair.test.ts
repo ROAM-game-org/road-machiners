@@ -155,7 +155,7 @@ describe('repairMap positions', () => {
 
   it('scales the positions in contracts, shop offers, states and the Sunward hunt', () => {
     const w = oldScaleBase();
-    const escort = { id: 'ct-escort', shop: 'bowl', kind: 'escort', client: 'v1', to: 'nose', reward: 1, deadline: 9, window: 9, tier: 1, threat: 'raiders', span: 3, together: 0, seen: { x: 11, y: 12, turn: 5 }, apart: 0, stuck: 0, holdUntil: null } as unknown as Contract;
+    const escort = { id: 'ct-escort', shop: 'bowl', kind: 'escort', client: 'v1', to: 'nose', reward: 1, deadline: 9, window: 9, tier: 1, threat: 'raiders', span: 3, together: 0, seen: { x: 11, y: 12, turn: 5 }, apart: 0, stuck: 0, holdUntil: null, ended: null } as unknown as Contract;
     const rescue = { id: 'ct-rescue', shop: 'bowl', kind: 'rescue', client: 'v1', driver: 'Jed', need: 'fuel', area: { x: 13, y: 14 }, reward: 1, deadline: 9, window: 9, tier: 1, fulfilled: false } as unknown as Contract;
     const search = { id: 'ct-search', shop: 'bowl', kind: 'search', target: 'v1', driver: 'Jed', template: 'buggy', lead: { at: { x: 15, y: 16 }, turn: 2 }, reward: 1, deadline: 9, window: 9, tier: 1, delivered: false } as unknown as Contract;
     w.player.contracts = [escort, rescue];
@@ -389,6 +389,25 @@ describe('repairMap references to dropped stocks and sites', () => {
     expect(w.player.pastContracts.map((p) => p.contract.id)).toEqual(['ct-past', 'ct-stray']);
     expect((w.player.pastContracts[0].contract as Extract<Contract, { kind: 'survey' }>).points.map((p) => p.site)).toEqual([surveySites(TEST_MAP)[0].id]);
     expect(w.events.flatMap((e) => (e.t === 'contract' ? [[e.contract.id, e.outcome]] : []))).toEqual([['ct-stray', 'lapsed']]);
+  });
+
+  it('keeps held old spot stocks and stocks the picks added since, awarding nothing', () => {
+    const w = base();
+    const picks = oldSpotPicks(TEST_MAP);
+    const added = picks.slice(Math.ceil(picks.length / 2));
+    expect(added.length).toBeGreaterThan(0);
+    const held = w.salvage.filter((s) => picks.some((p) => oldStockId(p) === s.id) && !added.some((p) => oldStockId(p) === s.id));
+    w.salvage = w.salvage.filter((s) => !added.some((p) => oldStockId(p) === s.id));
+    const money = w.player.money;
+    const events = w.events.length;
+
+    fitBake(w, TEST_MAP);
+    stockOldSpots(w, TEST_MAP);
+
+    for (const stock of held) expect(w.salvage.find((s) => s.id === stock.id)).toEqual(stock);
+    for (const p of added) expect(w.salvage.some((s) => s.id === oldStockId(p))).toBe(true);
+    expect(w.player.money).toBe(money);
+    expect(w.events).toHaveLength(events);
   });
 
   it('drops the scavenged, rumored, stripped, goal, job and warning references to a dropped stock', () => {

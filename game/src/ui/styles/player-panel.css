@@ -1,0 +1,29 @@
+/* The player panel: the inventory, the character screen and the modal journal share one frame and one head row, so a tab switch moves nothing. */
+#ui .panel.modal.player-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-9);
+  width: min(var(--modal-width), calc(var(--layer-w) - var(--space-10)));
+  max-width: min(var(--modal-width), calc(var(--layer-w) - var(--space-10)));
+  height: calc(var(--layer-h) - var(--modal-top) - var(--space-4));
+  overflow: hidden;
+}
+.panel-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-7);
+  height: var(--btn-h-m);
+}
+#ui .modal .panel-head > .tabs {
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#ui .modal .panel-head > .close {
+  position: static;
+  margin-left: auto;
+}

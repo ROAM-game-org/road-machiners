@@ -12,7 +12,7 @@ Parts are defined in `src/data/parts.ts`, chassis in `src/data/chassis.ts` and g
 | scout | Scout pickup | 1 | 763 | 5.83 | 2 | 3 | 680 | 4240 | 0.6 | 40 | 0.25 | 6 x 14 | cabBroad, transmission, tank, wheel, wheel, wheel, wheel | bowl, nose | bed |
 | hauler | Hauler | 1 | 901 | 5.2 | 1 | 2 | 2730 | 7990 | 0.8 | 80 | 0.4 | 8 x 16 | wheel, wheel, wheel, wheel, cabBroad, transmission, tank | bowl | bed |
 | buggy | Buggy | 1 | 643 | 9.1 | 3 | 3 | 230 | 3680 | 0.5 | 30 | 0.2 | 6 x 11 | tank, transmission, cab, wheel, wheel, wheel, wheel | bowl, nose | nimble |
-| wagon | Gunwagon | 2 | 1,511 | 3.9 | 1 | 2 | 2130 | 7390 | 0.8 | 60 | 0.4 | 8 x 16 | wheelMid, wheelMid, wheelMid, wheelMid, cabBroad, transmissionMid, tankMid | nose | gunMounts |
+| wagon | Gunwagon | 2 | 1,563 | 5.2 | 1 | 2 | 2130 | 7390 | 0.8 | 60 | 0.4 | 8 x 16 | wheelMid, wheelMid, wheelMid, wheelMid, cabBroad, transmissionMid, tankMid | nose | gunMounts |
 | courier | Courier | 1 | 774 | 9.75 | 3 | 3 | 280 | 4150 | 0.5 | 24 | 0.18 | 6 x 11 | cab, transmission, tank, wheel, wheel, wheel, wheel | bowl, nose | racing |
 | van | Utility van | 1 | 821 | 5.4 | 1.5 | 3 | 1100 | 5190 | 0.7 | 55 | 0.24 | 7 x 15 | wheel, wheel, wheel, wheel, cabPickup, transmission, tank | bowl | armored |
 | longbed | Longbed truck | 2 | 2,025 | 4.55 | 0.8 | 1.8 | 2900 | 9330 | 0.95 | 100 | 0.48 | 8 x 18 | cabBroad, transmissionMid, tankMid, wheelMid, wheelMid, wheelMid, wheelMid | bowl | bed |
@@ -36,24 +36,24 @@ Parts are defined in `src/data/parts.ts`, chassis in `src/data/chassis.ts` and g
 <!-- wiki:weapons -->
 | id | name | tier | value (M) | cells (w x h) | mass (kg) | hp | armor | tall | range (tiles) | cooldown (turns) | magazine (shots) | reload (turns) | arc (deg) | spread (deg) | rounds per shot | recoil (deg) | shake | line (turns) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| mg | MG turret | 1 | 49 | 1 x 3 | 110 | 40 | 3 | true | 12 | 1 | 5 | 2 | 270 | 5 | 6 | 0.5 | 0.5 |  |
-| shotgun | Shotgun | 1 | 60 | 1 x 3 | 100 | 36 | 2 | true | 10 | 1 | 2 | 2 | 90 | 12 | 10 | 1.5 | 0.6 |  |
+| mg | MG turret | 1 | 48 | 1 x 3 | 110 | 40 | 3 | true | 12 | 1 | 5 | 2 | 270 | 5 | 2 | 0.5 | 0.5 |  |
+| shotgun | Shotgun | 1 | 55 | 1 x 3 | 100 | 36 | 2 | true | 10 | 1 | 2 | 2 | 90 | 12 | 4 | 1.5 | 0.6 |  |
 | longRifle | Long rifle | 1 | 54 | 1 x 3 | 120 | 30 | 2 | true | 18 | 1 | 3 | 2 | 60 | 1 | 1 | 0.8 | 1 |  |
-| flamer | Flamer | 1 | 69 | 1 x 3 | 100 | 34 | 2 | true | 8 | 1 | 3 | 2 | 90 | 7 | 8 | 0.3 | 0.6 |  |
+| flamer | Flamer | 1 | 64 | 1 x 3 | 100 | 34 | 2 | true | 8 | 1 | 3 | 2 | 90 | 7 | 2 | 0.3 | 0.6 |  |
 | pneumobolter | Pneumobolter | 1 | 69 | 2 x 3 | 150 | 44 | 3 | true | 14 | 1 | 2 | 1 | 60 | 1.6 | 1 | 1.5 | 1.5 |  |
-| slugCannon | Slug cannon | 1 | 67 | 1 x 3 | 160 | 46 | 3 | true | 16 | 1 | 3 | 2 | 180 | 2 | 2 | 3 | 1.5 |  |
-| heavyMg | Heavy MG | 2 | 132 | 1 x 3 | 95 | 50 | 4 | true | 13 | 1 | 5 | 2 | 270 | 4 | 6 | 1.5 | 0.6 |  |
+| slugCannon | Slug cannon | 1 | 65 | 1 x 3 | 160 | 46 | 3 | true | 16 | 1 | 3 | 2 | 180 | 2 | 1 | 3 | 1.5 |  |
+| heavyMg | Heavy MG | 2 | 130 | 1 x 3 | 95 | 50 | 4 | true | 13 | 1 | 5 | 2 | 270 | 4 | 2 | 1.5 | 0.6 |  |
 | cannon | Forward cannon | 2 | 170 | 2 x 3 | 270 | 60 | 3 | true | 13 | 1 | 2 | 2 | 60 | 3.5 | 1 | 6 | 1 |  |
 | amRifle | Anti-materiel rifle | 2 | 117 | 1 x 4 | 190 | 40 | 2 | true | 19 | 1 | 3 | 3 | 45 | 0.8 | 1 | 2 | 1.2 |  |
-| autocannon | Autocannon | 2 | 189 | 2 x 3 | 180 | 56 | 4 | true | 12 | 1 | 4 | 2 | 180 | 4 | 3 | 3 | 0.8 |  |
+| autocannon | Autocannon | 2 | 184 | 2 x 3 | 180 | 56 | 4 | true | 12 | 1 | 4 | 2 | 180 | 4 | 1 | 3 | 0.8 |  |
 | recoilless | Recoilless rifle | 2 | 164 | 1 x 4 | 150 | 40 | 2 | true | 15 | 1 | 2 | 2 | 45 | 1.4 | 1 | 1 | 2 |  |
-| battleRifle | Battle rifle | 2 | 175 | 1 x 4 | 150 | 44 | 3 | true | 17 | 1 | 5 | 1 | 180 | 1.6 | 3 | 2 | 1.4 |  |
-| gatling | Gatling MG | 3 | 381 | 2 x 3 | 150 | 70 | 5 | true | 14 | 1 | 6 | 3 | 270 | 5 | 12 | 2 | 0.7 |  |
-| rocketRack | Rocket rack | 3 | 370 | 2 x 3 | 110 | 32 | 1 | true | 14 | 1 | 1 | 3 | 90 | 6 | 4 | 1 | 1.2 |  |
+| battleRifle | Battle rifle | 2 | 171 | 1 x 4 | 150 | 44 | 3 | true | 17 | 1 | 5 | 1 | 180 | 1.6 | 1 | 2 | 1.4 |  |
+| gatling | Gatling MG | 3 | 375 | 2 x 3 | 150 | 70 | 5 | true | 14 | 1 | 6 | 3 | 270 | 5 | 3 | 2 | 0.7 |  |
+| rocketRack | Rocket rack | 3 | 357 | 2 x 3 | 110 | 32 | 1 | true | 14 | 1 | 1 | 3 | 90 | 6 | 2 | 1 | 1.2 |  |
 | sniperCannon | Sniper cannon | 3 | 462 | 2 x 4 | 180 | 40 | 2 | true | 20 | 1 | 3 | 3 | 30 | 0.6 | 1 | 2 | 1.4 |  |
-| grenadeLauncher | Grenade launcher | 3 | 441 | 2 x 3 | 130 | 50 | 4 | true | 12 | 1 | 4 | 3 | 180 | 5 | 3 | 2 | 1 |  |
+| grenadeLauncher | Grenade launcher | 3 | 432 | 2 x 3 | 130 | 50 | 4 | true | 12 | 1 | 4 | 3 | 180 | 5 | 1 | 2 | 1 |  |
 | tankGun | Tank gun | 3 | 454 | 2 x 4 | 210 | 90 | 8 | true | 16 | 1 | 2 | 2 | 45 | 2 | 1 | 8 | 2 |  |
-| flechette | Flechette gun | 3 | 492 | 2 x 3 | 120 | 44 | 3 | true | 18 | 1 | 4 | 2 | 180 | 1.2 | 4 | 1.5 | 1.5 |  |
+| flechette | Flechette gun | 3 | 483 | 2 x 3 | 120 | 44 | 3 | true | 18 | 1 | 4 | 2 | 180 | 1.2 | 1 | 1.5 | 1.5 |  |
 | harpoon | Harpoon | 2 | 144 | 1 x 3 | 120 | 40 | 4 | true | 8 | 1 | 1 | 5 | 270 | 1 | 1 | 0 | 0.3 | 10 |
 <!-- /wiki:weapons -->
 
@@ -62,24 +62,24 @@ Each weapon's round:
 <!-- wiki:weapon-rounds -->
 | id | damage | pen | blast | speed (m/s) | splash radius (m) | splash damage | splash pen |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| mg | 2.5 | 5 | false | 600 | 0 | 0 | 0 |
-| shotgun | 9 | 4 | false | 350 | 0 | 0 | 0 |
+| mg | 6.5 | 5 | false | 600 | 0 | 0 | 0 |
+| shotgun | 19 | 4 | false | 350 | 0 | 0 | 0 |
 | longRifle | 21 | 7 | false | 900 | 0 | 0 | 0 |
-| flamer | 10 | 3 | true | 40 | 1.5 | 1.5 | 2 |
+| flamer | 34 | 3 | true | 40 | 1.5 | 5 | 2 |
 | pneumobolter | 54 | 6 | false | 200 | 0 | 0 | 0 |
-| slugCannon | 12 | 6 | false | 450 | 0 | 0 | 0 |
-| heavyMg | 3.5 | 9 | false | 700 | 0 | 0 | 0 |
+| slugCannon | 20.5 | 6 | false | 450 | 0 | 0 | 0 |
+| heavyMg | 9 | 9 | false | 700 | 0 | 0 | 0 |
 | cannon | 95 | 10 | true | 250 | 2.5 | 12 | 5 |
 | amRifle | 35 | 15 | false | 950 | 0 | 0 | 0 |
-| autocannon | 18 | 9 | false | 700 | 0 | 0 | 0 |
+| autocannon | 46 | 9 | false | 700 | 0 | 0 | 0 |
 | recoilless | 72 | 13 | true | 220 | 1.5 | 8 | 4 |
-| battleRifle | 12 | 13 | false | 800 | 0 | 0 | 0 |
-| gatling | 3 | 11 | false | 750 | 0 | 0 | 0 |
-| rocketRack | 60 | 10 | true | 90 | 3 | 8 | 4 |
+| battleRifle | 30.5 | 13 | false | 800 | 0 | 0 | 0 |
+| gatling | 10 | 11 | false | 750 | 0 | 0 | 0 |
+| rocketRack | 102 | 10 | true | 90 | 3 | 13.5 | 4 |
 | sniperCannon | 77 | 17 | false | 950 | 0 | 0 | 0 |
-| grenadeLauncher | 24 | 7 | true | 120 | 2 | 6 | 4 |
+| grenadeLauncher | 61 | 7 | true | 120 | 2 | 15.5 | 4 |
 | tankGun | 114 | 14 | false | 500 | 1.5 | 10 | 5 |
-| flechette | 15 | 14 | false | 1100 | 0 | 0 | 0 |
+| flechette | 51 | 14 | false | 1100 | 0 | 0 | 0 |
 | harpoon | 6 | 3 | false | 1000 | 0 | 0 | 0 |
 <!-- /wiki:weapon-rounds -->
 

@@ -38,7 +38,7 @@ describe('hitPushes', () => {
     const pushes = hitPushes(flight, eventOf(target, {}), [target]);
     expect(pushes).toHaveLength(1);
     expect(pushes[0]).toMatchObject({ vehicle: target.id, unit: 0, dir: { x: 1, y: 0 }, lift: 0 });
-    expect(pushes[0].impulse).toBeCloseTo(2.5 * RULES.hitPush.kinetic);
+    expect(pushes[0].impulse).toBeCloseTo(roundOf('mg').damage * RULES.hitPush.kinetic);
   });
 
   it('gives a missed bullet no push', () => {

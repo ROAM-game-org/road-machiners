@@ -5,14 +5,13 @@ import { launchChromium } from './gpu.mjs';
 const url = process.argv[2];
 if (!url) throw new Error('Usage: node scripts/boot-memory.mjs <url> [runs] [width] [height] [menuWaitMs]');
 const runs = Number(process.argv[3] ?? 3);
-const width = Number(process.argv[4] ?? 750);
-const height = Number(process.argv[5] ?? 262);
+const width = Number(process.argv[4] ?? 1280);
+const height = Number(process.argv[5] ?? 720);
 const MENU_WAIT_MS = Number(process.argv[6] ?? process.env.BOOT_MEMORY_MENU_WAIT_MS ?? 20000);
-const BUDGET_MB = {
-  webkit: Number(process.env.BOOT_MEMORY_WEBKIT_MB ?? 2000),
-  chromium: Number(process.env.BOOT_MEMORY_CHROMIUM_MB ?? 2000),
-};
-const PHONE_MAX_SHORT_SIDE = 600;
+const BUDGET = JSON.parse(readFileSync(new URL('./boot-memory-budget.json', import.meta.url), 'utf8'));
+const RUN_BUDGET_MB = Number(process.env.BOOT_MEMORY_WEBKIT_MB ?? BUDGET.runMb);
+const ENGINES = (process.env.BOOT_MEMORY_ENGINES ?? 'webkit,chromium').split(',').filter((engine) => engine in PROCESS_NAMES);
+const CHROMIUM_BUDGET_MB = Number(process.env.BOOT_MEMORY_CHROMIUM_MB ?? 2000);
 const TURNS = 3;
 const IDLE_S = Number(process.env.BOOT_MEMORY_IDLE_S ?? 60);
 const SAMPLE_MS = 200;
@@ -20,6 +19,7 @@ const BOOT_TIMEOUT_MS = 400000;
 const TURN_TIMEOUT_MS = 120000;
 const GONE_WAIT_MS = 8000;
 
+const PROCESS_NAMES = { webkit: true, chromium: true };
 const PROCESS = {
   webkit: /(WebKit|WPE)(Web|GPU|Network)Process/,
   chromium: /chrom/i,
@@ -62,14 +62,9 @@ async function playTurns(page) {
   }
 }
 
-function screenOf(viewWidth, viewHeight) {
-  if (Math.min(viewWidth, viewHeight) > PHONE_MAX_SHORT_SIDE) return { deviceScaleFactor: 1, isMobile: false, hasTouch: false };
-  return { deviceScaleFactor: 3, isMobile: true, hasTouch: true };
-}
-
 async function oneRun(engine) {
   const { browser } = await launch(engine);
-  const context = await browser.newContext({ viewport: { width, height }, ...screenOf(width, height) });
+  const context = await browser.newContext({ viewport: { width, height } });
   const page = await context.newPage();
   let loads = 0;
   page.on('load', () => loads++);
@@ -148,7 +143,8 @@ function median(values) {
 }
 
 const problems = [];
-for (const engine of ['webkit', 'chromium']) {
+if (ENGINES.length === 0) throw new Error(`BOOT_MEMORY_ENGINES ${process.env.BOOT_MEMORY_ENGINES} names no engine`);
+for (const engine of ENGINES) {
   const before = new Set(processes(engine).map((p) => p.pid));
   const results = [];
   for (let run = 0; run < runs; run++) {
@@ -166,7 +162,11 @@ for (const engine of ['webkit', 'chromium']) {
     if (result.errors.length > 0) problems.push(`${engine}: ${result.errors.join(' | ')}`);
     if (result.loads !== 1) problems.push(`${engine}: the page loaded ${result.loads} times, so New game reloaded it`);
   }
-  if (peak > BUDGET_MB[engine]) problems.push(`${engine} median peak ${peak} MB is over the ${BUDGET_MB[engine]} MB budget`);
+  if (engine === 'webkit') {
+    if (bootPeak > BUDGET.bootMb) problems.push(`webkit median boot peak ${bootPeak} MB is over the ${BUDGET.bootMb} MB budget`);
+    if (peak > RUN_BUDGET_MB) problems.push(`webkit median run peak ${peak} MB is over the ${RUN_BUDGET_MB} MB budget`);
+  }
+  if (engine === 'chromium' && peak > CHROMIUM_BUDGET_MB) problems.push(`chromium median peak ${peak} MB is over the ${CHROMIUM_BUDGET_MB} MB budget`);
 }
 
 if (problems.length > 0) {

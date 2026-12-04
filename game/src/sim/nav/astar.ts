@@ -73,6 +73,8 @@ export function nearestFreeCell(layer: NavLayer, ov: Overlay, c: number, compone
   const key = `${layer.id}:${c}:${component}`;
   const known = accepts === acceptsAll ? answersByComponents.get(comp)?.get(key) : undefined;
   if (known && answerCovers(known, maxRing) && answerHolds(ov, known)) return known.cell;
+  const freed = known ? firstUnstamped(layer, ov, known, c, maxRing) : null;
+  if (freed !== null) return freed;
   const answer = searchFreeCell(layer, ov, c, component, maxRing, accepts);
   if (accepts === acceptsAll && layer.grid.pieces.comp === comp) rememberAnswer(comp, key, answer);
   return answer.cell;
@@ -80,6 +82,13 @@ export function nearestFreeCell(layer: NavLayer, ov: Overlay, c: number, compone
 
 function answerCovers(answer: FreeCellAnswer, maxRing: number): boolean {
   return answer.cell === null ? maxRing <= answer.ring : answer.ring <= maxRing;
+}
+
+function firstUnstamped(layer: NavLayer, ov: Overlay, answer: FreeCellAnswer, c: number, maxRing: number): number | null {
+  const n = layer.n;
+  const ringOf = (cell: number) => Math.max(Math.abs((cell % n) - (c % n)), Math.abs(Math.floor(cell / n) - Math.floor(c / n)));
+  const free = answer.stamped.find((cell) => ov.stamp.at(cell) !== ov.gen);
+  return free !== undefined && ringOf(free) <= maxRing ? free : null;
 }
 
 function answerHolds(ov: Overlay, answer: FreeCellAnswer): boolean {

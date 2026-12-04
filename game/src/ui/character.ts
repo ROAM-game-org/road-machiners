@@ -10,12 +10,47 @@ import type { UiHost } from './host';
 import { standingNum, standingStep } from './format';
 import { hp } from './units';
 import { concat, MINUS_SIGN, num, PLUS, t, type Msg, type PlainKey } from '../text/msg';
-import { keyTip } from './input-mode';
 import { basicName, basicRule, factionName, perkName, perkRule, refusalText, skillGrows, skillName, standingDeedName } from '../text/names';
 import { standingBands, standingParts, type StandingRow } from '../sim/relations';
-import { hasExplorationMap, modeRules } from '../sim/settings';
 import { MapTab } from './map-tab';
+import { keyTip } from './input-mode';
+import { hasExplorationMap, modeRules } from '../sim/settings';
 import { lookReason } from './unstuck-reason';
+
+export type PanelTab = 'truck' | 'skills' | 'standing' | 'map' | 'journal';
+
+export const PLAYER_PANEL = 'player-panel';
+
+const TAB_WORD: Record<PanelTab, () => Msg> = {
+  truck: () => t('inv.title'),
+  skills: () => t('character.tab.skills'),
+  standing: () => t('character.standing'),
+  map: () => t('map.full'),
+  journal: () => t('journal.title'),
+};
+
+const CLOSE_KEY: Record<PanelTab, string> = { truck: 'I', skills: 'C', standing: 'C', map: 'M', journal: 'J' };
+
+export function offeredTabs(world: World): PanelTab[] {
+  return [
+    'truck',
+    'skills',
+    ...(modeRules(world).standing ? ['standing' as const] : []),
+    ...(hasExplorationMap(world) ? ['map' as const] : []),
+    'journal',
+  ];
+}
+
+export type PanelHead = { world: World; shown: PanelTab; press: (tab: PanelTab) => void; close: () => void; extra?: HTMLElement };
+
+export function panelHead(head: PanelHead): HTMLElement {
+  const button = (tab: PanelTab) => el('button', { class: head.shown === tab ? 'on' : '', 'data-tab': tab, onclick: () => tab !== head.shown && head.press(tab) }, TAB_WORD[tab]());
+  const word = t('character.close');
+  return el('div', { class: 'panel-head' },
+    el('div', { class: 'tabs sub panel-tabs' }, ...offeredTabs(head.world).map(button)),
+    head.extra ? el('div', { class: 'tabs sub' }, head.extra) : null,
+    el('button', { class: 'close', title: keyTip(word, CLOSE_KEY[head.shown]), onclick: () => head.close() }, word));
+}
 
 export type CharacterTab = 'skills' | 'standing' | 'map';
 type RankState = 'owned' | 'next' | 'locked';
@@ -25,9 +60,10 @@ export class CharacterScreen {
   private tab: CharacterTab = 'skills';
   private skill: SkillId | null = null;
   private map: MapTab | null = null;
+  private mapShown = false;
 
-  constructor(private host: UiHost) {
-    this.root.classList.add('character-screen');
+  constructor(private host: UiHost, private press: (tab: PanelTab) => void) {
+    this.root.classList.add('character-screen', PLAYER_PANEL);
     this.root.style.display = 'none';
   }
 
@@ -35,20 +71,28 @@ export class CharacterScreen {
     return this.root.style.display !== 'none';
   }
 
-  toggle(tab: CharacterTab = 'skills'): void {
-    if (this.isOpen() && this.tab === tab) return this.close();
-    this.open(tab);
+  shownTab(): CharacterTab | null {
+    return this.isOpen() ? this.tab : null;
   }
 
-  open(requested: CharacterTab): void {
+  open(requested: CharacterTab, fresh: boolean): void {
     const world = this.host.world();
     const tab = this.offered(world).includes(requested) ? requested : 'skills';
-    const opening = !this.isOpen() || this.tab !== tab;
-    if (!this.isOpen()) this.skill = null;
+    if (fresh) this.forget();
     this.tab = tab;
     this.root.style.display = '';
-    if (opening && tab === 'map') this.mapTab().open(world);
+    if (tab === 'map' && !this.mapShown) this.showMap(world);
     this.render();
+  }
+
+  private forget(): void {
+    this.skill = null;
+    this.mapShown = false;
+  }
+
+  private showMap(world: World): void {
+    this.mapTab().open(world);
+    this.mapShown = true;
   }
 
   close(): void {
@@ -64,22 +108,12 @@ export class CharacterScreen {
   }
 
   private offered(world: World): CharacterTab[] {
-    return [
-      'skills',
-      ...(modeRules(world).standing ? ['standing' as const] : []),
-      ...(hasExplorationMap(world) ? ['map' as const] : []),
-    ];
+    return offeredTabs(world).filter((tab): tab is CharacterTab => tab === 'skills' || tab === 'standing' || tab === 'map');
   }
 
   private top(world: World): HTMLElement {
-    const label: Record<CharacterTab, Msg> = { skills: t('character.tab.skills'), standing: t('character.standing'), map: t('map.full') };
-    const button = (tab: CharacterTab) =>
-      el('button', { class: this.tab === tab ? 'on' : '', 'data-tab': tab, onclick: () => this.open(tab) }, label[tab]);
-    const map = this.tab === 'map';
-    return el('div', { class: 'char-top' },
-      el('h3', {}, t('character.title')),
-      el('div', { class: 'tabs sub' }, ...this.offered(world).map(button), ...(map ? [this.mapTab().controls] : [])),
-      el('button', { class: 'close', title: keyTip(t(map ? 'map.close' : 'character.close'), map ? 'M' : 'C'), onclick: () => this.close() }, t(map ? 'map.close' : 'character.close')));
+    const extra = this.tab === 'map' ? this.mapTab().controls : undefined;
+    return panelHead({ world, shown: this.tab, press: this.press, close: () => this.close(), extra });
   }
 
   private page(world: World): HTMLElement[] {

@@ -1,6 +1,7 @@
+import { ROAD_CLASS_MAX_HALF } from "../data/roads";
 import { START_KITS } from "../data/start";
 import { describe, expect, it } from "vitest";
-import { REGION, RETIRED_SITES } from "../data/region";
+import { REGION, RETIRED_SITES, ROAD_HALVES, TRUNK_ROAD } from "../data/region";
 import { siteName } from "../text/names";
 import { resolve } from "../text/resolve";
 import { TERRAIN, TERRAIN_TYPES, type DeckSpec, type TerrainTypeId } from "../data/terrain";
@@ -21,6 +22,8 @@ import {
   unpackTypes,
   packedBuffers,
   unpackTerrain,
+  decodeMap,
+  encodeMap,
   type Terrain,
 } from "./terrain";
 import { emptyWorld } from "./testkit";
@@ -55,11 +58,14 @@ function flatWith(
 
 describe("road index", () => {
   it("finds the same road distance through the road index as over every road", () => {
-    for (const reach of [REGION.roadWidth / 2, REGION.roadWidth / 2 + TERRAIN.flattenMargin]) {
-      for (let y = -20.25; y < REGION.size + 20; y += 3.7) {
-        for (let x = -20.25; x < REGION.size + 20; x += 3.7) {
-          const exact = Math.min(...REGION.roads.map((road) => polylineDist({ x, y }, road)));
+    for (let y = -20.25; y < REGION.size + 20; y += 3.7) {
+      for (let x = -20.25; x < REGION.size + 20; x += 3.7) {
+        const apart = REGION.roads.map((road) => polylineDist({ x, y }, road));
+        const exact = Math.min(...apart);
+        const edge = Math.min(...apart.map((d, i) => d - ROAD_HALVES[i]));
+        for (const reach of [ROAD_CLASS_MAX_HALF, ROAD_CLASS_MAX_HALF + TERRAIN.flattenMargin]) {
           expect(ROAD_INDEX.nearestWithin(x, y, reach)).toBe(exact < reach ? exact : Infinity);
+          expect(ROAD_INDEX.edgeWithin(x, y, reach)).toBeCloseTo(edge < reach ? edge : Infinity, 9);
         }
       }
     }
@@ -67,6 +73,29 @@ describe("road index", () => {
 });
 
 describe('terrain variety', () => {
+  it('paints the trunk 10 tiles across and every other road 6, measured from each road', () => {
+    const t = TEST_MAP.terrain;
+    const typeBeside = (road: number, gap: number): string | undefined => {
+      const line = REGION.roads[road];
+      for (let i = 1; i < line.length; i++) {
+        const [a, b] = [line[i - 1], line[i]];
+        const length = dist(a, b);
+        if (length < 8) continue;
+        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        const p = { x: mid.x - ((b.y - a.y) / length) * gap, y: mid.y + ((b.x - a.x) / length) * gap };
+        if (ROAD_INDEX.edgeWithin(p.x, p.y, 1) !== Infinity && gap >= ROAD_HALVES[road]) continue;
+        if (ROAD_INDEX.nearestWithin(p.x, p.y, ROAD_HALVES[road] + 1) !== gap && Math.abs((polylineDist(p, line)) - gap) > 1e-6) continue;
+        return t.types[tileAt(t, p)];
+      }
+      return undefined;
+    };
+    expect(typeBeside(TRUNK_ROAD, 4.5)).toBe('road');
+    expect(typeBeside(TRUNK_ROAD, 5.5)).not.toBe('road');
+    const plain = REGION.roadKinds.findIndex((kind) => kind === 'road');
+    expect(typeBeside(plain, 2.5)).toBe('road');
+    expect(typeBeside(plain, 3.5)).not.toBe('road');
+  });
+
   it('has every type with a bake rule on the baked map, with road/site priority', () => {
     const unruled = ['ash', 'canal'];
     const ruled = Object.keys(TERRAIN_TYPES).filter((id) => !unruled.includes(id));
@@ -79,7 +108,7 @@ describe('terrain variety', () => {
       const kind = t.types[y * t.size + x];
       const depths = pits.flatMap((s) => [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]].map(([i, j]) => pitDepth(s, { x: i, y: j })));
       if (depths.some((d) => d > 0)) expect(kind).toBe(depths.every((d) => d === depths[0]) ? 'field' : 'scree');
-      else if (ROAD_INDEX.nearestWithin(point.x, point.y, REGION.roadWidth / 2) < REGION.roadWidth / 2) expect(kind).toBe('road');
+      else if (ROAD_INDEX.edgeWithin(point.x, point.y, 0) < 0) expect(kind).toBe('road');
       else if ([...REGION.towns, ...REGION.locations.filter((l) => l.kind !== 'territory')].some((s) => dist(point, s.pos) < s.radius + TERRAIN.types.siteMargin)) expect(kind).toBe('hardpan');
     }
   });
@@ -446,8 +475,20 @@ describe("a terrain packed for a worker", () => {
 
     expect(back).toEqual(small(new Uint8Array([1, 2, 3])));
     expect(Object.isFrozen(back)).toBe(true);
-    expect(Object.isFrozen(back.heights)).toBe(true);
-    expect(Object.isFrozen(back.types)).toBe(true);
+    expect(Object.isFrozen(back.heights)).toBe(false);
+    expect(Object.isFrozen(back.types)).toBe(false);
+    expect(Array.isArray(back.heights)).toBe(true);
+    expect(Array.isArray(back.types)).toBe(true);
+  });
+
+  it("seals a decoded map without freezing its whole-map arrays", () => {
+    const size = 2;
+    const map = decodeMap(encodeMap({ size, heights: new Float32Array((size + 1) ** 2), types: new Uint8Array(size * size), props: [] }, 3));
+
+    expect(Object.isFrozen(map.terrain)).toBe(true);
+    expect(Object.isFrozen(map.terrain.heights)).toBe(false);
+    expect(Object.isFrozen(map.terrain.types)).toBe(false);
+    expect(Array.isArray(map.terrain.heights)).toBe(true);
   });
 
   it("leaves the route bytes out when the terrain has none, and copies them when it has", () => {
@@ -474,7 +515,7 @@ describe("a terrain packed for a worker", () => {
     const codes = packTypes(types);
 
     expect(unpackTypes(codes, 3)).toEqual(types);
-    expect(Object.isFrozen(unpackTypes(codes, 3))).toBe(true);
+    expect(Object.isFrozen(unpackTypes(codes, 3))).toBe(false);
     expect(() => unpackTypes(codes.slice(1), 3)).toThrow(/types/);
     expect(() => unpackTypes(new Uint8Array(9).fill(250), 3)).toThrow(/unknown ground type/);
   });

@@ -25,9 +25,10 @@ import { BootScreen } from '../ui/boot-screen';
 import { fontsReady } from '../ui/fonts';
 import { preloadPictures } from '../ui/picture-store';
 import { questArtPath, townArtKeys } from '../data/quest-art';
-import { el, uiRoot } from '../ui/dom';
+import { uiRoot } from '../ui/dom';
 import { mountReportDesk } from '../ui/feedback-form';
-import { COARSE_QUERY, watchInputMode } from '../ui/input-mode';
+import { watchInputMode } from '../ui/input-mode';
+import { startPad } from '../ui/pad/pad-input';
 import { loadUiSize, windowExtent } from '../ui/ui-size';
 import { loadMinimapSetting } from '../ui/minimap-setting';
 import { loadDamageNumbersSetting } from '../ui/damage-numbers-setting';
@@ -50,12 +51,14 @@ import { BootUnfinished, clearMark, markStep, markWaiting, takeUnfinished, watch
 import { AssetUnreachable } from '../fetch-asset';
 import { ErrorReporter, gameContext } from './error-report';
 import { Game } from './game';
-import { AUTOSAVE_SLOTS, carriesOnLoad, clearGame, hasSave, loadWorld, newMapFor, SAVE_KEY, SaveError, savedRunId, saveImporter, savedLogOf, storedSave, writeSave } from './save';
-import { desktopHost, memoryBackend, openSaves, SaveSlots } from './save-db';
+import { carriesOnLoad, loadWorld, resetForNewGame, newMapFor, SAVE_KEY, SaveError, savedRunId, saveImporter, savedLogOf, storedSave, writeSave } from './save';
+import { desktopHost, memoryBackend, openSaves, SaveSlots, scopeAutosaves } from './save-db';
 import { RunLog } from './run-log';
-import { allSlots, jumpToQuest, listSaves, questJumpOf, requestBoot, takeBootRequest, type BootRequest, type NewRequest, type QuestJump, type SlotId } from './save-slots';
+import { autosaveSlot, jumpToQuest, listSaves, questJumpOf, requestBoot, takeBootRequest, type BootRequest, type LegacyAutosave, type NewRequest, type QuestJump, type SlotId } from './save-slots';
 import { GpuContext } from './gpu-context';
-import { GAME_GL, openWebGL } from './webgl';
+import { gameGl, openWebGL } from './webgl';
+import { followInterfaceBlur } from '../ui/graphics-options';
+import { contextAntialias, installGraphicsSettings } from '../ui/graphics-settings';
 import { carriedSave, rescueSave } from './save-rescue';
 import { loadModels, paintSurfaceMasks, type ModelFailure } from './render/models';
 import { startGroundBaker, type GroundBaking } from './ground-off-thread';
@@ -78,24 +81,31 @@ type Booted = { world: World; runId: string; loadedFrom: SlotId | null; fresh: b
 
 async function bootWorld(): Promise<Booted> {
   if (specialBoot()) return bootSpecial();
-  const request = takeBootRequest(window.sessionStorage, saveKey);
+  const request = scopedRequest(takeBootRequest(window.sessionStorage, saveKey));
   if (typeof request === 'object' && request !== null) return bootRequested(request);
-  const slot = request ?? (await startSlot());
+  const slot = request === 'menu' ? await startSlot(true) : request ?? (await startSlot());
   if (typeof slot === 'object' && slot !== null) return bootRequested(slot);
   if (slot === null) return boot.track('world', () => newGameSaved(defaultSetup('roaming'), false), BOOT_TEXT.newGame);
   return boot.track('world', () => bootSlot(slot), BOOT_TEXT.loadSave);
 }
 
-async function startSlot(): Promise<SlotId | NewRequest | null> {
+function scopedRequest(request: BootRequest | null): BootRequest | null {
+  if (request === null || request === 'menu') return request;
+  if (typeof request === 'string') return movedSlots.get(request as LegacyAutosave) ?? request;
+  if ('slot' in request) return { ...request, slot: movedSlots.get(request.slot as LegacyAutosave) ?? request.slot };
+  return request;
+}
+
+async function startSlot(menu = false): Promise<SlotId | NewRequest | null> {
   const saves = listSaves(slots, CONFIG.saveSlots);
-  if (urlPlay()) return saves[0]?.slot ?? null;
+  if (urlPlay() && !menu) return saves[0]?.slot ?? null;
   waitOnPlayer();
   const chosen = await boot.aside(() => chooseStart(saves, newGameActions, soundSettings, importer, unfinishedBoot !== null));
   stepBoot('loading the save');
   return chosen;
 }
 
-async function bootRequested(request: Exclude<BootRequest, SlotId>): Promise<Booted> {
+async function bootRequested(request: Exclude<BootRequest, SlotId | 'menu'>): Promise<Booted> {
   bootRequestKind = 'new' in request ? 'new' : 'slot';
   stepBoot('loading the save');
   if ('new' in request) return boot.track('world', () => freshRun(request.new, request.intro), BOOT_TEXT.newGame);
@@ -135,7 +145,7 @@ function asSaveError(carry: () => ReturnType<typeof carriedSave>): NonNullable<R
 }
 
 function freshRun(setup: WorldSetup, intro: boolean): Booted {
-  clearGame(slots, window.localStorage);
+  resetForNewGame(window.localStorage);
   return newGameSaved(setup, intro);
 }
 
@@ -147,7 +157,7 @@ function jumpedRun(jump: QuestJump): Booted {
 function newGameSaved(setup: WorldSetup, intro: boolean): Booted {
   const world = newGameWorld(setup, intro);
   const runId = freshRunId();
-  writeSave(slots, 'auto', world, runId, Date.now());
+  writeSave(slots, autosaveSlot('auto', runId), world, runId, Date.now());
   return { world, runId, loadedFrom: null, fresh: true };
 }
 
@@ -160,9 +170,11 @@ async function rescuedOrNew(error: SaveError, slot: SlotId, carries: boolean): P
   return { world: rescued.world, runId: rescued.runId, loadedFrom: null, fresh: false };
 }
 
-function openRunSaves(): Promise<SaveSlots> {
-  const slotIds = allSlots(CONFIG.saveSlots);
-  return benchMode || combatPrototype ? SaveSlots.open(memoryBackend(), null, saveKey, slotIds) : openSaves(saveKey, window.localStorage, slotIds, desktopHost());
+async function openRunSaves(): Promise<SaveSlots> {
+  if (benchMode || combatPrototype) return SaveSlots.open(memoryBackend(), null, saveKey);
+  const opened = await openSaves(saveKey, window.localStorage, desktopHost());
+  movedSlots = await scopeAutosaves(opened);
+  return opened;
 }
 
 type BenchState = { done: boolean; report: unknown; error: string | null };
@@ -232,6 +244,7 @@ const saveKey = questJump ? `${SAVE_KEY}-quest-view` : SAVE_KEY;
 const unfinishedBoot = takeUnfinished(window.sessionStorage, saveKey);
 watchBootEnd(window, document, window.sessionStorage, saveKey, Date.now);
 let bootRequestKind = 'menu';
+let movedSlots = new Map<LegacyAutosave, SlotId>();
 let bootStopped = false;
 function stepBoot(name: string): void {
   bootStep(name);
@@ -247,15 +260,17 @@ function endMark(): void {
 onBootStopped(endMark);
 const language = loadLanguage(window.localStorage, window.location.search, import.meta.env.DEV, document.documentElement);
 paintSkin();
-const sizeOfUi = loadUiSize(window.localStorage, window.location.search, import.meta.env.DEV, [uiRoot(), element('overlay')], document.documentElement, windowExtent(), window.matchMedia(COARSE_QUERY).matches);
+const sizeOfUi = loadUiSize(window.localStorage, window.location.search, import.meta.env.DEV, [uiRoot(), element('overlay')], document.documentElement, windowExtent());
 loadMinimapSetting(window.localStorage);
 loadDamageNumbersSetting(window.localStorage);
 loadLogViewSetting(window.localStorage);
 loadCameraSetting(window.localStorage);
 loadRenderScaleSetting(window.localStorage);
+installGraphicsSettings(window.localStorage);
+followInterfaceBlur(uiRoot());
 window.addEventListener('resize', () => sizeOfUi.refit(windowExtent()));
 watchInputMode([uiRoot(), element('report')], sizeOfUi);
-document.body.append(el('div', { class: 'rotate-prompt', role: 'alert' }, t('ui.rotatePhone')));
+const pad = startPad();
 mountReportDesk(element('report'), gameContext, FEEDBACK_URL);
 const questLanguageOf = (locale: DevLocale): QuestLanguage => (locale === 'pseudo' ? 'en' : locale);
 setQuestLanguage(questLanguageOf(language.current()));
@@ -301,7 +316,7 @@ const uiFonts = fontsReady(language.current() === 'ru' ? 'ru' : 'en');
 const reporter = ERROR_REPORT_URL && !benchMode ? new ErrorReporter(ERROR_REPORT_URL, gameContext) : null;
 if (reporter) onReport((err) => void reporter.report(err));
 if (unfinishedBoot) noteError(new BootUnfinished(unfinishedBoot, Date.now()));
-const surface = openWebGL(document.createElement('canvas'), GAME_GL);
+const surface = openWebGL(document.createElement('canvas'), gameGl(contextAntialias() === 'on'));
 const gpu = new GpuContext(surface.canvas, surface.context, reportError);
 const mixer = new Mixer(MIX);
 if (!benchMode) mixer.unlockOn(window);
@@ -333,12 +348,12 @@ gameContext.watchSaves(slots);
 flushSaves = () => slots.flush();
 if (!benchMode && !combatPrototype) persistSaves().catch(reportError);
 const newGameActions: NewGameActions = {
-  hasAutosave: () => hasSave(slots, AUTOSAVE_SLOTS),
   requestBoot: (request) => requestBoot(window.sessionStorage, saveKey, request),
   reload: () => void slots.flush().then(reloadPage, reportError),
 };
 stepBoot('loading the save');
 const { world, runId, loadedFrom, fresh } = await bootWorld();
+gameContext.watchRun(runId);
 const log = new RunLog(slots, runId, GAME_VERSION, (err) => slots.onError(err));
 log.begin(world, loadedFrom);
 const stepAndPaint = async (piece: string): Promise<void> => {
@@ -372,6 +387,7 @@ const game = await boot.track('scene', async () => {
   return built;
 });
 if (questJump) game.screens.quest.jump(questJump.picks, questJump.page);
+pad.attachWorld(game.padWorld());
 relocalizeGame = () => {
   game.relanguageQuest();
   radio.relocalize();
@@ -404,7 +420,7 @@ afterBoot(boot.finish(), {
 }).catch(reportError);
 if (benchMode) void afterBank.then(() => runBenchMode(game));
 if (import.meta.env.DEV) {
-  (window as any).__ROAM__ = Object.assign(game, { language, buildAllCells: () => game.streamer.buildAll() });
+  (window as any).__ROAM__ = Object.assign(game, { language, buildAllCells: () => game.streamer.buildAll(), pad });
   (window as any).__ROAM_PERF__ = { snapshot: perfSnapshot, reset: resetPerf };
 }
 
@@ -419,7 +435,7 @@ function freshRunId(): string {
 function bootPrototype(): Booted {
     const world = prototypeFightFromSearch(map, window.location.search);
     const runId = freshRunId();
-    writeSave(slots, 'auto', world, runId, Date.now());
+    writeSave(slots, autosaveSlot('auto', runId), world, runId, Date.now());
     return { world, runId, loadedFrom: null, fresh: true };
 }
 

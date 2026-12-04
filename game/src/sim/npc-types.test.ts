@@ -1,3 +1,5 @@
+import { TIME } from '../data/time';
+import { lingerReasonNow } from './linger';
 import { describe, expect, it } from 'vitest';
 import { graphEdges } from '../data/market';
 import { stockTarget } from './market';
@@ -153,6 +155,49 @@ describe('guidestar', () => {
     npc.speed = 0;
     resolveNpcActivities(w);
     expect(topGoal(npc)).toBeNull();
+  });
+});
+
+describe('scavenger activity mix', () => {
+  function idleScavenger(withSalvage: boolean, hour = 20) {
+    const w = emptyWorld({ x: 300, y: 300 });
+    w.turn = 1 + Math.round(((hour - TIME.startHour + 24) % 24) * TIME.turnsPerDay / 24);
+    const pad = sitePads(siteById('bowl'))[0];
+    const npc = createNpc(w, 'scavenger', ['scavenger'], 'scout', ['mg', 'stockEngine'], pad);
+    w.salvage = withSalvage ? [{ id: 'wreck-test', pos: { x: pad.x + 4, y: pad.y }, radius: 0.6, goods: { scrap: 2 }, parts: [], hidden: emptyHidden() }] : [];
+    return { w, npc, chances: () => optionChances(optionWeights(w, npc, 'idle', null, null)) };
+  }
+
+  it('loots about half of its free choices and keeps exploring and lingering in the mix', () => {
+    const { chances } = idleScavenger(false);
+    const mix = chances();
+    expect(mix.scavenge).toBeGreaterThan(0.45);
+    expect(mix.scavenge).toBeLessThan(0.65);
+    expect(mix.explore).toBeGreaterThan(0.2);
+    expect(mix.trade ?? MIN_CHANCE).toBeGreaterThan(0.05);
+  });
+
+  it('keeps lingering above a tenth of its choices when a linger reason is open, and still loots most', () => {
+    const { w, npc, chances } = idleScavenger(false, 12);
+    expect(lingerReasonNow(w, npc)).not.toBeNull();
+    expect(chances().linger).toBeGreaterThan(0.1);
+    expect(chances().scavenge).toBeGreaterThan(0.35);
+  });
+
+  it('still leans to loot in sight, though not every roll', () => {
+    const { chances } = idleScavenger(true);
+    expect(chances().scavenge).toBeGreaterThan(0.6);
+    expect(chances().scavenge).toBeLessThan(0.9);
+  });
+
+  it('gives a trader beside salvage a small chance to scavenge', () => {
+    const w = emptyWorld({ x: 300, y: 300 });
+    const pad = sitePads(siteById('bowl'))[0];
+    const npc = createNpc(w, 'trader', ['trader'], 'hauler', ['cannon', 'workhorseDiesel'], pad);
+    w.salvage = [{ id: 'wreck-test', pos: { x: pad.x + 4, y: pad.y }, radius: 0.6, goods: { scrap: 2 }, parts: [], hidden: emptyHidden() }];
+    const loot = optionChances(optionWeights(w, npc, 'idle', null, null)).scavenge;
+    expect(loot).toBeGreaterThan(MIN_CHANCE);
+    expect(loot).toBeLessThan(0.15);
   });
 });
 

@@ -21,7 +21,7 @@ The playtest bots drive the player truck through the real turn pipeline, so econ
 - A bot buys chassis only from the lineup of the town it stands in, and sells or prices a good only at a shop that trades it, so relics go to Nose.
 - After a chassis buy, a bot mounts the parts it had fitted from storage with `withRemounted()` in `src/sim/progression/orders.ts`, and `keepsKit` and `keepsItsPace` judge the truck after the same remount.
 - `fastTrader` trades like the trader, buys no armor and picks the fastest chassis.
-- `hauler` takes the best haul contract on every board it reads, by pay per estimated turn. It trades only when no contract fits, so it measures contract pay against open trade. A haul held past its deadline is late: it still drives to the destination and hands in what crates it holds, for no pay. Every bot sells only `spareGoods()`, so the crates a held haul owes stay aboard.
+- `hauler` takes the best haul contract on every board it reads, by pay per estimated turn. It trades only when no contract fits, so it measures contract pay against open trade. While it holds an escort job it presses Follow on its client with `followTruck()` and keeps following, and it drives to a stop beside the client only when Follow is refused, for example when the client is out of sight. A haul held past its deadline is late: it still drives to the destination and hands in what crates it holds, for no pay. Every bot sells only `spareGoods()`, so the crates a held haul owes stay aboard.
 - `procurer` takes the supply order with the best pay per estimated round trip, on a board it is parked at or on a known shop's board the radio announced. It counts its cargo toward the price, sells that cargo where it buys the crates, buys them at the cheapest known shop that sells the good, by that shop's current price, and delivers them. With no order that fits it plays the trader. `src/sim/progression/procurer.ts` holds it, and `src/sim/progression/reach.ts` the fuel reach every bot shares.
 - `scavenger` scavenges first, then trades, then takes hauls.
 - `climber` plays the trader and buys fighting gear.
@@ -65,6 +65,7 @@ The sprinter turns auto fire off, drives ahead to the next yard through road poi
 ## Reading a run
 
 - Each bot writes the logs described in [Tools](../tools.md#progression-bots).
+- `progression:analyze` ends a batch with the activity mix by role and the loot left per place kind. Read them before and after a change to NPC weights or loot: a scavenger holding a `scavenge` or `loot` goal in about half its snapshots is the intended mix, and the loot left per place kind shows what the player finds.
 - A Chaos Highway run drives on after its outpost services, so it plays on the generated highway, through its hazard scenes, whose windows move at each outpost.
 - A Chaos Highway run also writes `<name>.run.jsonl`. It holds each group as it spawns, each outpost reached with its pay and the truck condition, the player kit as it leaves each outpost, every beaten group truck, and the trucks ranked by damage dealt at a lost run.
 - `npm run escort:report` judges the run logs against the checks in `src/sim/progression/escort-report.ts`. The play check fails the whole report as VOID when the escort did not fight, since a bot that does not play measures nothing.

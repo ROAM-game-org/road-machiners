@@ -19,6 +19,8 @@ import { getUnstuck, unstuckBlock } from '../sim/unstuck';
 import { addState } from '../sim/states';
 import { inCombat } from '../sim/combat';
 import { KICK_SEEN, me, ordered, play } from '../test/drive-kit';
+import { corePart, mountedParts } from '../sim/grid';
+import { vehicleStats } from '../sim/stats';
 
 beforeAll(async () => {
   await initPhysics();
@@ -45,6 +47,40 @@ describe('stranded trucks', () => {
     const d = buildDrive(w);
     d.world.getRigidBody(d.bodies[w.vehicles[0].id]).setRotation({ x: 1, y: 0, z: 0, w: 0 }, true);
     expect(strandedRun(w, d, RULES.stranded.turns + 1).counts).toEqual(expected);
+  });
+
+  function flippedOnLine(): World {
+    const w = emptyWorld({ x: 40, y: 40 });
+    const harpooner = addVehicle(w, 'independent', 'hauler', ['stockEngine', 'harpoon'], { x: 46, y: 40 });
+    const held = mountedParts(w.vehicles[0], 'engine')[0];
+    const harpoon = mountedParts(harpooner, 'weapon').find((p) => p.defId === 'harpoon')!;
+    w.lines = [{ id: 'l1', from: harpooner.id, fromPart: harpoon.id, to: w.vehicles[0].id, toPart: held.id, length: 60, turnsLeft: 30 }];
+    return w;
+  }
+
+  function flip(w: World, d: Drive): void {
+    d.world.getRigidBody(d.bodies[w.vehicles[0].id]).setRotation({ x: 1, y: 0, z: 0, w: 0 }, true);
+  }
+
+  it('never counts a truck on a harpoon line as held', () => {
+    const w = flippedOnLine();
+    const d = buildDrive(w);
+    flip(w, d);
+    const { w: after, counts } = strandedRun(w, d, RULES.stranded.turns + 1);
+    expect(counts).toEqual(Array(RULES.stranded.turns + 1).fill(0));
+    expect(after.lines).toHaveLength(1);
+  });
+
+  it('sets a flipped truck down once its harpoon line is gone', () => {
+    const w = flippedOnLine();
+    const d = buildDrive(w);
+    flip(w, d);
+    const first = strandedRun(w, d, 1);
+    first.w.lines = [];
+    const d2 = buildDrive(first.w);
+    flip(first.w, d2);
+    const { counts } = strandedRun(first.w, d2, RULES.stranded.turns + 1);
+    expect(counts).toEqual(expected);
   });
 
   it('sets a flipped truck in a closed ring of rocks upright outside the ring', () => {
@@ -444,6 +480,50 @@ describe('a truck an emitter pulse shut down', () => {
     freeDrive(d);
 
     expect(me(w).speed).toBeLessThan(0.1);
+  });
+});
+
+describe('a truck with no order above what it can drive now', () => {
+  function rolling(setup: (w: World) => void): World {
+    const w = emptyWorld();
+    me(w).speed = 2.8;
+    setup(w);
+    return w;
+  }
+
+  function crawlAfter(w0: World): World {
+    const { w, d } = play(w0, 3);
+    freeDrive(d);
+    return w;
+  }
+
+  it('slows to the pushed crawl once its engine breaks', () => {
+    const w = crawlAfter(rolling((w) => mountedParts(me(w), 'engine').forEach((p) => (p.hp = 0))));
+
+    expect(me(w).speed).toBeLessThanOrEqual(RULES.limpSpeed + 0.3);
+  });
+
+  it('slows to the crawl with a broken transmission', () => {
+    const w = crawlAfter(rolling((w) => (corePart(me(w), 'transmission').hp = 0)));
+
+    expect(me(w).speed).toBeLessThanOrEqual(RULES.limpSpeed + 0.3);
+  });
+
+  it('slows to the crawl on an empty tank and burns no fuel', () => {
+    const w = crawlAfter(rolling((w) => (w.player.fuel = 0)));
+
+    expect(me(w).speed).toBeLessThanOrEqual(RULES.limpSpeed + 0.3);
+    expect(w.player.fuel).toBe(0);
+  });
+
+  it('keeps cruising at a speed it can drive', () => {
+    const w0 = emptyWorld();
+    const start = vehicleStats(w0, me(w0)).maxSpeed * 0.6;
+    me(w0).speed = start;
+    const { w, d } = play(w0, 2);
+    freeDrive(d);
+
+    expect(Math.abs(me(w).speed - start)).toBeLessThan(0.3);
   });
 });
 

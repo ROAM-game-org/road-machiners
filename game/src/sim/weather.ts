@@ -1,6 +1,3 @@
-// Weather events that change the rules. weatherAt is the settled weather at a place; weatherOn is what a truck feels,
-// and every truck effect reads it. A storm builds over its first stormFadeTurns and clears over its last; stormStrength
-// owns that ramp. A truck's stormExposure lags the storm's depth where it stands by stormExposeTurns; advanceExposure owns that.
 
 import { WEATHER } from '../data/weather';
 import { newId } from './factory';
@@ -18,14 +15,25 @@ if (SIM.stormExposeTurns > SIM.stormFadeTurns) {
 
 type Storm = Extract<WeatherEvent, { kind: 'storm' }>;
 
+export function weatherEnded(event: WeatherEvent): boolean {
+  return event.turnsLeft < 1;
+}
+
+export function fitLoadedWeather(world: World): void {
+  world.weather = world.weather.filter((e) => !weatherEnded(e));
+  for (const e of world.weather) {
+    if (e.kind === 'storm' && e.born > world.turn) e.born = world.turn;
+  }
+}
+
 export function advanceWeather(world: World): void {
   for (const e of world.weather) {
     e.turnsLeft--;
     if (e.kind === 'storm') moveStorm(world, e);
   }
-  const ended = world.weather.filter((e) => e.turnsLeft <= 0);
+  const ended = world.weather.filter(weatherEnded);
   for (const e of ended) world.events.push({ t: 'weather', event: e, outcome: 'ended' });
-  world.weather = world.weather.filter((e) => e.turnsLeft > 0);
+  world.weather = world.weather.filter((e) => !weatherEnded(e));
   spawnIfClear(world, 'storm');
   spawnIfClear(world, 'heatwave');
   spawnIfClear(world, 'overcast');
@@ -76,7 +84,7 @@ function angledVel(world: World, speed: number): Vec {
 export function stormStrength(world: World, storm: Storm): number {
   const age = world.turn - storm.born;
   if (age < 0) throw new Error(`Storm ${storm.id} born on turn ${storm.born}, after turn ${world.turn}`);
-  if (storm.turnsLeft <= 0) throw new Error(`Storm ${storm.id} has ended but is still active`);
+  if (weatherEnded(storm)) throw new Error(`Storm ${storm.id} has ended but is still active`);
   const fade = SIM.stormFadeTurns;
   return Math.min(1, (age + 1) / fade, storm.turnsLeft / fade);
 }

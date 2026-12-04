@@ -30,19 +30,20 @@ import { claimInvalid, resolveClaim } from './claim-run';
 import { remember, rememberSightings } from './memory';
 import { charCodes, hashRandom, randInt, randRange } from './rng';
 import { sampleWeighted } from './npc-loadout';
-import { canLootTruck, canReachSalvage, canTakeAny, CANNOT_HOLD, CLAIMED, claimOnly, hasSalvage, isStockGoal, lootTruckTurn, searchTarget, STRIPPED, oldSpotOf } from './salvage';
+import { canLootTruck, canReachSalvage, canTakeAny, CANNOT_HOLD, CLAIMED, claimOnly, hasSalvage, isStockGoal, lootTruckTurn, searchTarget, STRIPPED, isFixedSpot } from './salvage';
 import { beginSearch } from './search';
 import { onNeedySeen } from './aid';
+import { onRelicSeen } from './claim-contest';
 import { onStrangerSeen } from './encounters';
 import { vehicleById } from './damage';
 import { demandsFirst, judgeStrandedFoe, plead, warnedOff } from './parley';
 import { heldByLooter } from './loot-warning';
-import { scavengeGoal, visibleDowned, visibleSalvage, workSpotGoal } from './loot-picks';
+import { leavesFixedLoot, scavengeGoal, visibleDowned, visibleSalvage, workSpotGoal } from './loot-picks';
 import { addState, declareFeud, endState, stateOf, statesHeld } from './states';
 import { isStranded, suppliesCap, vehicleStats } from './stats';
 import type { Contact, GoalReason, Job, NpcActivity, NpcBrain, NpcState, RefitJob, SalvageStock, Track, Vehicle, World } from './types';
 import { canUseSite, GOAL_REACH, isTerritory, nearestPad, parkedOn, type Site } from './sites';
-import { territoryOfStock, tripGoal } from './territory';
+import { tripGoal } from './territory';
 import { clamp, dist, leadsAwayBy, pointsAway, type Vec } from './vec';
 import { roadNetworkOf, roadPointAt } from './road-network';
 import { canVehicleSee } from './vision';
@@ -349,13 +350,18 @@ function investigateInvalid(world: World, vehicle: Vehicle, goal: NpcActivity): 
   return holdsOffRobbery(world, vehicle, target) ? GAVE_UP_ROBBERY : null;
 }
 
+function leftFixedSpot(world: World, vehicle: Vehicle, goal: NpcActivity): GoalReason | null {
+  const stock = world.salvage.find((s) => s.id === goal.targetId);
+  return stock && isFixedSpot(stock) && leavesFixedLoot(vehicle) ? 'choseNew' : null;
+}
+
 function scavengeInvalid(world: World, vehicle: Vehicle, goal: NpcActivity): GoalReason | null {
-  return lootPassedUp(vehicle, goal.targetId) ?? scavengeTargetInvalid(world, vehicle, goal);
+  return leftFixedSpot(world, vehicle, goal) ?? lootPassedUp(vehicle, goal.targetId) ?? scavengeTargetInvalid(world, vehicle, goal);
 }
 
 function scavengeTargetInvalid(world: World, vehicle: Vehicle, goal: NpcActivity): GoalReason | null {
   if (goal.targetId === null || [...REGION.towns, ...REGION.locations].some((site) => site.id === goal.targetId)) return null;
-  const known = world.salvage.some((stock) => stock.id === goal.targetId && (territoryOfStock(stock) || oldSpotOf(stock)));
+  const known = world.salvage.some((stock) => stock.id === goal.targetId && isFixedSpot(stock));
   if (known) return lootTaken(world, vehicle, goal.targetId);
   const seen = world.salvage.some((stock) => stock.id === goal.targetId && canVehicleSee(world, vehicle, stock.pos));
   return lootTaken(world, vehicle, goal.targetId) ?? (seen ? null : 'lostSalvage');
@@ -363,7 +369,7 @@ function scavengeTargetInvalid(world: World, vehicle: Vehicle, goal: NpcActivity
 
 function lootInvalid(world: World, vehicle: Vehicle, goal: NpcActivity): GoalReason | null {
   const truck = world.vehicles.find((v) => v.id === goal.targetId);
-  return lootPassedUp(vehicle, goal.targetId) ?? lootTaken(world, vehicle, goal.targetId) ?? (truck ? truckLootInvalid(vehicle, truck) : stockLootInvalid(world, vehicle, goal));
+  return leftFixedSpot(world, vehicle, goal) ?? lootPassedUp(vehicle, goal.targetId) ?? lootTaken(world, vehicle, goal.targetId) ?? (truck ? truckLootInvalid(vehicle, truck) : stockLootInvalid(world, vehicle, goal));
 }
 
 function towInvalid(world: World, vehicle: Vehicle, goal: NpcActivity): GoalReason | null {
@@ -430,11 +436,11 @@ function pursuitOver(world: World, vehicle: Vehicle, goal: NpcActivity): GoalRea
 }
 
 function dealMeetInvalid(world: World, vehicle: Vehicle, goal: NpcActivity): GoalReason | null {
-  return world.states.some((s) => (s.kind === 'trade' || s.kind === 'handover' || s.kind === 'aid') && s.holder === vehicle.id && s.other === goal.targetId) ? null : 'meetingOff';
+  return world.states.some((s) => (s.kind === 'trade' || s.kind === 'handover' || s.kind === 'aid' || s.kind === 'claimBid') && s.holder === vehicle.id && s.other === goal.targetId) ? null : 'meetingOff';
 }
 
 const EXPOSED: readonly NpcActivity['kind'][] = ['repair', 'patch', 'meet', 'tow', 'loot'];
-const BROKEN_OFF: readonly NpcState['kind'][] = ['patch', 'trade', 'handover', 'aid'];
+const BROKEN_OFF: readonly NpcState['kind'][] = ['patch', 'trade', 'handover', 'aid', 'claimBid'];
 const DEAL_GOALS: readonly NpcActivity['kind'][] = ['meet', 'patch'];
 
 function breakOffDeals(world: World, vehicle: Vehicle): void {
@@ -480,7 +486,7 @@ function perceives(world: World, vehicle: Vehicle, decision: string, id: string,
   return PERCEIVES[decision as NoticedKind](world, vehicle, id, contacts);
 }
 
-export type NoticedDecision = 'preySeen' | 'strandedSeen' | 'salvageSeen' | 'ramChance' | 'escortSeen' | 'strandedFoe' | 'surrenderOffered' | 'needySeen' | 'lootContested' | 'strangerSeen' | 'crewCalled' | 'lookedOver';
+export type NoticedDecision = 'preySeen' | 'strandedSeen' | 'salvageSeen' | 'ramChance' | 'escortSeen' | 'strandedFoe' | 'surrenderOffered' | 'needySeen' | 'lootContested' | 'strangerSeen' | 'crewCalled' | 'lookedOver' | 'claimContest';
 type NoticedKind = NoticedDecision | 'lookWarning';
 
 type Perception = (world: World, vehicle: Vehicle, id: string, contacts: Contact[]) => boolean;
@@ -512,6 +518,7 @@ const PERCEIVES: Record<NoticedKind, Perception> = {
   strangerSeen: seesVehicle,
   crewCalled: seesVehicle,
   lookedOver: seesVehicle,
+  claimContest: seesVehicle,
   lookWarning: seesVehicle,
 };
 
@@ -873,6 +880,7 @@ export function thinkNpc(world: World, vehicle: Vehicle): NpcActivity {
   onHoldUp(world, vehicle);
   onStrandedSeen(world, vehicle);
   onNeedySeen(world, vehicle);
+  onRelicSeen(world, vehicle);
   onStrangerSeen(world, vehicle);
   if (!ridesOnSchedule(vehicle)) onSalvageSeen(world, vehicle);
   onEscortSeen(world, vehicle);
@@ -1089,7 +1097,7 @@ export function withinReach(vehicle: Vehicle, activity: NpcActivity): boolean {
   return activity.destination !== null && dist(vehicle.pos, activity.destination) <= GOAL_REACH;
 }
 
-function reachedDestination(world: World, vehicle: Vehicle, activity: NpcActivity): boolean {
+export function reachedDestination(world: World, vehicle: Vehicle, activity: NpcActivity): boolean {
   return withinReach(vehicle, activity) || world.events.some((e) => e.t === 'arrived' && e.vehicle === vehicle.id);
 }
 

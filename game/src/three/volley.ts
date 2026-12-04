@@ -20,7 +20,8 @@ import { FLARE_LOOK, SHELL } from "./render/hazards";
 import { blastRadiusOf, projectileOf, roundSpec, type Impact, type Muzzle, type ProjectileSpec, type RoundPlan } from "./render/projectiles";
 import type { VehicleView } from "./render/vehicle";
 import { ACCENT, PLAIN, scoreEventOf, type Emphasis, type Side, type SoundDirector } from "./sound";
-import { PHYSICS } from "../data/physics";
+import { MOVE_MS, stepShownMs } from "./travel";
+import { countsAsCrash } from "../sim/crash-contact";
 
 export type VolleyHost = {
   world: World;
@@ -101,7 +102,7 @@ export function playVolley(
         for (const brk of breaks.ofRound(event, k)) host.breakPart(brk, event.shooter);
       },
     };
-    host.fx.shot(roundSpec(spec, k), muzzle, shown, blastRadiusOf(weapon), cues, ground, host.world.turn);
+    host.fx.shot(roundSpec(spec, k), muzzle, shown, blastRadiusOf(weapon), cues, ground, host.world.turn, `${event.shooter}:${weapon}`);
     showDamage(host, rounds[k], shown.delayMs + shown.flightMs, rows);
   });
   return { landsMs: landsAt, lastMs: Math.max(...landsAt) };
@@ -279,6 +280,10 @@ export function hookLine(world: World, playing: { before: World; hookedLines: Se
   if (line) playing.hookedLines.add(line.id);
 }
 
+export function targetsShotBy(events: readonly GameEvent[], shooter: string): ReadonlySet<string> {
+  return new Set(events.flatMap((e) => (e.t === "shot" && e.shooter === shooter ? [e.target] : [])));
+}
+
 export function shotAimsOf(events: readonly GameEvent[]): Map<string, string> {
   return new Map(events.flatMap((e) => (e.t === "shot" ? [[gunKey(e.shooter, e.weapon), e.target] as const] : [])));
 }
@@ -305,26 +310,32 @@ export function collisionSteps(events: GameEvent[], result: Steps): TimedCollisi
     return found.step;
   };
   const timed: TimedCollision[] = [];
+  const heard = new Set<TimedCollision>();
   for (const event of events) {
     if (event.t === "claymore") {
-      timed.push({ event, step: blastStep(timed, event) });
+      const blast = { event, step: blastStep(timed, event) };
+      timed.push(blast);
+      heard.add(blast);
       continue;
     }
     if (event.t !== "collision") continue;
+    const smashed = take(result.breaks, (b) => b.vehicle === event.a && b.prop === event.b);
     const step =
-      take(result.breaks, (b) => b.vehicle === event.a && b.prop === event.b) ??
+      smashed ??
       take(result.crashes, (c) => samePair(c, event)) ??
       take(result.landings, (l) => l.vehicle === event.a && event.b === GROUND);
-    timed.push({ event, step });
+    const cue = { event, step };
+    timed.push(cue);
+    if (smashed !== null || countsAsCrash(event.impact)) heard.add(cue);
   }
-  return timed;
+  return timed.filter((cue) => heard.has(cue));
 }
 
-export function scoreEventMs(e: GameEvent, timed: TimedCollision[], endStep: number, impactMs: number): number | null {
+export function scoreEventMs(e: GameEvent, timed: TimedCollision[], impactMs: number): number | null {
   if (e.t === "shot") return null;
   if (e.t === "collision") {
     const hit = timed.find((t) => t.event === e);
-    return hit ? ((hit.step ?? endStep) / PHYSICS.stepsPerSecond) * 1000 : null;
+    return hit ? (hit.step === null ? MOVE_MS : stepShownMs(hit.step)) : null;
   }
   return impactMs;
 }
@@ -598,7 +609,7 @@ function playTimedLaunch(host: CombatHost, f: TimedFlight, at: number, last: boo
       if (dry) host.sound.event('gun-empty', m.pos, 0, 1, by);
     },
     landed: () => {},
-  }, ground, host.world.turn);
+  }, ground, host.world.turn, `${f.shooterId}:${f.weaponId}`);
 }
 
 function firesSound(sounds: GunSounds, round: number): boolean {
@@ -614,13 +625,19 @@ function playTimedImpact(host: CombatHost, f: TimedFlight, event: Extract<GameEv
   host.fx.later(at, () => landTimedFx(host, f, event, breaks));
 }
 
+function landingShown(host: Pick<VolleyHost, 'eventPoint'>, f: TimedFlight, round: ShotRound): boolean {
+  return host.eventPoint(f.targetId) !== null || (round.struck !== null && host.eventPoint(round.struck) !== null);
+}
+
 function landTimedFx(host: CombatHost, f: TimedFlight, event: Extract<GameEvent, { t: 'shot' }>, breaks: BreakCues): void {
   const round = event.rounds[0];
   const plan = timedImpactPlan(host.world, f, round.struck !== null);
   const spec = projectileOf(f.weaponDefId);
-  host.fx.projectileImpact(plan, blastRadiusOf(f.weaponDefId), spec.look === 'shell');
-  const sounds = gunSounds(f.weaponDefId);
-  landSound(host, plan, round, reachedPart(host.world, round) ? sounds.struck.part : sounds.struck.plate, shotBy(host.world, f.shooterId), 1);
+  if (landingShown(host, f, round)) {
+    host.fx.projectileImpact(plan, spec, blastRadiusOf(f.weaponDefId));
+    const sounds = gunSounds(f.weaponDefId);
+    landSound(host, plan, round, reachedPart(host.world, round) ? sounds.struck.part : sounds.struck.plate, shotBy(host.world, f.shooterId), 1);
+  }
   if (round.burst) host.onBurst(round.burst);
   if (spec.rope && round.struck !== null) host.lineHooked(f.shooterId, f.weaponId);
   for (const brk of breaks.ofRound(event, 0)) host.breakPart(brk, f.shooterId);
@@ -669,7 +686,7 @@ function resumeTimedFlight(host: CombatHost, state: TimedCombatState, flight: Ti
   const muzzle = () => ({ pos: { ...from, y: from.y + 1 }, dir: { x: 1, y: 0, z: 0 } });
   host.fx.shot(projectileOf(flight.weaponDefId), muzzle, {
     ...plan, flightMs: flight.landsAt - flight.launchedMs, elapsedMs, impactRecorded: true,
-  }, blastRadiusOf(flight.weaponDefId), { fired: () => {}, landed: () => {} }, ground, host.world.turn);
+  }, blastRadiusOf(flight.weaponDefId), { fired: () => {}, landed: () => {} }, ground, host.world.turn, `${flight.shooterId}:${flight.weaponId}`);
 }
 
 function flightHits(world: World, flight: TimedFlight): boolean {

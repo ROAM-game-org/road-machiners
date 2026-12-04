@@ -38,7 +38,7 @@ async function judge(page, step, seen) {
 async function playHardened(page, url, bootLimitMs, errors) {
   const seen = { linked: 0, failed: 0 };
   const problems = [];
-  await page.goto(playUrl(url));
+  await page.goto(playUrl(url), { timeout: bootLimitMs });
   await waitForGame(page, bootLimitMs);
   const limit = await page.evaluate(() => {
     const gl = window.__ROAM__.renderer.getContext();
@@ -63,7 +63,7 @@ async function playHardened(page, url, bootLimitMs, errors) {
 }
 
 async function tryHardenedFirefox(url, { bootLimitMs }) {
-  const browser = await firefox.launch({ headless: true, env: { ...process.env, ...SOFTWARE_GL }, firefoxUserPrefs: HARDENED_PREFS });
+  const browser = await firefox.launch({ headless: true, env: { ...process.env, ...SOFTWARE_GL }, firefoxUserPrefs: { ...HARDENED_PREFS, 'media.volume_scale': '0.0' } });
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   if (bootLimitMs === 0) page.setDefaultTimeout(0);
   const errors = [];

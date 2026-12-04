@@ -16,8 +16,8 @@ type ExploreMap = { hash: string; terrain: { atlas: AtlasKey; size: number } };
 const placeLists = new Map<string, readonly ExplorePlace[]>();
 
 function roadGapAt(pos: Vec): number {
-  const centre = ROAD_INDEX.nearestWithin(pos.x, pos.y, EXPLORE.gapCap + REGION.roadWidth / 2);
-  return Math.min(EXPLORE.gapCap, Math.round(Math.max(0, centre - REGION.roadWidth / 2)));
+  const edge = ROAD_INDEX.edgeWithin(pos.x, pos.y, EXPLORE.gapCap);
+  return Math.min(EXPLORE.gapCap, Math.round(Math.max(0, edge)));
 }
 
 function placeAt(id: string, pos: Vec, size: number): ExplorePlace {

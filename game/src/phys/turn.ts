@@ -1,6 +1,6 @@
 
 import { PHYSICS } from '../data/physics';
-import { unpackTerrain, type PackedTerrain } from '../sim/terrain';
+import { sealTerrain, unpackTerrain, type PackedTerrain } from '../sim/terrain';
 import { hasTimedFire } from '../sim/timed-combat';
 import { RULES } from '../data/rules';
 import { CHASSIS } from '../data/chassis';
@@ -17,7 +17,7 @@ import { playerVehicle } from '../sim/damage';
 import { advanceFar, isNear, settleWoken } from '../sim/far';
 import { setThinning } from '../sim/fidelity';
 import { applyContactCrash, applyGroundCrash, applyLanding } from '../sim/crash-contact';
-import { tearLine } from '../sim/harpoon';
+import { onLine, tearLine } from '../sim/harpoon';
 import { breakProp } from '../sim/salvage';
 import { isOnRope } from '../sim/tow';
 import { burnFuel } from '../sim/resources';
@@ -25,7 +25,7 @@ import { setDown, settleSetSpeed } from '../sim/steering';
 import { clearanceFor } from '../sim/clearance';
 import type { MoveOrder, Obstacle, Pose, Vehicle, World } from '../sim/types';
 import { angleDiff, dist, lerp, type Vec } from '../sim/vec';
-import { seenPropTiles, visibleTiles } from '../sim/vision';
+import { inSortedTiles, seenPropTilesFrom, visibleTileList } from '../sim/vision';
 import { bodyState, buildDrive, GROUND, isLifted, captureDrive, freeDrive, initPhysics, restoreDrive, restWheels, simulateSteps, simulateTurn, syncDrive, toTilesPerTurn, trailFrames, TURN_STEPS, type Drive, type DriveSnapshot, type TurnResult, type VehicleResult } from './drive';
 import { frameBend, headingOf, toMap, type TurnFrames, type VehicleFrame, type WheelFrame } from './frames';
 import { bendField, checkBend, heldBend, poseOf } from '../sim/rig';
@@ -62,9 +62,9 @@ export function sightAlong(world: World, points: readonly Vec[]): LiveSight {
     }
     from = at;
     sight.steps.push(k);
-    const visible = visibleTiles(world, at);
-    sight.tiles.push([...visible].sort((a, b) => a - b));
-    sight.props.push(seenPropTiles(world, at, visible));
+    const { tiles, frame } = visibleTileList(world, at);
+    sight.tiles.push(tiles);
+    sight.props.push(seenPropTilesFrom(world, at, frame, inSortedTiles(tiles)));
   });
   return sight;
 }
@@ -140,7 +140,7 @@ export type WorkerFailure = { id: number; error: string };
 export type IdleFailure = { idleError: string };
 export type TerrainReady = { terrainReady: true };
 export type PostedTurn = Omit<PreparedTurn, 'world'> & { world: Omit<TurnState, 'obstacles'> };
-export type TurnResponse = { id: number; turn: PostedTurn; obstacles: ObstacleSync; perf: Record<string, PerfStat>; idle?: Record<string, PerfStat> } | WorkerFailure | IdleFailure | TerrainReady;
+export type TurnResponse = { id: number; turn: PostedTurn; obstacles: ObstacleSync; perf: Record<string, PerfStat>; idle?: Record<string, PerfStat>; sentAt: number } | WorkerFailure | IdleFailure | TerrainReady;
 
 export function postLabel(base: string, request: { terrain: unknown; obstacles: ObstacleSync }): string {
   const obstacles = request.obstacles.kind === 'same' ? '' : `-obstacles-${request.obstacles.kind}`;
@@ -151,12 +151,6 @@ export function joinTurn(turn: PostedTurn, obstacles: ObstacleSync, before: Turn
   return { ...turn, world: { ...turn.world, obstacles: applyObstacles(before.obstacles, obstacles) } };
 }
 export type PreviewResponse = { id: number; preview: PlanFrames; perf: Record<string, PerfStat>; idle?: Record<string, PerfStat> } | WorkerFailure | IdleFailure | TerrainReady;
-
-function freezeTerrain(terrain: World['terrain']): void {
-  Object.freeze(terrain.heights);
-  Object.freeze(terrain.types);
-  Object.freeze(terrain);
-}
 
 function requireQuestLanguage(lang: QuestLanguage): void {
   if (!QUEST_LANGUAGES.includes(lang)) throw new Error(`Turn task has no quest language ${lang}`);
@@ -177,7 +171,7 @@ export function computePreview(task: PreviewTask, terrain: World['terrain']): Pl
 }
 
 function previewIn(task: PreviewTask, terrain: World['terrain']): PlanFrames {
-  freezeTerrain(terrain);
+  sealTerrain(terrain);
   const drive = restoreDrive(task.drive);
   const world = { ...task.world, terrain };
   try {
@@ -199,7 +193,7 @@ export function computeTurn(task: TurnTask, terrain: World['terrain']): Prepared
 
 function computeTurnIn(task: TurnTask, terrain: World['terrain']): PreparedTurn {
   requireQuestLanguage(task.questLanguage);
-  freezeTerrain(terrain);
+  sealTerrain(terrain);
   const before = { ...task.world, terrain };
   const drive = restoreDrive(task.drive);
   let result: PlayedTurn | null = null;
@@ -242,6 +236,10 @@ export function withTail<T extends TurnState>(world: T, poses: Record<string, Ta
 function bodyPose(d: Drive, v: Vehicle): TailPose {
   const s = bodyState(d, v.id);
   return { pos: s.pos, heading: s.heading, speed: Math.max(0, toTilesPerTurn(s.speed)), ...bendField(heldBend(v.chassisId, s.bend)) };
+}
+
+export function wallClock(): number {
+  return performance.timeOrigin + performance.now();
 }
 
 export function startTurnWorker(): void {
@@ -343,7 +341,7 @@ function answer(request: Answerable, terrain: World['terrain'], idle: Record<str
     case 'turn': {
       const { world: { obstacles, ...world }, ...turn } = computeRequestedTurn(request, terrain);
       const changed = diffObstacles(request.world.obstacles, obstacles);
-      self.postMessage({ id: request.id, turn: { ...turn, world }, obstacles: changed, perf: perfSnapshot(), idle } satisfies TurnResponse, {
+      self.postMessage({ id: request.id, turn: { ...turn, world }, obstacles: changed, perf: perfSnapshot(), idle, sentAt: wallClock() } satisfies TurnResponse, {
         transfer: [turn.result.next.snapshot, turn.tail?.next.snapshot].flatMap((s) => (s ? [s.buffer as ArrayBuffer] : [])),
       });
       return;
@@ -465,6 +463,7 @@ function heldTurn(w: World, r: TurnResult, v: Vehicle, s: ReturnType<typeof body
   const started = (v.strandedTurns ?? 0) > 0;
   if (started !== (v.strandedAt !== undefined)) throw new Error(`Vehicle ${v.id} has a stranded count without an anchor, or an anchor without a count`);
   if (v.strandedAt && dist(v.pos, v.strandedAt) >= RULES.stranded.reach) return false;
+  if (onLine(w, v.id)) return false;
   if (!s.upright || hangsOffGround(w, r, v)) return true;
   if (!unmetOrder(v, r.results[v.id])) return false;
   return started || isHung(last) || isPinned(w, v, r.results[v.id]);
@@ -492,7 +491,7 @@ function isPinned(w: World, v: Vehicle, res: VehicleResult): boolean {
 }
 
 function settleOrder(w: World, v: Vehicle, res: VehicleResult): void {
-  if (!v.order || !orderDone(v.order, res, v.speed < STOPPED)) return;
+  if (!v.order || (v.order.kind !== 'brake' && v.order.follow !== undefined) || !orderDone(v.order, res, v.speed < STOPPED)) return;
   if (v.order.kind !== 'brake') w.events.push({ t: 'arrived', vehicle: v.id });
   v.order = null;
 }

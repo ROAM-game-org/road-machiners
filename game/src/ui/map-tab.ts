@@ -11,6 +11,7 @@ import { createCompassDial } from './cards';
 import { chipEl } from './chip';
 import { el, markDisabled } from './dom';
 import type { UiHost } from './host';
+import { endWhenDetached } from './gesture-host';
 import { mapScene, MapView, observeBox, poseOf } from './map-view';
 import { wheelZoomFactor, type Viewport } from './map-geometry';
 import { drawWaypoint, type Waypoint } from './map-waypoint';
@@ -25,6 +26,7 @@ export class MapTab {
   private zoomOut: HTMLElement;
   private zoomIn: HTMLElement;
   private drag: Drag | null = null;
+  private disarm: (() => void) | null = null;
   private waypoint: Waypoint | null = null;
   private truckAt: Vec | null = null;
 
@@ -88,6 +90,8 @@ export class MapTab {
     this.view.canvas.setPointerCapture(e.pointerId);
     this.drag = { pointer: e.pointerId, ...at, startX: e.clientX, startY: e.clientY, panned: false };
     this.body.classList.add('dragging');
+    this.disarm?.();
+    this.disarm = endWhenDetached(this.body, () => this.endPan());
   }
 
   private move(e: PointerEvent): void {
@@ -103,6 +107,13 @@ export class MapTab {
   private release(e: PointerEvent): Drag | null {
     const drag = this.drag;
     if (drag?.pointer !== e.pointerId) return null;
+    return this.endPan();
+  }
+
+  private endPan(): Drag | null {
+    const drag = this.drag;
+    this.disarm?.();
+    this.disarm = null;
     this.drag = null;
     this.body.classList.remove('dragging');
     return drag;

@@ -10,11 +10,11 @@ import { mountPart } from "../sim/inventory";
 import { maxHp } from "../sim/wear";
 import { workOf, addState } from "../sim/states";
 import { startAid } from "../sim/aid";
-import { wantedBounty, gridColumnLetter, gridRowNumber, gridSquareText, isNotable, surveyClueLines, surveyPlacesLeft, surveyProgress, surveyWayLine } from "./format";
+import { escortStatusText, wantedBounty, gridColumnLetter, gridRowNumber, gridSquareText, isNotable, surveyClueLines, surveyPlacesLeft, surveyProgress } from "./format";
 import { gridSquareOf } from "../sim/map-grid";
 import { surveyClue, surveySites } from "../sim/survey";
 import { TEST_MAP } from "../test/map";
-import { contractDue, dockSummary, heldContractClock, timeSpanText, clock, workLabel, contractSummary, contractWindow, rescueWhere, eventText, jobLabel, roundLabel, vehicleName, GOODS_COLUMNS, PROFIT_HEAD_TITLE, saleEstimate, estimateText, estimateTitle, standingNum, standingStep, formatNpcCargo } from "./format";
+import { claimClueLines, claimClueTip, contractDue, dockSummary, heldContractClock, timeSpanText, clock, workLabel, contractSummary, offerSummary, searchTarget, contractWindow, rescueWhere, eventText, jobLabel, roundLabel, vehicleName, GOODS_COLUMNS, PROFIT_HEAD_TITLE, saleEstimate, estimateText, estimateTitle, standingNum, standingStep, formatNpcCargo } from "./format";
 import { wearLabel, conditionTier, conditionStatus, showsCondition } from "./cards";
 import type { ClaimContract } from "../sim/salvage";
 import { bakedTier } from "../sim/claim-clue";
@@ -22,12 +22,14 @@ import { claimClue, claimWrecks } from "../sim/claims";
 import { START_KITS } from "../data/start";
 import { defaultSetup } from "../sim/settings";
 import { newWorld } from "../sim/world";
-import { haulerOf, isPlayerTruckId } from "../sim/damage";
+import { haulerOf, isPlayerTruckId, playerVehicle } from "../sim/damage";
 import { parkedAtOutpost } from "../sim/testkit";
 import { mountedParts } from "../sim/grid";
 import { fuelLiters } from "./units";
 import { resetSeeAll, toggleSeeAll } from "./see-all";
 import { wreckVehicle } from "../sim/combat";
+import { turnsLeft } from "../sim/escort-job";
+import { ESCORT_JOB } from "../data/market";
 import { partName, siteName, vehicleTitle } from "../text/names";
 import { t, type Msg } from "../text/msg";
 import { resolve } from "../text/resolve";
@@ -174,6 +176,12 @@ describe("contract text", () => {
       expect(en(contractSummary(search))).toBe("Bring a parcel to Trader Jed Cobb, claim at Bowl");
     });
 
+    it("names only who gets the parcel on an offer, in both languages", () => {
+      expect(en(offerSummary(search))).toBe("Bring a parcel to Trader Jed Cobb");
+      expect(resolve(offerSummary(search), "ru")).toBe(resolve(t("contract.searchOffer", { who: searchTarget(search) }), "ru"));
+      expect(resolve(offerSummary(search), "ru")).not.toMatch(/Боул|Bowl/);
+    });
+
     it("reads a delivered search as ready to claim", () => {
       const met: Contract = { ...search, delivered: true };
       expect(en(contractSummary(met))).toBe("Parcel delivered to Trader Jed Cobb, claim at Bowl");
@@ -232,6 +240,16 @@ describe("contract text", () => {
     expect(shop).toBeDefined();
   });
 
+  it("gives the clue words the dock line leaves out as a bearing line and a territory line", () => {
+    const orchard = REGION.locations.find((l) => l.id === "orchard")!;
+    const claim: Contract = { id: "c4", shop: "bowl", kind: "claim", stockId: "armyTruck-1", at: { ...orchard.pos }, partId: "p1", defId: "mg", reward: 1, deadline: 100, window: 100, tier: 1, rivalAt: 100, rival: null, leads: [] };
+    const lines = claimClueLines(claim).map(en);
+    expect(lines[0]).toMatch(/^About .+ of Bowl\.$/);
+    expect(lines[1]).toBe("In " + en(siteName("orchard")) + ".");
+    expect(en(claimClueTip(claim))).toBe(lines.join(" "));
+    expect(en(dockSummary(claim))).not.toContain("Bowl");
+  });
+
   it("names the wreck kind, a compass point and a rounded distance in the clue", () => {
     const shop = REGION.towns.find((l) => l.id === "bowl")!;
     const claim: Contract = { id: "c5", shop: "bowl", kind: "claim", stockId: "tank-3", at: { x: shop.pos.x + 300, y: shop.pos.y - 10 }, partId: "p1", defId: "mg", reward: 1, deadline: 100, window: 100, tier: 1, rivalAt: 100, rival: null, leads: [] };
@@ -273,7 +291,8 @@ describe("contract text", () => {
     expect(eventText(emptyWorld(), { t: "claimRival", contract: claim.id, vehicle: rival.id })).toBeNull();
     const lost = eventText(w, { t: "contract", contract: claim, outcome: "lapsed", cause: "rival" })!;
     expect(en(lost.text)).toBe("Contract lapsed: Jed Cobb brought the MG turret to Bowl first");
-    expect(isNotable({ t: "contract", contract: claim, outcome: "lapsed", cause: "rival" })).toBe(true);
+    expect(isNotable({ t: "contract", contract: claim, outcome: "lapsed", cause: "rival" })).toBe(false);
+    expect(isNotable({ t: "claimRival", contract: claim.id, vehicle: rival.id })).toBe(false);
     expect(isNotable({ t: "contract", contract: claim, outcome: "lapsed" })).toBe(false);
   });
 
@@ -994,11 +1013,6 @@ describe("standing numbers", () => {
 
 describe("survey contract text", () => {
   const [first, second] = surveySites(TEST_MAP);
-  const surveySiteAt = (prefix: string, at: { x: number; y: number }): string => {
-    const site = surveySites(TEST_MAP).find((s) => s.id.startsWith(prefix) && Math.hypot(s.pos.x - at.x, s.pos.y - at.y) < 1);
-    if (!site) throw new Error(`No ${prefix} survey site at ${at.x}, ${at.y}`);
-    return site.id;
-  };
   const survey = (done: boolean[]): Extract<Contract, { kind: "survey" }> => ({
     id: "c3", shop: "bowl", kind: "survey", reward: 30, deadline: 100, window: 100, tier: 1,
     points: [first, second].slice(0, done.length).map((site, i) => ({ site: site.id, found: done[i], done: done[i] })),
@@ -1091,30 +1105,6 @@ describe("survey contract text", () => {
     }
   });
 
-  it("tells the posting shop's way to a place, with the look and lay and the found tag last", () => {
-    const c: Extract<Contract, { kind: "survey" }> = { ...survey([false]), shop: "bowl", points: [{ site: surveySiteAt("survey-skiff-", { x: 665.5, y: 1323.5 }), found: true, done: false }] };
-    vi.stubGlobal("document", {
-      createElement: () => new TextNode(),
-      createTextNode: (value: string) => Object.assign(new TextNode(), { children: [value] }),
-    });
-    const line = surveyWayLine(emptyWorld(), c, c.points[0]) as unknown as TextNode;
-    expect(line.className).toBe("contract-clue");
-    expect(line.text()).toBe("Boat wrecks in square C6, from Bowl: Leave by the east gate. Take the road to Nose, heading north-east. That stretch takes half an hour or more. Where the road enters square D6, leave the road and head north-west and a touch north, about ten minutes' drive. Boat wrecks on flat ground. found");
-    vi.unstubAllGlobals();
-    expect(line.all("tag").at(-1)?.text()).toBe("found");
-  });
-
-  it("keeps the compass clue when no full way can be told", () => {
-    const c: Extract<Contract, { kind: "survey" }> = { ...survey([false]), shop: "nose", points: [{ site: surveySiteAt("survey-tank-", { x: 307.6, y: 1516.6 }), found: false, done: false }] };
-    const w = emptyWorld();
-    vi.stubGlobal("document", {
-      createElement: () => new TextNode(),
-      createTextNode: (value: string) => Object.assign(new TextNode(), { children: [value] }),
-    });
-    expect((surveyWayLine(w, c, c.points[0]) as unknown as TextNode).text()).toBe((surveyClueLines(c)[0] as unknown as TextNode).text());
-    vi.unstubAllGlobals();
-  });
-
   it("tells the same clue wherever the truck is", () => {
     const c = survey([false, false]);
     const w = emptyWorld();
@@ -1125,10 +1115,10 @@ describe("survey contract text", () => {
     }
   });
 
-  it("raises a found place and a met survey to a toast, and keeps a surveyed site to the log", () => {
+  it("keeps a found place, a surveyed site and a met survey to the log", () => {
     const c = survey([true, false]);
-    expect(isNotable({ t: "contract", contract: c, outcome: "found", site: first.id })).toBe(true);
-    expect(isNotable({ t: "contract", contract: survey([true, true]), outcome: "fulfilled" })).toBe(true);
+    expect(isNotable({ t: "contract", contract: c, outcome: "found", site: first.id })).toBe(false);
+    expect(isNotable({ t: "contract", contract: survey([true, true]), outcome: "fulfilled" })).toBe(false);
     expect(isNotable({ t: "contract", contract: c, outcome: "surveyed", site: first.id })).toBe(false);
     expect(isNotable({ t: "contract", contract: c, outcome: "accepted" })).toBe(false);
     expect(isNotable({ t: "guardEnded", merc: "guard", end: "dismissed" })).toBe(true);
@@ -1274,4 +1264,48 @@ describe("time span text", () => {
   it("refuses a span that runs backwards", () => {
     expect(() => timeSpanText(10, 9)).toThrow();
   });
+});
+
+describe('escort log lines', () => {
+  const escort = { id: 'e', shop: 'bowl', kind: 'escort', client: 'c', to: 'nose', reward: 80, deadline: 9, window: 9, tier: 1, threat: 1, span: 10, together: 0, seen: null, apart: 0, stuck: 0, holdUntil: null, ended: 'done' } as const;
+  const text = (outcome: 'fulfilled' | 'done' | 'released', c: Contract = escort) => logEn(emptyWorld(), { t: 'contract', contract: c, outcome })!.text;
+
+  it('names the town to report at when the road part ends', () => {
+    expect(text('fulfilled')).toBe('Escort done: report at Nose for 80 M\'s');
+  });
+
+  it('says what was paid at the counter, even for a share', () => {
+    expect(text('done')).toContain('pays 80');
+    expect(text('released', { ...escort, ended: 'released', together: 5 })).toContain('pays 40');
+  });
+});
+
+describe("escort status clock", () => {
+  function escortWorld(farAway: boolean) {
+    const w = emptyWorld();
+    const player = playerVehicle(w);
+    const trader = addVehicle(w, "independent", "scout", ["mg", "stockEngine"], { x: player.pos.x + (farAway ? ESCORT_JOB.apartGap + 5 : 3), y: player.pos.y });
+    const c = { shop: "bowl", reward: 1, deadline: 100, window: 100, tier: 1, id: "e", kind: "escort", client: trader.id, to: "nose", threat: 1, span: 1, together: 0, seen: null, apart: 0, stuck: 0, holdUntil: null, ended: null } as Contract & { kind: "escort" };
+    w.player.contracts.push(c);
+    return { w, c };
+  }
+
+  const cases = [
+    { status: "Apart", build: () => { const e = escortWorld(true); e.c.apart = 1; return e; } },
+    { status: "Holding", build: () => { const e = escortWorld(false); e.c.holdUntil = e.w.turn + 90; return e; } },
+    { status: "Stuck", build: () => { const e = escortWorld(false); e.c.stuck = 1; e.w.player.fuel = 0; return e; } },
+  ];
+
+  for (const { status, build } of cases) {
+    it(`reads the ${status} countdown in game time in both languages`, () => {
+      const { w, c } = build();
+      const left = Math.max(0, turnsLeft(w, c as never) ?? 0);
+      const text = escortStatusText(w, c)!;
+      const span = timeSpanText(w.turn, w.turn + left);
+      expect(en(text)).toBe(`${status}, ${en(span)} left`);
+      expect(en(text)).not.toMatch(/turn/i);
+      expect(resolve(text, "ru")).not.toMatch(/ход/);
+      expect(resolve(text, "ru")).toContain(resolve(span, "ru"));
+    });
+  }
 });

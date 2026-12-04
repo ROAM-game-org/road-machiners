@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CHASSIS } from './chassis';
 import { PHYSICS } from './physics';
+import { unitsOf } from '../sim/body';
 import SHAPES from './truck-shapes.json';
 
 type Look = keyof typeof PHYSICS.bodies;
@@ -35,26 +36,34 @@ const STOCK_FLOOR: Record<Look, Tire> = {
 const SEMI_TIRE: Tire = { radius: 0.8, halfWidth: 0.21 };
 const SOROKONOGA_TIRE: Tire = { radius: 0.55, halfWidth: 0.2 };
 const RIGS: readonly string[] = ['semi', 'sorokonoga'];
-const DRAWS_DUALS: readonly string[] = ['longbed'];
-const BODY_SKIRT = 0.22;
 
-function sideRadius(base: keyof typeof SHAPES, floor: number): number {
+function sideRadius(base: keyof typeof SHAPES): number {
   const boxes = SHAPES[base].boxes;
   const length = Math.max(...boxes.map((b) => b.x1)) - Math.min(...boxes.map((b) => b.x0));
-  const height = Math.max(...boxes.map((b) => b.z1)) - Math.max(floor, Math.min(...boxes.map((b) => b.z0)));
+  const height = Math.max(...boxes.map((b) => b.z1)) - Math.min(...boxes.map((b) => b.z0));
   return SIDE_SHARE * Math.sqrt(length * height);
 }
 
-function ruleTire(look: Look, base: keyof typeof SHAPES, floor = -Infinity): Tire {
+function ruleTire(look: Look, base: keyof typeof SHAPES): Tire {
   const stock = STOCK_FLOOR[look];
-  const radius = Math.max(stock.radius, Math.round(sideRadius(base, floor) / RADIUS_STEP) * RADIUS_STEP);
+  const radius = Math.max(stock.radius, Math.round(sideRadius(base) / RADIUS_STEP) * RADIUS_STEP);
   const halfWidth = stock.halfWidth * (1 + WIDTH_GROWTH * (radius / stock.radius - 1));
   return { radius, halfWidth };
 }
 
 const RULED = Object.entries(CHASSIS)
   .filter(([, def]) => !RIGS.includes(def.look))
-  .map(([id, def]) => ({ id, look: def.look, base: `base_${id}` as keyof typeof SHAPES, floor: DRAWS_DUALS.includes(def.look) ? -(PHYSICS.bodies[def.look].halfHeight + BODY_SKIRT) : -Infinity }));
+  .map(([id, def]) => ({ id, look: def.look, base: `base_${id}` as keyof typeof SHAPES}));
+
+describe('truck bodies', () => {
+  it.each(Object.keys(CHASSIS))('%s: no unit body reaches below the ground a settled truck stands on, since the game draws every tire', (id) => {
+    for (const unit of unitsOf(id)) {
+      const ground = unit.body.wheelY - PHYSICS.truck.settledSuspension - unit.body.wheelRadius;
+      const boxes = (SHAPES as Record<string, { boxes: { z0: number }[] }>)[unit.shape].boxes;
+      expect(Math.min(...boxes.map((b) => b.z0))).toBeGreaterThanOrEqual(ground - 0.01);
+    }
+  });
+});
 
 describe('tire size rule', () => {
   it('covers every look but the rigs', () => {
@@ -62,18 +71,11 @@ describe('tire size rule', () => {
     expect([...looks].sort()).toEqual(Object.keys(PHYSICS.bodies).filter((l) => !RIGS.includes(l)).sort());
   });
 
-  it.each(RULED)('$id rolls on the larger of its side share of the body and its stock tire', ({ look, base, floor }) => {
-    const rule = ruleTire(look, base, floor);
+  it.each(RULED)('$id rolls on the larger of its side share of the body and its stock tire', ({ look, base }) => {
+    const rule = ruleTire(look, base);
     const body = PHYSICS.bodies[look];
     expect(Math.abs(body.wheelRadius - rule.radius)).toBeLessThanOrEqual(RADIUS_STEP / 2 + 1e-9);
     expect(Math.abs(body.wheelHalfWidth - rule.halfWidth)).toBeLessThanOrEqual(WIDTH_STEP / 2 + 1e-9);
-  });
-
-  it('measures the longbed body down to its skirt, since the inner rear duals its base draws reach the ground', () => {
-    const boxes = SHAPES.base_longbed.boxes;
-    const ground = PHYSICS.bodies.longbed.wheelY - PHYSICS.truck.suspensionRest - PHYSICS.bodies.longbed.wheelRadius;
-    expect(Math.min(...boxes.map((b) => b.z0))).toBeLessThan(ground + 0.1);
-    expect(ruleTire('longbed', 'base_longbed').radius).toBeGreaterThan(ruleTire('longbed', 'base_longbed', -(PHYSICS.bodies.longbed.halfHeight + BODY_SKIRT)).radius);
   });
 
   it('keeps the semi on the tire its tandem spacing and photo height allow, since its trailer box is not what its tires carry', () => {

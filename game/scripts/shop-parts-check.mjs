@@ -39,7 +39,7 @@ async function setup(page) {
     w.shops.nose.stock = stock;
     w = c.setMoney(w, 4);
     g.apply(w);
-    g.town.open();
+    g.screens.town.open();
   });
   await page.waitForSelector('.town-page [data-town-go]', { timeout: 90000 });
   await garage(page, 'buyParts');
@@ -123,18 +123,6 @@ try {
   await garage(page, 'sellParts');
   await page.screenshot({ path: '.playtest/shop-sell-1280.png' });
 
-  await garage(page, 'buyParts');
-  for (const [width, height] of [[800, 730], [600, 900]]) {
-    await page.setViewportSize({ width, height });
-    await page.waitForTimeout(300);
-    await rows(page).nth(2).locator('.part-sum').click();
-    const over = await page.evaluate(() => {
-      const box = document.querySelector('.town-shop').getBoundingClientRect();
-      return [...document.querySelectorAll('.part-row')].filter((n) => n.getBoundingClientRect().right > box.right + 1).length;
-    });
-    assert.equal(over, 0, `${width}: no row overflows the shop column`);
-    await page.screenshot({ path: `.playtest/shop-parts-${width}.png` });
-  }
   assert.deepEqual(errors, [], 'No uncaught page errors');
   console.log('PASS: shop part rows collapse, open one at a time, trade and keep place');
 } finally {

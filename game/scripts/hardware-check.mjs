@@ -16,10 +16,10 @@ const SELECTORS = {
 };
 
 export const FIXED_GROUPS = {
-  call: { window: '.dialogue', states: ['call-hub', 'call-deal', 'call-directions', 'call-group', 'call-attacker'] },
+  call: { window: '.dialogue', states: ['call-hub', 'call-deal', 'call-directions', 'call-group', 'call-attacker', 'call-story'] },
   board: { window: '.town-page', states: ['town-board', 'board-full', 'board-kinds', 'board-kinds-more', 'board-taken'] },
   inventory: { window: '.inventory-screen', states: ['inventory', 'inventory-gun', 'inventory-empty'] },
-  journal: { window: '.journal-side', states: ['journal-longest', 'journal-empty', 'journal-notes', 'journal-past', 'journal-survey', 'journal-wrecks'] },
+  journal: { window: '.journal-side', states: ['journal-longest', 'journal-empty', 'journal-notes', 'journal-past', 'journal-survey', 'journal-claim', 'journal-wrecks'] },
   outpost: { window: '.outpost-screen', states: ['outpost-buyParts-hauler', 'outpost-buyParts-truck', 'outpost-market-hauler', 'outpost-market-truck', 'outpost-paint-hauler', 'outpost-paint-truck', 'outpost-sellParts-hauler', 'outpost-sellParts-truck', 'outpost-trucks-hauler', 'outpost-trucks-truck'] },
   yard: { window: '.town-page', states: ['garage', 'garage-full', 'garage-storage', 'garage-full-sorokonoga', 'paint'] },
   trade: { window: '.town-page', states: ['trade', 'trade-shortage', 'trade-untraded'] },
@@ -113,14 +113,28 @@ function inPage({ sel, near, bar, pad, minLines, rowGap, groupWindow }) {
   const textRows = (s) => textTops(s).sort((a, b) => a - b).filter((top, i, all) => i === 0 || top - all[i - 1] > rowGap).length;
   const oneLine = (s) => { const st = getComputedStyle(s); return Boolean(s.innerText.trim()) && innerHeight(s, st) < minLines * lineHeight(st) && textRows(s) < 2; };
   const lineFaults = (win) => textScreens(win).filter(oneLine).map((s) => ({ kind: 'screen-one-line', path: name(s), text: `a screen ${Math.round(s.getBoundingClientRect().height)} px high holds one line` }));
-  const desktop = !document.querySelector('#ui.narrow, #ui.tight');
-  const layoutFaults = (win) => (desktop ? [...gridFaults(win), ...outerScreens(win).flatMap(rowFaults)] : []);
-  const screenFaults = (win) => (desktop ? [...padFaults(win), ...lineFaults(win)] : []);
+  const layoutFaults = (win) => [...gridFaults(win), ...outerScreens(win).flatMap(rowFaults)];
+  const screenFaults = (win) => [...padFaults(win), ...lineFaults(win)];
   const windowFaults = (win) => [...layoutFaults(win), ...screenFaults(win), ...keyFaults(win), ...barFaults(win)];
   const tops = [...document.querySelectorAll(sel.window)].filter((w) => shown(w) && !w.parentElement.closest(sel.window));
   const fixedOf = (win) => [{ name: name(win), rect: rectOf(win) }, ...outerScreens(win).map((s) => ({ name: name(s), rect: rectOf(s) }))];
   const group = groupWindow ? [...document.querySelectorAll(groupWindow)].find(shown) : null;
-  return { faults: tops.flatMap(windowFaults), fixed: group ? fixedOf(group) : null, compares: desktop, label: `${document.documentElement.lang} ${innerWidth}x${innerHeight}` };
+  const lampFaults = () => [...document.querySelectorAll('.kit-lamp-piece')].filter(shown).flatMap((piece) => {
+    const glow = piece.querySelector(':scope > .lamp-glow');
+    if (!glow) return [];
+    const p = piece.getBoundingClientRect();
+    const g = glow.getBoundingClientRect();
+    const where = `${name(piece)} in ${name(piece.parentElement)}`;
+    const cx = g.left + g.width / 2;
+    const cy = g.top + g.height / 2;
+    const inside = cx >= p.left && cx <= p.right && cy >= p.top && cy <= p.bottom;
+    const out = [];
+    if (g.width < p.width / 2 || g.height < p.height / 2 || !inside) out.push({ kind: 'lamp-glow', path: where, text: `the glow is ${Math.round(g.width)}x${Math.round(g.height)} in a ${Math.round(p.width)}x${Math.round(p.height)} lamp` });
+    const lit = piece.dataset.lamp ? piece.dataset.lamp !== 'off' : glow.classList.contains('lit');
+    if (lit && getComputedStyle(glow).backgroundImage === 'none') out.push({ kind: 'lamp-glow', path: where, text: 'a lit lamp paints nothing' });
+    return out;
+  });
+  return { faults: [...tops.flatMap(windowFaults), ...lampFaults()], fixed: group ? fixedOf(group) : null, label: `${document.documentElement.lang} ${innerWidth}x${innerHeight}` };
 }
 
 const firstSeen = new Map();
@@ -143,5 +157,5 @@ function fixedFaults(group, state, { fixed, label }) {
 export async function hardwareFaults(page, state, locale, viewport) {
   const group = groupOf(state);
   const seen = await page.evaluate(inPage, { sel: SELECTORS, near: NEAR_MISS, bar: BAR, pad: SCREEN_PAD, minLines: MIN_LINES, rowGap: ROW_GAP, groupWindow: group ? group[1].window : null });
-  return [...await inkFaults(page), ...[...seen.faults, ...(group && seen.compares && locale !== 'pseudo' ? fixedFaults(group[0], state, { ...seen, label: `${locale} ${viewport}` }) : [])].map((f) => ({ sizes: '', ...f }))];
+  return [...await inkFaults(page), ...[...seen.faults, ...(group && locale !== 'pseudo' ? fixedFaults(group[0], state, { ...seen, label: `${locale} ${viewport}` }) : [])].map((f) => ({ sizes: '', ...f }))];
 }

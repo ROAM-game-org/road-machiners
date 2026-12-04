@@ -111,7 +111,7 @@ async function trimGuns(page, count) {
 async function settleLayers(page, width) {
   await page.waitForFunction(width => {
     const ui = document.querySelector('#ui').classList;
-    return ui.contains('narrow') === (width <= 720) && ui.contains('compact') === (width <= 1100);
+    return ui.contains('compact') === (width <= 1100);
   }, width);
 }
 
@@ -270,7 +270,7 @@ async function checkOffAir(page) {
   await page.waitForFunction(() => !document.querySelector('#ui .radio-plate').classList.contains('off-air'));
 }
 
-const HUD_VIEWPORTS = [[1920, 1080], [1280, 720], [1100, 700], [1280, 656], [1024, 656], [900, 656], [800, 656], [700, 800]];
+const HUD_VIEWPORTS = [[1920, 1080], [1280, 720], [1100, 700], [1280, 656], [1024, 656]];
 
 async function checkHudSizes(page, label) {
   for (const [width, height] of HUD_VIEWPORTS) {
@@ -466,7 +466,7 @@ try {
   await checkCoins(page, 'town market 1024');
   await page.setViewportSize(before);
   assert.deepEqual(errors, [], 'No uncaught page errors');
-  for (const viewport of [{ width: 1280, height: 720 }, { width: 700, height: 800 }]) await checkKnobs(url, viewport);
+  await checkKnobs(url, { width: 1280, height: 720 });
   console.log('PASS: hover names, the HUD panels on screen and apart at every size, three text sizes, one top key size, named buttons, rockers that light, the log wheel, a knob that only turns, gun picks, the radio off air in Chaos Highway, the outline under every switch and value, coins in the market, modal flows and the four sound knobs');
 } finally {
   await browser.close();

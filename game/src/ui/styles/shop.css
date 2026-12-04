@@ -1,7 +1,3 @@
-#ui .dialogue {
-  min-width: var(--panel-m);
-  max-width: var(--panel-l);
-}
 .dialogue .dialogue-options {
   display: flex;
   flex-direction: column;
@@ -389,7 +385,7 @@
 }
 
 /* Shop tabs carry an icon beside the label. */
-.town-shop > .tabs .icon {
+.town-band > .tabs:not(.sub):not(.truck-switch) .icon {
   width: var(--icon-m);
   height: var(--icon-m);
 }
@@ -530,6 +526,10 @@
   text-align: left;
   font-size: var(--text-dense);
 }
+#ui .truck-rows button.part-sum {
+  grid-template-columns: var(--icon-xs) var(--icon-3xl) minmax(0, 1fr) auto;
+  grid-template-areas: "chev icon name stat";
+}
 .part-sum > .icon {
   grid-area: icon;
   width: var(--icon-xl);
@@ -612,6 +612,12 @@
     grid-template-areas:
       "chev icon name name"
       ". . stat foot";
+  }
+  #ui .truck-rows button.part-sum {
+    grid-template-columns: var(--icon-xs) var(--icon-3xl) minmax(0, 1fr) auto;
+    grid-template-areas:
+      "chev icon name name"
+      ". . stat stat";
   }
 }
 
@@ -982,6 +988,7 @@
   gap: var(--space-4);
 }
 .paint-switch {
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 .paint-slot-name {
@@ -1035,18 +1042,6 @@
   min-height: var(--btn-h-m);
 }
 
-/* Trucks: the layout map beside the stats. */
-.cards.trucks {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-truck-min)), 1fr));
-}
-.truck-card {
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: var(--space-6);
-}
-.truck-card .card-foot {
-  flex-wrap: wrap;
-}
 .tile.on {
   border-color: var(--accent);
   border-left-color: var(--tone, var(--accent));
@@ -1055,17 +1050,28 @@
 .tile.on:hover {
   border-color: var(--accent);
 }
-.truck-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-4);
+.part-sum > .chassis-icon {
+  overflow: hidden;
+  grid-area: icon;
+  display: block;
+  width: var(--icon-3xl);
+  height: var(--icon-xl);
 }
-.truck-body {
+.chassis-icon > .chassis-portrait {
+  width: 100%;
+  height: 100%;
+}
+.truck-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}
+.truck-facts {
   flex: 1 1 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  min-width: 0;
 }
 /* The truck's portrait beside its grid. */
 .truck-pics {
@@ -1227,9 +1233,6 @@
   align-items: flex-end;
   gap: var(--space-1);
 }
-:where(#ui.narrow) .board {
-  grid-template-columns: minmax(0, 1fr);
-}
 .job-what {
   display: flex;
   flex-direction: column;
@@ -1299,13 +1302,6 @@
 .ink-panel.supplies .cap {
   display: none;
 }
-.truck-head .card-name b {
-  white-space: normal;
-}
-.truck-head > .screen-btn {
-  flex: none;
-  width: calc(var(--btn-trade-w) * 1.4);
-}
 .supply-rows .row,
 .supply-rows .good-row {
   border: 0;
@@ -1340,9 +1336,6 @@
 #ui .screen-line:disabled:hover {
   background: none;
 }
-.town-truck > .truck-switch {
-  padding-top: 0;
-}
 @container (max-width: 440px) {
   .paint-tab {
     grid-template-columns: minmax(0, 1fr);
@@ -1359,12 +1352,29 @@
   flex: none;
   min-height: var(--town-split-min);
 }
-#ui.tight .town-split.banded .inv-wrap {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(var(--town-split-min), 1fr) auto;
-  row-gap: var(--space-9);
+#ui.compact .town-page:has(.ink-panel.wide) {
+  --ink-band-height: var(--ink-band-short);
 }
-#ui.tight .town-split.banded .inv-wrap > .inv-side {
-  grid-area: 2 / 1;
-  width: auto;
+
+#ui.compact .town-page .ink-scroll:has(> .ink-panel.wide) {
+  overflow: hidden;
+}
+
+#ui.compact .town-page .ink-scroll:has(> .ink-panel.wide) > .ink-head .qt-line {
+  display: none;
+}
+
+#ui.compact .town-page .town-split {
+  flex: 1;
+  min-height: 0;
+}
+
+#ui.compact .town-page .ink-head-line:has(> .town-services) {
+  flex-wrap: nowrap;
+}
+
+#ui.compact .town-page .ink-head-line > .town-services {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: flex-end;
 }

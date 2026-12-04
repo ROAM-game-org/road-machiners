@@ -67,7 +67,7 @@ function targetName(world: World, id: string): string {
 type Of<K extends GameEvent['t']> = Extract<GameEvent, { t: K }>;
 type Words = { [K in GameEvent['t']]?: (world: World, e: Of<K>) => Spoken };
 
-const JOB_OUTCOME = { started: 'starts', done: 'finishes', cancelled: 'stops', skipped: 'skips' } as const;
+const JOB_OUTCOME = { started: 'starts', done: 'finishes', cancelled: 'stops', stopped: 'stops', skipped: 'skips' } as const;
 
 function jobWords(world: World, e: Of<'job'>): string {
   const v = namedTruck(world, e.vehicle);
@@ -98,7 +98,7 @@ function foundWords(e: Of<'found'>): string {
 
 const STATE: Record<StateKindId, string> = {
   feud: 'feud', backedOff: 'backing off', tow: 'tow', turnedDown: 'turned down', towPromise: 'tow promise', answering: 'radio answer', patch: 'patch job',
-  truce: 'truce', grievance: 'grievance', plea: 'plea', helpRefused: 'refused help', trade: 'trade', handover: 'handover', revenge: 'revenge', escort: 'escort',
+  truce: 'truce', grievance: 'grievance', plea: 'plea', helpRefused: 'refused help', trade: 'trade', handover: 'handover', claimBid: 'relic bid', revenge: 'revenge', escort: 'escort',
   strayFire: 'stray fire grudge', aid: 'aid', combat: 'fight', lootWarning: 'loot warning', crew: 'crew', hire: 'hire', cavalcade: 'cavalcade', offering: 'offering',
   drag: 'drag', lookOver: 'look over', sizedUp: 'sizing up', bountyStop: 'bounty stop',
 };
@@ -144,6 +144,7 @@ const SIM_WORDS: Words = {
   bountyClosed: (world, e) => ({ text: `The case on ${nameOf(world, e.target)} closes, ${words(e.status)}`, tone: '' }),
   huntWithdrawn: (world, e) => ({ text: `${nameOf(world, e.by)} gives up the hunt for ${nameOf(world, e.target)}`, tone: 'dim' }),
   claimRival: (world, e) => ({ text: `${nameOf(world, e.vehicle)} goes after your claim: ${contractText(world, e.contract)}`, tone: 'bad' }),
+  claimRivalQuit: (world, e) => ({ text: `${nameOf(world, e.vehicle)} gives up on your claim: ${contractText(world, e.contract)}`, tone: 'good' }),
   claimLead: (world, e) => ({ text: `${e.driver} gives a lead on your claim: ${contractText(world, e.contract)}`, tone: 'good' }),
   guardPaid: (world, e) => ({ text: `${nameOf(world, e.by)} pays ${nameOf(world, e.guard)} ${english(moneyMsg(e.fee))} for guarding`, tone: 'dim' }),
   encounter: (world, e) => ({ text: `${nameOf(world, e.vehicle)} comes to your truck with a ${words(e.encounter)}`, tone: '' }),

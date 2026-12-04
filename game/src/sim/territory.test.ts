@@ -1,3 +1,4 @@
+import { ROAD_CLASS_MAX_HALF, roadClassHalf, roadClassWidth } from "../data/roads";
 import { describe, expect, it } from 'vitest';
 import { GLASS_FLATS_GROWTH, GLASS_FLATS_POS, onOrchardRoad, REGION } from '../data/region';
 import { ECONOMY, GOODS } from '../data/goods';
@@ -58,8 +59,7 @@ describe('territory queries', () => {
 
   it('keeps every road out of the hazard', () => {
     for (const zone of hazardZones()) {
-      const reach = zone.radius + REGION.roadWidth / 2;
-      expect(ROAD_INDEX.nearestWithin(zone.pos.x, zone.pos.y, reach), zone.id).toBe(Infinity);
+      expect(ROAD_INDEX.edgeWithin(zone.pos.x, zone.pos.y, zone.radius), zone.id).toBe(Infinity);
     }
   });
 
@@ -186,7 +186,7 @@ describe("the Old Orchard's outline", () => {
   it('keeps clear of New World roads except where the spur ends, and outside every other site', () => {
     const others = [...REGION.towns, ...REGION.locations].filter((s) => s.id !== 'orchard');
     for (const p of rim) {
-      if (dist(p, spurEnd) > 6) expect(ROAD_INDEX.nearestWithin(p.x, p.y, REGION.roadWidth), `${p.x}, ${p.y}`).toBeGreaterThan(REGION.roadWidth / 2 + 1);
+      if (dist(p, spurEnd) > 6) expect(ROAD_INDEX.edgeWithin(p.x, p.y, 1), `${p.x}, ${p.y}`).toBe(Infinity);
       for (const o of others) expect(siteGap(o, p), o.id).toBeGreaterThan(0);
     }
   });
@@ -251,7 +251,7 @@ describe('the Fallen Sun layout', () => {
   it("keeps every piece's low boxes off the roads, the dirt roads and the other pieces", () => {
     pieces.forEach((p, k) => {
       for (const b of lowBoxes(k)) {
-        expect(ROAD_INDEX.nearestWithin(b.center.x, b.center.y, Math.hypot(b.half.x, b.half.y) + REGION.roadWidth / 2), p.look).toBe(Infinity);
+        expect(ROAD_INDEX.edgeWithin(b.center.x, b.center.y, Math.hypot(b.half.x, b.half.y)), p.look).toBe(Infinity);
         for (const [a, c] of roadSegments) expect(segmentCrossesBox(b, a, c), `${p.look} crosses a dirt road at ${a.x},${a.y}`).toBe(false);
         pieces.forEach((_, other) => {
           if (other <= k) return;
@@ -387,7 +387,7 @@ describe("the Fallen Sun's dirt roads, wing and flaps", () => {
     expect(reached.size).toBe(roads.length);
     const ends = REGION.roads.map((road) => road.at(-1)!).filter((p) => siteGap(fallenSun, p) < 0);
     expect(ends).toHaveLength(3);
-    for (const end of ends) expect(Math.min(...roads.map((road) => toRoad(end, road))), `${end.x},${end.y}`).toBeLessThan(REGION.roadWidth / 2);
+    for (const end of ends) expect(Math.min(...roads.map((road) => toRoad(end, road))), `${end.x},${end.y}`).toBeLessThan(roadClassHalf("road"));
   });
 
   it('gives every large piece dirt road within 3 tiles on two opposite sides (IV11)', () => {
@@ -433,7 +433,7 @@ describe("the Fallen Sun's dirt roads, wing and flaps", () => {
     const others = [...REGION.towns, ...REGION.locations].filter((s) => s.id !== 'fallen-sun');
     for (const spur of spurs) {
       for (const q of along(spur.points)) {
-        expect(ROAD_INDEX.nearestWithin(q.x, q.y, REGION.roadWidth / 2 + clearance + spur.width / 2), `${q.x},${q.y}`).toBe(Infinity);
+        expect(ROAD_INDEX.edgeWithin(q.x, q.y, clearance + spur.width / 2), `${q.x},${q.y}`).toBe(Infinity);
         for (const site of others) expect(siteGap(site, q), site.id).toBeGreaterThan(clearance + spur.width / 2);
         for (const v of [q.x, q.y]) {
           expect(v).toBeGreaterThan(REGION.obstacles.edgeMargin + clearance);
@@ -543,7 +543,7 @@ describe('Glass Flats', () => {
   it("keeps every piece's low boxes off the region roads, the dirt roads and the other pieces", () => {
     pieces.forEach((p, k) => {
       for (const b of lowBoxes(k)) {
-        expect(ROAD_INDEX.nearestWithin(b.center.x, b.center.y, Math.hypot(b.half.x, b.half.y) + REGION.roadWidth / 2), p.look).toBe(Infinity);
+        expect(ROAD_INDEX.edgeWithin(b.center.x, b.center.y, Math.hypot(b.half.x, b.half.y)), p.look).toBe(Infinity);
         for (const road of [...roads, ...spurs]) expect(along(road.points).filter((q) => !(boxDistance(b, q) > road.width / 2)), `${p.look} has a dirt road under its low box`).toEqual([]);
         pieces.forEach((_, other) => {
           if (other <= k) return;
@@ -595,7 +595,7 @@ describe('Glass Flats', () => {
     const others = [...REGION.towns, ...REGION.locations].filter((s) => s.id !== 'glass-flats');
     for (const spur of spurs) {
       for (const q of along(spur.points)) {
-        expect(ROAD_INDEX.nearestWithin(q.x, q.y, REGION.roadWidth / 2 + clearance + spur.width / 2), `${q.x},${q.y}`).toBe(Infinity);
+        expect(ROAD_INDEX.edgeWithin(q.x, q.y, clearance + spur.width / 2), `${q.x},${q.y}`).toBe(Infinity);
         for (const site of others) expect(siteGap(site, q), site.id).toBeGreaterThan(clearance + spur.width / 2);
       }
     }
@@ -611,7 +611,7 @@ describe('Glass Flats off the road in the SE corner', () => {
   it('stands in the SE quarter of the map with no region road touching its outline (IV4)', () => {
     expect(flats.pos.x).toBeGreaterThan(REGION.size / 2);
     expect(flats.pos.y).toBeGreaterThan(REGION.size / 2);
-    expect(Math.min(...edge.map(roadGap))).toBeGreaterThan(REGION.roadWidth);
+    expect(Math.min(...edge.map(roadGap))).toBeGreaterThan(roadClassWidth("road"));
   });
 
   it('is entered at the one outline point nearest the road network (IV7)', () => {

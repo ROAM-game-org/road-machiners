@@ -2,7 +2,7 @@
 import { itemLookId } from "../render/partLooks";
 import { partDef, type WeaponDef } from "../data/parts";
 import { gunBlockers, gunSpans, type FireSpan } from "../sim/armor";
-import { baseGrid, cellsTurned, facingOf, gridOf, inEngineBay, isDeadCell, itemCells, itemSize, layerOf, plateSide, type Cell, type Grid, type SideLetter } from "../sim/grid";
+import { baseGrid, gridOf, inEngineBay, isDeadCell, itemCells, itemSize, layerOf, plateSide, type Cell, type Grid, type SideLetter } from "../sim/grid";
 import type { GridItem, PartInstance, Vehicle, World } from "../sim/types";
 import { plannedRefit } from "../sim/inventory";
 import { playerVehicle } from "../sim/damage";
@@ -21,7 +21,6 @@ const SPARE_GAP_CELLS = 0.3;
 const CARGO_BESIDE_GAP_PX = 20;
 const CELL_PX = 42;
 const MIN_CLICK_CELL_PX = 24;
-const STACKED_MIN_CELL_PX = 28;
 
 export type PixelRect = { left: number; top: number; width: number; height: number };
 
@@ -103,8 +102,9 @@ export function cellUnder(m: GridMetrics, grid: HTMLElement, clientX: number, cl
   return cellAt(m, uiSize().toLayer(clientX - r.left), uiSize().toLayer(clientY - r.top));
 }
 
-export type FitRoom = { columns: number; width: number; height: number };
-export type GridLayout = { columns: number; cargoBeside: boolean; pxPerMeter: number; spareCellPx: number };
+export type StorePlace = "beside" | "stacked";
+export type FitRoom = { columns: number; width: number; height: number; store?: StorePlace };
+export type GridLayout = { columns: number; cargoBeside: boolean; pxPerMeter: number; spareCellPx: number; store?: StorePlace };
 
 export function truckMeters(chassisId: string, g: Grid): { width: number; truckHeight: number; spareHeight: number; col: number } {
   const steps = cellSteps(chassisId);
@@ -138,16 +138,17 @@ function layoutIn(room: FitRoom, truck: TruckMeters): GridLayout {
 }
 
 export function chooseLayout(rooms: readonly FitRoom[], truck: TruckMeters): GridLayout {
-  const tries = rooms.map((room) => layoutIn(room, truck));
+  const tries = rooms.map((room) => ({ ...layoutIn(room, truck), ...(room.store ? { store: room.store } : {}) }));
   const first = tries.find((t) => t.pxPerMeter * truck.col >= MIN_CLICK_CELL_PX);
   return first ?? tries.reduce((best, t) => (t.pxPerMeter > best.pxPerMeter ? t : best));
 }
 
-export function stackedLayout(height: number, truck: TruckMeters): GridLayout {
-  const gap = truck.spareHeight > 0 ? SPARE_GAP_CELLS * truck.col : 0;
-  const fits = height / (truck.truckHeight + gap + truck.spareHeight);
-  const pxPerMeter = Math.min(CELL_PX, Math.max(STACKED_MIN_CELL_PX, fits * truck.col)) / truck.col;
-  return { columns: 1, cargoBeside: false, pxPerMeter, spareCellPx: pxPerMeter * truck.col };
+export function keysCoverGrid(grid: PixelRect, keys: PixelRect): boolean {
+  return keys.left < grid.left + grid.width && keys.left + keys.width > grid.left && keys.top < grid.top + grid.height && keys.top + keys.height > grid.top;
+}
+
+export function lowered(rooms: readonly FitRoom[], by: number): FitRoom[] {
+  return rooms.map((room) => ({ ...room, height: Math.max(1, room.height - by) }));
 }
 
 export class GridScale {
@@ -174,14 +175,24 @@ export class GridScale {
     this.targetLayout = targetLayout;
   }
 
+  get fitPxPerMeter(): number {
+    if (!this.layout) throw new Error("The inventory grid has no fit yet");
+    return this.layout.pxPerMeter;
+  }
+
   get columns(): number {
     return this.layout?.columns ?? 3;
   }
 
-  measure(v: Vehicle, own: boolean): GridMetrics {
+  get storePlace(): StorePlace | undefined {
+    return this.layout?.store;
+  }
+
+  measure(v: Vehicle, own: boolean, magnify = 1): GridMetrics {
     const fallback: GridLayout = { columns: 3, cargoBeside: false, pxPerMeter: CELL_PX / cellSteps(v.chassisId).col, spareCellPx: CELL_PX };
     const chosen = (own ? this.layout : (this.targetLayout ?? this.layout)) ?? fallback;
-    const m = gridMetrics(v.chassisId, gridOf(v), chosen.pxPerMeter, chosen.cargoBeside, chosen.spareCellPx);
+    const zoom = own ? magnify : 1;
+    const m = gridMetrics(v.chassisId, gridOf(v), chosen.pxPerMeter * zoom, chosen.cargoBeside, chosen.spareCellPx * zoom);
     if (own) this.own = m;
     else this.target = m;
     return m;
@@ -263,6 +274,22 @@ function bandedWidth(root: HTMLElement): number {
   return widthOf(truck) - sidePadding(truck) - sidePadding(root.querySelector(".truck-shell"));
 }
 
+export function hostedRooms(box: HTMLElement, root: HTMLElement, height: number): FitRoom[] {
+  const split = box.closest<HTMLElement>(".town-split.banded");
+  const truck = root.querySelector(".inv-truck");
+  const column = truck?.closest(".town-truck");
+  if (!split || !truck || !column) throw new Error("A hosted inventory has no banded split");
+  if (!root.querySelector(".inv-store")) return [{ columns: 1, width: bandedWidth(root), height }];
+  split.dataset.store = "stacked";
+  const stacked = bandedWidth(root);
+  split.dataset.store = "beside";
+  const beside = bandedWidth(root);
+  return [
+    { columns: 1, width: beside, height, store: "beside" },
+    { columns: 1, width: stacked, height, store: "stacked" },
+  ];
+}
+
 export function benchRooms(frame: HTMLElement, root: HTMLElement, grid: HTMLElement | null): FitRoom[] {
   const middle = root.querySelector(".inv-middle");
   const bench = root.querySelector(".inv-bench");
@@ -311,13 +338,6 @@ export function targetRoom(root: HTMLElement, reach: Reach): FitRoom | null {
   const width = screen.clientWidth - sidePadding(screen);
   const height = screen.clientHeight - pxOf(style.paddingBottom) - above;
   return { columns: 1, width: width / (1 + reach.left + reach.right), height: height / (1 + reach.top + reach.bottom) };
-}
-
-export function trimFrame(frame: HTMLElement, spare: number): void {
-  if (spare <= 0) return;
-  const full = frame.offsetHeight;
-  const usual = Math.min(pxOf(getComputedStyle(frame).getPropertyValue("--modal-height")) || full, full);
-  frame.style.height = `${Math.max(usual, full - spare)}px`;
 }
 
 export function pxStyle(r: PixelRect): string {
@@ -384,16 +404,15 @@ export function cellEl(c: Cell, x: number, y: number, m: GridMetrics): HTMLEleme
 
 export function iconBox(it: GridItem, m: GridMetrics): { width: number; height: number } {
   const box = footprint(it);
-  const sideways = facingOf(it) % 180 === 90;
-  const across = cellsTurned(it);
-  const spare = it.y >= m.chassisRows;
-  const wide = box.w * (spare ? m.spareCell : m.cellW) - 2;
-  const tall = box.h * (spare ? m.spareCell : m.cellH) - 2;
-  const room = { width: sideways ? tall : wide, height: sideways ? wide : tall };
-  if (across === sideways) return room;
-  const own = itemSize({ ...it, rot: 0 });
-  const k = Math.min(room.width / own.w, room.height / own.h);
-  return { width: own.w * k, height: own.h * k };
+  const cell = it.y >= m.chassisRows ? m.spareCell : null;
+  const wide = box.w * (cell ?? m.cellW) - 2;
+  const tall = box.h * (cell ?? m.cellH) - 2;
+  return iconTurn(it) % 180 === 90 ? { width: tall, height: wide } : { width: wide, height: tall };
+}
+
+export function iconTurn(it: GridItem): number {
+  const box = footprint(it);
+  return box.h > box.w ? 90 : 0;
 }
 
 export function turnedIcon(it: GridItem, m: GridMetrics): HTMLElement {
@@ -401,7 +420,7 @@ export function turnedIcon(it: GridItem, m: GridMetrics): HTMLElement {
   const gun = weaponDefOf(it);
   if (!gun) return icon;
   const { width, height } = iconBox(it, m);
-  icon.style.cssText += `;position:absolute;left:50%;top:50%;width:${width}px;height:${height}px;transform:translate(-50%,-50%) rotate(${facingOf(it)}deg)`;
+  icon.style.cssText += `;position:absolute;left:50%;top:50%;width:${width}px;height:${height}px;transform:translate(-50%,-50%) rotate(${iconTurn(it)}deg)`;
   return icon;
 }
 
@@ -595,9 +614,11 @@ export function markWorking(node: HTMLElement, done: number): HTMLElement {
   return node;
 }
 
-export function idleActions(reason: Msg): HTMLElement {
+export function idleActions(reason: Msg, dump: boolean): HTMLElement {
   const strip = el("button", { class: "btn-s", ...disabledWith(reason, () => {}) }, t("inv.verb.strip"));
-  return el("div", { class: "action-rows" }, rotateButton(() => {}, reason), strip);
+  const keys = [rotateButton(() => {}, reason), strip];
+  if (dump) keys.push(el("button", { class: "btn-s", "data-drop": "dump", ...disabledWith(reason, () => {}) }, t("inv.dumpShort")));
+  return el("div", { class: "action-rows" }, ...keys);
 }
 
 export function splitActions(actions: HTMLElement[]): { keys: HTMLElement[]; costs: HTMLElement[] } {

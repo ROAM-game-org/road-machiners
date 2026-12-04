@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ECONOMY, GOODS } from '../data/goods';
 import { partDef } from '../data/parts';
 import { REGION } from '../data/region';
+import OLD_SPOTS_FILE from '../data/old-spots.json';
 import { DIRECTIONS } from '../data/directions';
 import { OLD_PLACE_TYPES, OLD_TABLES, SALVAGE, type LootTable } from '../data/salvage';
 import { BOATS, TERRAIN } from '../data/terrain';
@@ -156,8 +157,8 @@ describe('old-world loot spot picks on the committed map', () => {
       const withSpot = ofType.filter((p) => p.props.some((o) => picked.has(o.id))).length;
       return { type, places: ofType.length, withSpot };
     });
-    expect(picks.length).toBeGreaterThanOrEqual(6);
-    expect(picks.length).toBeLessThanOrEqual(20);
+    expect(picks.length).toBeGreaterThanOrEqual(14);
+    expect(picks.length).toBeLessThanOrEqual(26);
     expect(counts.filter((c) => c.withSpot > 0).length).toBeGreaterThanOrEqual(3);
     for (const c of counts) expect(c.withSpot, c.type).toBeLessThan(c.places);
   });
@@ -185,6 +186,12 @@ describe('old-world loot spot picks on the committed map', () => {
     const boatPlaces = oldPlaces(baked).filter((p) => p.type === 'boats');
     expect(picks.some((p) => p.type === 'boats')).toBe(true);
     expect(picks.filter((p) => p.type === 'boats').length).toBeLessThan(boatPlaces.length);
+  });
+
+  it('keeps every spot the map held before the pick chances were raised', () => {
+    const before = ['homestead-ruin-4127', 'homestead-waterTower-4145', 'homestead-house-4219', 'hamlet-house-4251', 'hamlet-house-4286', 'hamlet-house-4325', 'hulks-tank-4954', 'hulks-tank-4964', 'hulks-tank-4978', 'hulks-tank-5019', 'boats-skiff-25950', 'boats-fishingBoat-25954', 'wreckage-shipCache-22598', 'wreckage-shipCache-22603'];
+    const now = new Set(OLD_SPOTS_FILE.picks.map((p) => `${p.type}-${p.propId}`));
+    for (const id of before) expect(now.has(id), id).toBe(true);
   });
 
   it('names the place type in the stock id', () => {
@@ -217,19 +224,19 @@ describe('old-world loot spot economy', () => {
     expect(oldValue).toBeLessThanOrEqual(0.15 * otherValue);
   });
 
-  it('refills by at most 15% of what territory spots refill', () => {
-    const daily = (table: LootTable): number => SALVAGE.restockShare * (midValue(table) + table.sparePartChance * meanSpareValue(table));
-    const oldDaily = oldSpotPicks(TEST_MAP).reduce((sum, p) => sum + daily(OLD_TABLES[p.type]), 0);
+  it('refills by at most 35% of what territory spots refill, at the faster off-road share', () => {
+    const daily = (table: LootTable, share: number): number => share * (midValue(table) + table.sparePartChance * meanSpareValue(table));
+    const oldDaily = oldSpotPicks(TEST_MAP).reduce((sum, p) => sum + daily(OLD_TABLES[p.type], SALVAGE.offRoadRestockShare), 0);
     const w = worlds[0];
-    const otherDaily = [...w.obstacles.filter(isLootSpot).map(spotTable)].reduce((sum, t) => sum + daily(t), 0);
-    expect(oldDaily).toBeLessThanOrEqual(0.15 * otherDaily);
+    const otherDaily = [...w.obstacles.filter(isLootSpot).map(spotTable)].reduce((sum, t) => sum + daily(t, SALVAGE.restockShare), 0);
+    expect(oldDaily).toBeLessThanOrEqual(0.35 * otherDaily);
   });
 
   it('holds a rare car part now and then, not often', () => {
     const rare = olds.filter(isRare).length;
     expect(rare / SEEDS).toBeGreaterThanOrEqual(0.1);
     expect(rare / SEEDS).toBeLessThanOrEqual(1);
-    expect(rare / olds.length).toBeGreaterThanOrEqual(0.01);
+    expect(rare / olds.length).toBeGreaterThanOrEqual(0.005);
     expect(rare / olds.length).toBeLessThanOrEqual(0.05);
   });
 });

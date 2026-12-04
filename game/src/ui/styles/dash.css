@@ -573,29 +573,6 @@
   text-align: center;
 }
 
-#ui .lamp-glow {
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-}
-
-#ui .lamp-glow.lit,
-#ui [data-lamp="amber"] > .lamp-glow {
-  background: radial-gradient(circle at 40% 35%, var(--hud-print), var(--hud-lamp-amber) 45%, transparent 72%);
-  box-shadow: 0 0 1.2cqw var(--hud-lamp-amber);
-}
-
-#ui [data-lamp="green"] > .lamp-glow {
-  background: radial-gradient(circle at 40% 35%, var(--hud-print), var(--hud-lamp-green) 45%, transparent 72%);
-  box-shadow: 0 0 1.2cqw var(--hud-lamp-green);
-}
-
-#ui [data-lamp="red"] > .lamp-glow {
-  background: radial-gradient(circle at 40% 35%, var(--hud-print), var(--hud-lamp-red) 45%, transparent 72%);
-  box-shadow: 0 0 1.2cqw var(--hud-lamp-red);
-}
-
 #ui .hud-drive {
   position: relative;
   width: var(--hud-drive-w);
@@ -1444,6 +1421,7 @@
   position: relative;
   width: max-content;
   cursor: pointer;
+  text-align: start;
 }
 
 #ui :is(.action, .game-menu [role=menu]) {
@@ -1724,10 +1702,6 @@
   z-index: var(--z-hud-lit);
 }
 
-#ui .kit-lamp-piece > .lamp-glow {
-  position: relative;
-}
-
 #ui .info .info-body {
   position: relative;
   z-index: var(--z-hud-part);
@@ -1800,25 +1774,50 @@
   flex: none;
 }
 
+#ui .info.wide {
+  --hud-panel-w: calc(2 * var(--hud-panel-m));
+}
+
+#ui .info.wide > .info-content {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+
+#ui .info.wide > .info-content > .hud-panel-head {
+  grid-column: 1 / -1;
+}
+
+#ui .info.wide > .info-content > .hud-screen {
+  grid-area: 2 / 1 / 3 / -1;
+  height: calc(2 * var(--hud-text-m) * 1.25 + 2 * var(--hud-screen-pad-y));
+}
+
+#ui .info.wide .info-body {
+  display: contents;
+}
+
+#ui .info.wide .info-draw {
+  grid-area: 3 / 1;
+  min-height: 0;
+}
+
+#ui .info.wide .info-column {
+  grid-area: 3 / 2;
+  min-height: 0;
+}
+
+#ui .info.wide .hitcard {
+  height: 100%;
+}
+
+#ui .info.wide > .info-content > .hud-controls {
+  grid-area: 4 / 1 / 5 / -1;
+}
+
 #ui .info .info-zoom {
-  position: absolute;
   right: var(--hud-screen-pad-x);
   bottom: var(--hud-screen-pad-y);
-  z-index: var(--z-hud);
-  display: flex;
-  gap: var(--space-2);
-}
-
-#ui .info .info-zoom > .screen-btn {
-  width: var(--btn-h-s);
-  padding: 0;
-  display: grid;
-  place-items: center;
-}
-
-#ui .info .info-zoom .icon {
-  width: var(--icon-s);
-  height: var(--icon-s);
 }
 
 #ui .info :is(.info-content > .hud-screen, .info-draw, .hitcard) {
@@ -1901,4 +1900,8 @@
 :is(#ui, #overlay) :is(.hud-tray, .hud-panel, .hud-frame, .game-menu [role=menu], .action, .weapons-plate, .drive-plate, .stats-plate, .keys-plate) :is(.plate-label, .hud-panel-title, .menu-label, .hud-engraved, .stat-icon, .stat-unit):not(:is(.hud-screen, .tray-window) *) {
   color: var(--hud-print-coal);
   text-shadow: var(--hud-print-coal-edge);
+}
+
+#ui.no-blur .gun-screen {
+  filter: none;
 }

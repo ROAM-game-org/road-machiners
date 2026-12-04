@@ -10,7 +10,7 @@ import {
 } from "../phys/drive";
 import type { TurnClock } from "./render/hazards";
 import { fitsBody, frameAt, type VehicleFrame } from "../phys/frames";
-import { joinTurn, postLabel, SentObstacles,withTail, type LiveSight, type PreparedTurn, type Tail, type TerrainRequest, type IdleFailure, type TerrainReady, type TurnRequest, type TurnResponse } from "../phys/turn";
+import { joinTurn, postLabel, wallClock, SentObstacles,withTail, type LiveSight, type PreparedTurn, type Tail, type TerrainRequest, type IdleFailure, type TerrainReady, type TurnRequest, type TurnResponse } from "../phys/turn";
 import { CONFIG, steppedSpeedIndex } from "../config";
 import { PHYSICS } from "../data/physics";
 import type { QuestLanguage } from "../data/quests";
@@ -47,6 +47,10 @@ export function nextSightSample(live: LiveVision, step: number): number | null {
 const STEP_MS = 1000 / PHYSICS.stepsPerSecond;
 const END_SLACK_MS = 1e-6;
 export const MOVE_MS = TURN_STEPS * STEP_MS;
+
+export function stepShownMs(step: number): number {
+  return (step + 1) * STEP_MS;
+}
 
 export function lightTurnOf(world: World, a: Playback | null): number {
   return a ? world.turn - 1 + Math.min(1, a.elapsed / MOVE_MS) : world.turn;
@@ -231,6 +235,7 @@ export class Travel {
   private speedIndex = 0;
   private pressedAt: number | null = null;
   private requested = false;
+  private stepped = false;
   private autoHalted = false;
   private autoPress = false;
   private tapHalts = false;
@@ -262,16 +267,17 @@ export class Travel {
     return step;
   }
 
-  pressTurn(playing: boolean, world: World): boolean {
+  pressTurn(playing: boolean, world: World): { step: boolean; queues: boolean } {
     if (autoRuns(world)) {
-      if (this.pressedAt !== null) return false;
+      if (this.pressedAt !== null) return { step: false, queues: false };
       this.tapHalts = !this.autoHalted;
       this.autoHalted = false;
       this.autoPress = true;
       this.pressedAt = performance.now();
-      return false;
+      return { step: false, queues: false };
     }
-    return this.press(performance.now(), playing, followsOrder(world));
+    const queues = playing && this.stepped;
+    return { step: this.press(performance.now(), playing, followsOrder(world)), queues };
   }
 
   autoAllowed(world: World): boolean {
@@ -351,6 +357,7 @@ export class Travel {
   }
 
   request(world: World, drive: DriveSnapshot): void {
+    this.stepped = !this.automatic && !autoRuns(world);
     this.requested = true;
     this.turns.prepare(world, drive);
   }
@@ -381,6 +388,7 @@ export class Travel {
   private takePrepared(world: World, now: number): PreparedTurn | null {
     const prepared = this.turns.take(world);
     if (!prepared) return null;
+    if (!this.requested) this.stepped = false;
     if (!this.requested && overshoots(world, prepared.world)) {
       this.pause();
       return null;
@@ -639,9 +647,11 @@ export class TurnPreparation {
     if (response.id === this.warmId) return mergePerf({ "turn-warm": response.perf.turn });
     this.lastRouteMs = routeMsOf(response.perf);
     mergePerf(response.perf);
+    record("turn-reply", wallClock() - response.sentAt);
     if (this.pending?.id !== response.id) return;
     this.notePrep(performance.now() - this.pending.postedAt);
-    this.pending.ready = joinTurn(response.turn, response.obstacles, this.pending.before);
+    const before = this.pending.before;
+    this.pending.ready = timed("turn-decode", () => joinTurn(response.turn, response.obstacles, before));
   }
 
   private finish(id: number | null): void {

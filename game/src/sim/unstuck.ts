@@ -1,6 +1,7 @@
 import { RULES } from '../data/rules';
 import { inCombat } from './combat';
 import { playerVehicle } from './damage';
+import { onLine } from './harpoon';
 import { gatesShut } from './outpost-gates';
 import { setDown } from './steering';
 import { isTowing } from './tow';
@@ -21,7 +22,7 @@ export function unstuckBlock(world: World): UnstuckBlock | null {
   const me = playerVehicle(world);
   if (inCombat(world, me) && !held(me)) return 'combat';
   if (isTowing(world, me.id)) return 'towing';
-  if (world.lines.some((line) => line.from === me.id || line.to === me.id)) return 'harpoon';
+  if (onLine(world, me.id)) return 'harpoon';
   return null;
 }
 

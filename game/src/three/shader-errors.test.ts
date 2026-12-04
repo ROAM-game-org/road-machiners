@@ -65,20 +65,36 @@ describe('failLoudOnShaderError', () => {
 function warmupRenderer() {
   const programs = new WeakMap<THREE.Material, { currentProgram?: object }>();
   const drawn: boolean[] = [];
-  let finish: () => void = () => {};
+  let waiting: (() => void)[] = [];
   const renderer = {
+    ...targetSwitch(),
     debug: { onShaderError: null },
+    info: { programs: [] },
     properties: { get: (m: THREE.Material) => programs.get(m) ?? programs.set(m, {}).get(m)! },
     compileAsync: (o: THREE.Mesh) => {
       programs.get(o.material as THREE.Material)!.currentProgram = {};
-      return new Promise<void>((resolve) => (finish = resolve));
+      return new Promise<void>((resolve) => waiting.push(resolve));
     },
     render: (scene: THREE.Scene) => drawn.push(scene.children[0].visible),
     getSize: (target: THREE.Vector2) => target.copy(size),
   };
   const size = new THREE.Vector2(800, 600);
-  return { renderer: renderer as unknown as THREE.WebGLRenderer, drawn, size, finish: () => finish() };
+  const finish = () => {
+    for (const resolve of waiting) resolve();
+    waiting = [];
+  };
+  return { renderer: renderer as unknown as THREE.WebGLRenderer, drawn, size, finish };
 }
+
+function targetSwitch() {
+  let target: THREE.WebGLRenderTarget | null = null;
+  return {
+    getRenderTarget: () => target,
+    setRenderTarget: (next: THREE.WebGLRenderTarget | null) => (target = next),
+  };
+}
+
+const compilesSettle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 function sceneWith(mesh: THREE.Mesh): THREE.Scene {
   const scene = new THREE.Scene();
@@ -100,18 +116,21 @@ describe('ShaderWarmup', () => {
     expect(drawn).toEqual([false, false]);
     expect(mesh.visible).toBe(true);
     finish();
-    await Promise.resolve();
+    await compilesSettle();
     warmup.render(false);
     expect(drawn).toEqual([false, false, true]);
   });
 
-  it('compiles a material once even when three leaves it without a program', async () => {
-    let compiles = 0;
+  it('compiles a material once for the screen and once for a render target, even when three leaves it without a program', async () => {
+    const outputs: (THREE.WebGLRenderTarget | null)[] = [];
+    const targets = targetSwitch();
     const renderer = {
+      ...targets,
       debug: { onShaderError: null },
+      info: { programs: [] },
       properties: { get: () => ({}) },
       compileAsync: () => {
-        compiles++;
+        outputs.push(targets.getRenderTarget());
         return Promise.resolve();
       },
       render: () => {},
@@ -119,10 +138,39 @@ describe('ShaderWarmup', () => {
     } as unknown as THREE.WebGLRenderer;
     const warmup = new ShaderWarmup(renderer, sceneWith(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())), new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
     warmup.render(false);
-    await Promise.resolve();
+    await compilesSettle();
     warmup.render(false);
     warmup.render(false);
-    expect(compiles).toBe(1);
+    expect(outputs).toHaveLength(2);
+    expect(outputs[0]).toBeNull();
+    expect(outputs[1]).toBeInstanceOf(THREE.WebGLRenderTarget);
+    expect(targets.getRenderTarget()).toBeNull();
+  });
+
+  it('compiles the whole scene for the screen and a render target in the background after a frame that built a program', async () => {
+    const programs: object[] = [];
+    const roots: (THREE.WebGLRenderTarget | null)[] = [];
+    const targets = targetSwitch();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    const scene = sceneWith(mesh);
+    const renderer = {
+      ...targets,
+      debug: { onShaderError: null },
+      info: { programs },
+      properties: { get: () => ({}) },
+      compileAsync: (root: THREE.Object3D) => {
+        if (root === scene) roots.push(targets.getRenderTarget());
+        return Promise.resolve();
+      },
+      render: () => programs.push({}),
+      getSize: (target: THREE.Vector2) => target.set(800, 600),
+    } as unknown as THREE.WebGLRenderer;
+    const warmup = new ShaderWarmup(renderer, scene, new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
+    warmup.render(false);
+    await compilesSettle();
+    expect(roots).toHaveLength(2);
+    expect(roots[0]).toBeNull();
+    expect(roots[1]).toBeInstanceOf(THREE.WebGLRenderTarget);
   });
 
   it('holds an instanced mesh whose material only has the plain shader, since instancing needs its own program', async () => {
@@ -133,14 +181,14 @@ describe('ShaderWarmup', () => {
     const warmup = new ShaderWarmup(renderer, scene, new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
     warmup.render(false);
     finish();
-    await Promise.resolve();
+    await compilesSettle();
     const instanced = new THREE.InstancedMesh(new THREE.BoxGeometry(), material, 2);
     scene.children.unshift(instanced);
     warmup.render(false);
     expect(drawn.at(-1)).toBe(false);
     expect(instanced.visible).toBe(true);
     finish();
-    await Promise.resolve();
+    await compilesSettle();
     warmup.render(false);
     expect(drawn.at(-1)).toBe(true);
   });
@@ -151,7 +199,7 @@ describe('ShaderWarmup', () => {
     const warmup = new ShaderWarmup(renderer, sceneWith(mesh), new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
     warmup.render(false);
     finish();
-    await Promise.resolve();
+    await compilesSettle();
     warmup.render(false);
     expect(drawn.at(-1)).toBe(true);
     mesh.material.needsUpdate = true;
@@ -214,7 +262,7 @@ describe('ShaderWarmup', () => {
     gpu.blackout();
     gpu.recover();
     finish();
-    await Promise.resolve();
+    await compilesSettle();
     expect(warmup.ready(mesh)).toBe(false);
   });
 
@@ -238,7 +286,9 @@ describe('ShaderWarmup', () => {
       const seen: boolean[][] = [];
       const renderer = {
         debug: { onShaderError: null },
+        info: { programs: [] },
         properties: { get: () => ({}) },
+        ...targetSwitch(),
         compileAsync: () => Promise.resolve(),
         render: () => seen.push(shown.map((o) => o.visible)),
         getSize: (target: THREE.Vector2) => target.set(800, 600),
@@ -265,7 +315,7 @@ describe('ShaderWarmup', () => {
       const { renderer } = groupRenderer([group]);
       const warmup = new ShaderWarmup(renderer, scene, new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
       warmup.prepare(group);
-      await Promise.resolve();
+      await compilesSettle();
       warmup.render(false);
       const before = counted.reads();
       warmup.render(false);
@@ -282,12 +332,12 @@ describe('ShaderWarmup', () => {
       const { renderer, seen } = groupRenderer([late]);
       const warmup = new ShaderWarmup(renderer, scene, new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
       warmup.prepare(group);
-      await Promise.resolve();
+      await compilesSettle();
       warmup.render(false);
       group.add(late);
       warmup.render(false);
       expect(seen.at(-1)).toEqual([false]);
-      await Promise.resolve();
+      await compilesSettle();
       warmup.render(false);
       expect(seen.at(-1)).toEqual([true]);
     });
@@ -301,7 +351,7 @@ describe('ShaderWarmup', () => {
       const { renderer, seen } = groupRenderer([kept]);
       const warmup = new ShaderWarmup(renderer, scene, new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
       warmup.prepare(group);
-      await Promise.resolve();
+      await compilesSettle();
       warmup.render(false);
       expect(seen.at(-1)).toEqual([true]);
       group.remove(kept);

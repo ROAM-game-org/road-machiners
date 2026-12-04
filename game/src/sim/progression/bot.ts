@@ -21,11 +21,11 @@ import { isDefeated, isKnockedOut } from '../defeat';
 import { askTopic, callVehicle, canAskTopic, chooseOption, currentOptions, hangUp } from '../dialogue';
 import { type ThreatAnswer } from '../parley';
 import { hashRandom } from '../rng';
-import { affordableBuyCount, basicsRepairCost, buyGood, buyStockPart, buySupply, canRebuild, driveRepairCost, partRepairCost, partTradePrice, getTradePrice, repairBasics, repairCost, repairDrive, repairPart, sellGood, sellPart, serviceRoom, supplyRoom } from '../economy';
+import { affordableBuyCount, basicsRepairCost, buyGood, buyStockPart, buySupply, canRebuild, driveRepairCost, partRepairCost, partTradePrice, getTradePrice, repairBasics, repairCost, repairDrive, repairPart, sellGood, sellPart, serviceRoom, supplyRoom, fillableUnits } from '../economy';
 import { cellKey, corePart, engineCells, findSpot, freeCells, goodsCount, gridOf, isMounted, itemCells, MOUNT_CELLS, mountCellsOf, mountedItems, mountedParts, type Spot } from '../grid';
 import { canStowPart, cargoMassRoom, cargoRoom, getLayoutError, storePart, tradedSpares } from '../inventory';
 import { itemMass } from '../mass';
-import { acceptContract, deliverContract, estimateTurns, shopAt, isLate, shopState, siteOf, spareGoods, type Contract } from '../market';
+import { acceptContract, deliverContract, estimateTurns, shopAt, isLate, isMet, handInSite, shopState, siteOf, spareGoods, type Contract } from '../market';
 import { escortBlocked, heldEscort, type EscortContract } from '../escort-job';
 import { CONTRACTS, shopDef, SHOPS } from '../../data/market';
 import { canLoot, needsSearch, salvageHere, takeAllLoot } from '../locations';
@@ -52,6 +52,7 @@ import { procurerGoal } from './procurer';
 import { fuelForWay, fuelReaches, reachable, SHOP_SITES } from './reach';
 import { searcherGoal, takeSearch } from './searcher';
 import { surveyorGoal as surveyGoal, type SurveyorMoves } from './surveyor';
+import { followedId, followError, followTruck } from '../follow';
 import { driveTo, driveToSite, mountBought, Orders, rearm, replyPick, REPAIR_PARTS, upgradeGear, type BotTurn, type UpgradeStyle } from './orders';
 
 export type Archetype = 'trader' | 'scavenger' | 'fastTrader' | 'hauler' | 'procurer' | 'searcher' | 'surveyor' | 'climber' | 'markov' | 'escort' | 'sprinter';
@@ -152,7 +153,7 @@ function goalOf(world: World, archetype: Exclude<Policy, RoadPolicy>, options: B
 
 
 const ENCOUNTER_REPLIES: Partial<Record<TopicId, LineId>> = {
-  tale: 'goOnThen', salvageTip: 'noThanks', challenge: 'notLookingForTrouble', courierShort: 'noCharge', courierGrudge: 'letsCallItEven',
+  claimBid: 'notSelling', tale: 'goOnThen', salvageTip: 'noThanks', challenge: 'notLookingForTrouble', courierShort: 'noCharge', courierGrudge: 'letsCallItEven',
 };
 const DEFENDER_REPLIES: Partial<Record<TopicId, LineId>> = { ...ENCOUNTER_REPLIES, demand: 'comeAndGetIt', demandCut: 'comeAndGetIt', surrender: 'comeAndGetIt' };
 const REFUSE_TOW: Partial<Record<TopicId, LineId>> = { tow: 'noThanks', towFree: 'noThanks' };
@@ -446,7 +447,7 @@ function serviceHere(o: Orders): void {
   const shop = shopAt(o.world);
   for (const kind of ['fuel', 'supplies'] as const) {
     const room = shop ? serviceRoom(o.world, shop, kind) : supplyRoom(o.world, kind);
-    const n = Math.min(room, Math.floor(o.world.player.money / ECONOMY.supplyPrice[kind]));
+    const n = fillableUnits(o.world.player.money, room, ECONOMY.supplyPrice[kind]);
     if (n > 0) o.run((w) => buySupply(w, kind, n), kind);
   }
   repairAtGarage(o);
@@ -489,6 +490,8 @@ function surveyorGoal(o: Orders): void {
 function haulerGoal(o: Orders): void {
   const held = heldHaul(o.world);
   if (held) return carryHaul(o, held);
+  const finished = o.world.player.contracts.find((c): c is EscortContract => c.kind === 'escort' && isMet(c));
+  if (finished) return reportEscort(o, finished);
   const escort = heldEscort(o.world);
   if (escort) return followClient(o, escort);
   if (!takeHaul(o) && !takeEscort(o) && !trade(o) && !scavenge(o)) checkNextBoard(o);
@@ -520,13 +523,18 @@ function takeHaul(o: Orders): boolean {
   return true;
 }
 
-function followClient(o: Orders, job: EscortContract): void {
-  const client = o.world.vehicles.find((v) => v.id === job.client);
-  if (!client || dist(o.me.pos, client.pos) <= ESCORT_KEEP_GAP) return;
-  driveTo(o, besideStop(o.world, client.pos, vehicleStats(o.world, client).radius));
+function reportEscort(o: Orders, job: EscortContract): void {
+  const site = handInSite(job);
+  if (shopAt(o.world) === site) o.run((w) => deliverContract(w, job.id), 'contracts');
+  else driveToSite(o, siteOf(site));
 }
 
-const ESCORT_KEEP_GAP = 8;
+function followClient(o: Orders, job: EscortContract): void {
+  const client = o.world.vehicles.find((v) => v.id === job.client);
+  if (!client || followedId(o.world) === client.id) return;
+  if (followError(o.world, client.id) === null) return o.run((w) => followTruck(w, client.id));
+  driveTo(o, besideStop(o.world, client.pos, vehicleStats(o.world, client).radius));
+}
 
 function takeEscort(o: Orders): boolean {
   const shop = shopAt(o.world);

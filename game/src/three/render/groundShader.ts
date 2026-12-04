@@ -1,16 +1,17 @@
 import * as THREE from "three";
 import { PHYSICS } from "../../data/physics";
+import { ROAD_CLASSES } from "../../data/roads";
 import { TERRAIN_TYPES } from "../../data/terrain";
 import { EDGE_LOOKS, GROUND_MATERIAL_IDS, groundLooks, groundMaterial, MARK_KINDS, ROAD_PLAIN, ROAD_SAND, TERRAIN_MARGIN, type LookType, type MarkKind, type PaintCanvas } from "../../render/groundPaint";
-import { CENTER_GAP, HALF as WEAR_HALF, LINE_HALF, WEAR_NEUTRAL } from "../../render/highwayWear";
+import { CENTER_GAP, LINE_HALF, WEAR_MAX_HALF, WEAR_NEUTRAL } from "../../render/roadWear";
 import { mix, PAL } from "../../render/palette";
-import { DRAWN_ROAD_HALF, TRACK_FIELD_REACH } from "../../render/roadPaint";
+import { TRACK_FIELD_REACH } from "../../render/roadPaint";
 import type { Site } from "../../sim/sites";
 import type { Terrain } from "../../sim/terrain";
 import { TOWARD_CAMERA } from "./camera";
 import { BLOCK_COUNT_SHIFT, BLOCK_SIDE, BLOCK_SLOTS, groundFieldPieces, TILE_LAYER } from "./groundFields";
 import { CREST_GLSL, landPieces, type CrestUniforms, type Land } from "./groundCrest";
-import { holdGroundDetail } from "./groundDetail";
+import { DRAWN_EDGE_SAMPLES, DRAWN_PEPPER_SPREAD, DRAWN_TUFT_CELL, DRAWN_TUFT_EDGE_SHARE, DRAWN_PEBBLE_CELL, DRAWN_PEBBLE_EDGE_SHARE, DRAWN_STONE_CELL, DRAWN_STONE_EDGE_SHARE, holdGroundDetail, MARK_SAMPLES_GLSL, markIndex } from "./groundDetail";
 import { LANDFORM_GLSL, type LandformUniforms } from "./groundLandform";
 import { INK_CONTRACT } from "./inkPaint";
 import { injectAfter } from "./shaderPatch";
@@ -24,8 +25,6 @@ const TRACK_REACH = TRACK_FIELD_REACH;
 const TRACK_RUT_DEPTHS = [1.4, 2.8];
 const TRACK_RUT_WIDTH = 0.1;
 const TRACK_RUT_BREAK = 7;
-const BAND_FROM = "0.1";
-const BAND_FULL = "0.25";
 const GLASS_PLATE = 2;
 const GLASS_TINT = 0.16;
 const GLASS_SEAM = 0.25;
@@ -41,9 +40,11 @@ const GLASS_BASE = mix(TERRAIN_TYPES.glass.color, PAL.sand[3], 0.07);
 const GLASS_DUST = mix(PAL.glass.top, 0xb9a47c, 0.6);
 const GLASS_SEAM_COLOR = mix(PAL.glass.top, 0xffffff, 0.45);
 const WEAR_YELLOW = mix(0xd9a93a, PAL.sand[3], 0.2);
-const WEAR_RIM_FROM = 0.925;
+const WEAR_RIM_DEPTH = 0.075 * WEAR_MAX_HALF;
 const WEAR_RIM_WANDER = 0.25;
 const WEAR_PAINT_FROM = 0.109;
+const WEAR_MARK_FROM = 0.55;
+const WEAR_MARK_FULL = 0.95;
 const WEAR_SAND_MIX_FROM = 0.765;
 const WEAR_SAND_FULL_FROM = 0.965;
 const WEAR_SAND_MIX = 0.35;
@@ -57,8 +58,15 @@ const DRAWN_FAR_TILES = 8;
 const ROUND_NEAR_TILES = 1;
 const ROUND_FAR_TILES = 2;
 const ROUND_REACH_TILES = 1;
+const DRAWN_ROUND_STEPS = 4;
+const NEAR_SHARE = 0.1;
+const MEANDER_SIZE = 2.5;
+const MEANDER_AMOUNT = 1.5;
+const HALO_WANDER_SIZE = 6;
+const HALO_WANDER_SPILL = 0.08;
+const STRAIGHT_REACH = 2;
+const ROUND_TRUST_SHARE = 0.08;
 const BLOCK_FULL = (1 << (BLOCK_SIDE * BLOCK_SIDE)) - 1;
-const DRAWN_PEPPER_SPREAD = 3;
 const DRAWN_BROAD_MIX = 0.12;
 const DRAWN_PATCH_MIX = 0.05;
 const DRAWN_PATCH_TILES = 24;
@@ -90,10 +98,8 @@ const DRAWN_SHORE_WIDTH = 0.04;
 const DRAWN_CLUMP_SIZE = 3.5;
 const DRAWN_INK_WIDTH = 0.04;
 const DRAWN_TICK_WIDTH = 0.02;
-const DRAWN_TUFT_CELL = 0.5;
 const DRAWN_TUFT_CLUMP = 1.3;
 const DRAWN_TUFT_SHARE = 0.6;
-const DRAWN_TUFT_EDGE_SHARE = 1;
 const DRAWN_TUFT_EDGE_REACH = 3.5;
 const DRAWN_STAND_OVERHANG = 1;
 const DRAWN_ROAD_VERGE = 0.9;
@@ -102,14 +108,10 @@ const DRAWN_BLADE_WIDE = 0.12;
 const DRAWN_BLADE_TALL = 0.45;
 const DRAWN_GRIT_SIZE = 0.35;
 const DRAWN_GRIT_METERS = 0.7;
-const DRAWN_PEBBLE_CELL = 0.8;
 const DRAWN_PEBBLE_SHARE = 0.35;
-const DRAWN_PEBBLE_EDGE_SHARE = 0.8;
 const DRAWN_PEBBLE_TOP = 0.25;
 const DRAWN_PEBBLE_INK = 0.6;
-const DRAWN_STONE_CELL = 1.8;
 const DRAWN_STONE_SHARE = 0.12;
-const DRAWN_STONE_EDGE_SHARE = 0.3;
 const DRAWN_CRACK_CELL = 1.8;
 const DRAWN_CRACK_FINE_CELL = 0.9;
 const DRAWN_PUDDLE_SIZE = 2.2;
@@ -131,22 +133,23 @@ const DRAWN_RISE_RING = 8;
 const DRAWN_RISE_REACH_TILES = 8;
 const DRAWN_EDGE_LINE = 0.8;
 const CACHE_EDGE_PX = 2;
+const DRAWN_MARK_DARK = 0.45;
 const DRAWN_SCRATCH_LONG = 0.6;
 const DRAWN_SCRATCH_ACROSS = 0.07;
 const DRAWN_SCRATCH_SHARE = 0.05;
-const DRAWN_MARK_DARK = 0.45;
+const LANE_LINE_WIDTH = 0.1;
+const LANE_LINE_FROM = 0.0;
+const LANE_LINE_STRETCH = 35;
+const LANE_LINE_WORN = 0.0;
+const LANE_LINE_GRAIN = 0.05;
+const LANE_LINE_PAINT = "0.62, 0.72, 0.85";
+const LANE_LINE_FADE = 0.75;
+const LANE_LINE_AT = ROAD_CLASSES.highway.laneWidth;
+const LANE_DASH_EVERY = 6;
+const LANE_DASH_KEPT = 1.0;
 const ROAD_ALBEDO = "0.186, 0.222, 0.284";
 const EDGE_HANDOVER_TILES = 1;
 export const ASPHALT_MATERIAL = materialId("asphalt");
-const CENTER_LINE_WIDTH = 0.05;
-const CENTER_LINE_FROM = 0.56;
-const CENTER_LINE_STRETCH = 35;
-const CENTER_LINE_WORN = 0.1;
-const CENTER_LINE_GRAIN = 0.05;
-const CENTER_LINE_PAINT = "0.62, 0.72, 0.85";
-const CENTER_LINE_FADE = 0.5;
-const DASH_EVERY = 6;
-const DASH_KEPT = 0.5;
 
 export type LandUniforms = LandformUniforms & CrestUniforms;
 
@@ -172,20 +175,26 @@ export type GroundCacheUniforms = {
   groundCacheReach: THREE.IUniform<number>;
 };
 
-export function* drawnGroundPieces(newMask: () => PaintCanvas, t: Terrain, shelters: readonly Site[], newLandforms: () => THREE.Texture | null): Generator<string, DrawnGround> {
+export function* drawnGroundPieces(newMask: () => PaintCanvas, t: Terrain, shelters: readonly Site[], newLandforms: () => THREE.Texture | null, roadEdgeLine: boolean): Generator<string, DrawnGround> {
   yield "reading the ground looks";
   groundLooks(t);
   const { uniforms: fields, tilesFilled } = yield* groundFieldPieces(newMask, t, shelters);
   yield "painting the landforms";
   const landforms = newLandforms();
   const land = yield* landPieces(t, S);
-  const worn = fields.highwayWear !== undefined;
+  const looks = { roadEdgeLine, driftFromGround: t.atlas.kind === "icarus", landforms: landforms !== null };
   return {
-    uniforms: { ...fields, ...(landforms ? { groundLandforms: { value: landforms } } : {}), ...lookUniforms(), ...materialUniforms(), ...(worn ? wearLook() : {}), drawnDetailPx: { value: Number.NaN } },
+    uniforms: { ...fields, ...(landforms ? { groundLandforms: { value: landforms } } : {}), ...lookUniforms(), ...materialUniforms(), ...wearLook(), drawnDetailPx: { value: Number.NaN }, drawnEdgeSamples: { value: DRAWN_EDGE_SAMPLES }, drawnRoundSteps: { value: DRAWN_ROUND_STEPS } },
     land,
-    header: `#define PAD_COUNT ${fields.padCenters.value.length}\n${worn ? "#define HIGHWAY_WEAR\n" : ""}${landforms ? "#define GROUND_LANDFORMS\n" : ""}${GROUND_DECLARATIONS}`,
-    key: `|roads${worn ? "|wear" : ""}${landforms ? "|landforms" : ""}`, tilesFilled,
+    header: `#define PAD_COUNT ${fields.padCenters.value.length}\n${looks.roadEdgeLine ? "#define ROAD_EDGE_LINE\n" : ""}${looks.driftFromGround ? "#define ROAD_DRIFT_FROM_GROUND\n" : ""}${looks.landforms ? "#define GROUND_LANDFORMS\n" : ""}${GROUND_DECLARATIONS}`,
+    key: groundKey(looks), tilesFilled,
   };
+}
+
+type GroundLooks = { roadEdgeLine: boolean; driftFromGround: boolean; landforms: boolean };
+
+function groundKey(looks: GroundLooks): string {
+  return ["", "roads", ...Object.entries(looks).filter(([, on]) => on).map(([name]) => name)].join("|");
 }
 
 export function drawGround(material: THREE.MeshLambertMaterial, ground: DrawnGround): void {
@@ -303,10 +312,6 @@ function materialId(id: LookType): number {
   return at;
 }
 
-function markIndex(mark: MarkKind): number {
-  return MARK_KINDS.indexOf(mark);
-}
-
 function pickMaterial(table: string): string {
   return `vec3(${table}[block.ids.x], ${table}[block.ids.y], ${table}[block.ids.z])`;
 }
@@ -381,6 +386,8 @@ uniform float drawnFarMarks;
 uniform float drawnEdgeShadowAmount;
 uniform float drawnEdgeShadowWidth;
 uniform float drawnDetailPx;
+uniform int drawnEdgeSamples;
+uniform int drawnRoundSteps;
 uniform vec3 drawnBroadTint;
 uniform vec3 drawnFarTint;
 uniform float drawnEdgeWobble;
@@ -392,8 +399,7 @@ uniform float drawnHaloAmount;
 uniform float drawnEdgeSoft;
 `;
 
-const WEAR_FUNCTIONS = `#ifdef HIGHWAY_WEAR
-uniform sampler2D highwayWear;
+const WEAR_FUNCTIONS = `uniform sampler2D roadWear;
 uniform float wearBaseLuma;
 uniform vec3 wearYellow;
 uniform vec3 wearSand;
@@ -401,15 +407,14 @@ float wearStep(float value, float edge) {
   float soft = max(fwidth(value), 0.0001) * ${WEAR_EDGE_AA};
   return smoothstep(edge - soft, edge + soft, value);
 }
-float wearAcross(vec4 wear) {
-  return (wear.b - 0.5) * 2.0 * ${WEAR_HALF.toFixed(2)};
+float wearMarkWeight(vec4 wear) {
+  return smoothstep(${WEAR_MARK_FROM.toFixed(2)}, ${WEAR_MARK_FULL.toFixed(2)}, wear.b);
 }
-vec3 wearPaint(vec3 color, vec4 wear, float wander) {
-  float across = wearAcross(wear);
+vec3 wearPaint(vec3 color, vec4 wear, float across, float wander) {
   float soft = max(fwidth(across), 0.0001) * ${WEAR_EDGE_AA};
   float stripe = 1.0 - smoothstep(${LINE_HALF.toFixed(2)} - soft, ${LINE_HALF.toFixed(2)} + soft, abs(abs(across) - ${CENTER_GAP.toFixed(2)}));
   vec3 paintShade = vec3(0.82 + 0.18 * wander);
-  return mix(color, wearYellow * paintShade, stripe * wearStep(wear.r, ${WEAR_PAINT_FROM}));
+  return mix(color, wearYellow * paintShade, stripe * wearMarkWeight(wear) * wearStep(wear.r, ${WEAR_PAINT_FROM}));
 }
 vec3 wearPatch(vec3 color, vec4 wear) {
   float field = wear.a - ${(WEAR_NEUTRAL / 255).toFixed(5)};
@@ -417,21 +422,23 @@ vec3 wearPatch(vec3 color, vec4 wear) {
   float light = wearStep(field, ${WEAR_PATCH_EDGE.toFixed(5)});
   return color * mix(1.0, ${WEAR_DARK}, dark) * mix(1.0, ${WEAR_LIGHT}, light);
 }
-vec3 wearSandOver(vec3 color, vec4 wear, float wander) {
-  vec3 sand = wearSand * (0.92 + 0.12 * wander);
+vec3 wearSandOver(vec3 color, vec4 wear, vec3 sandBase, float wander) {
+  vec3 sand = sandBase * (0.92 + 0.12 * wander);
   color = mix(color, sand, ${WEAR_SAND_MIX} * wearStep(wear.g, ${WEAR_SAND_MIX_FROM}));
   return mix(color, sand, wearStep(wear.g, ${WEAR_SAND_FULL_FROM}));
 }
-vec3 wearRim(vec3 color, vec4 wear, float wander) {
-  float edge = ${WEAR_RIM_FROM} + (wander - 0.5) * ${WEAR_RIM_WANDER} / ${WEAR_HALF.toFixed(2)};
-  vec3 sand = wearSand * (0.92 + 0.12 * wander);
-  return mix(color, sand, wearStep(abs(wear.b - 0.5) * 2.0, edge));
+vec3 wearRim(vec3 color, float signedEdge, vec3 sandBase, float wander) {
+  float edge = -${WEAR_RIM_DEPTH.toFixed(3)} + (wander - 0.5) * ${WEAR_RIM_WANDER};
+  vec3 sand = sandBase * (0.92 + 0.12 * wander);
+  return mix(color, sand, wearStep(signedEdge, edge));
 }
-#endif
 `;
 
 const NOISE = `float noiseHash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+  ivec2 c = ivec2(p);
+  uint h = uint(c.x) * 374761393u + uint(c.y) * 668265263u;
+  h = (h ^ (h >> 13u)) * 1274126177u;
+  return float((h ^ (h >> 16u)) >> 8u) / 16777216.0;
 }
 float valueNoise(vec2 p) {
   vec2 i = floor(p);
@@ -444,8 +451,9 @@ float markHash(vec2 p) {
 }
 `;
 
-const MATERIAL_BORDERS = `struct DrawnBorder { int lo; int hi; float toward; float wave; float pepper; float spill; vec3 spillColor; };
+const MATERIAL_BORDERS = `struct DrawnBorder { int own; int across; float toward; ivec3 ids; vec3 near; vec3 gaps; float wave; float pepper; float spill; vec3 spillColor; };
 struct DrawnBlock { ivec3 ids; ivec3 masks; };
+struct DrawnSlots { ivec3 ids; vec3 shares; vec3 gradX; vec3 gradY; float wave; float pepper; float spill; vec3 spillColor; };
 float drawnLuminance(float lightness) {
   float f = (lightness + 16.0) / 116.0;
   return f * f * f;
@@ -501,42 +509,49 @@ vec4 drawnSplineSlopes(float f) {
   float g = 1.0 - f;
   return vec4(-0.5 * g * g, 1.5 * f * f - 2.0 * f, -1.5 * f * f + f + 0.5, 0.5 * f * f);
 }
-float drawnPairFieldOfTiles(vec2 tile, int here, int there) {
+vec3 drawnSharesOfTiles(vec2 tile, ivec3 ids) {
   vec2 first = floor(tile - 0.5) - 1.0;
   vec2 f = tile - 0.5 - floor(tile - 0.5);
   vec4 wx = drawnSplineWeights(f.x);
   vec4 wy = drawnSplineWeights(f.y);
-  float field = 0.0;
+  vec3 shares = vec3(0.0);
   for (int j = 0; j < 4; j++)
     for (int i = 0; i < 4; i++) {
       int id = drawnMaterialAt(first + vec2(float(i), float(j)) + 0.5);
-      field += (id == here ? 1.0 : (id == there ? -1.0 : 0.0)) * wx[i] * wy[j];
+      shares += vec3(equal(ids, ivec3(id))) * wx[i] * wy[j];
     }
-  return field;
+  return shares;
 }
-float drawnPairField(vec2 tile, int here, int there) {
+vec3 drawnSharesAt(vec2 tile, ivec3 ids) {
   DrawnBlock block;
-  if (!drawnBlockAt(tile, block)) return drawnPairFieldOfTiles(tile, here, there);
+  if (!drawnBlockAt(tile, block)) return drawnSharesOfTiles(tile, ids);
   vec2 f = tile - 0.5 - floor(tile - 0.5);
   vec4 wx = drawnSplineWeights(f.x);
   vec4 wy = drawnSplineWeights(f.y);
-  float field = 0.0;
-  for (int slot = 0; slot < ${BLOCK_SLOTS}; slot++) {
-    float side = block.ids[slot] == here ? 1.0 : (block.ids[slot] == there ? -1.0 : 0.0);
-    field += side * drawnMaskShare(block.masks[slot], wx, wy);
-  }
-  return field;
+  vec3 shares = vec3(0.0);
+  for (int slot = 0; slot < ${BLOCK_SLOTS}; slot++)
+    shares += vec3(equal(ids, ivec3(block.ids[slot]))) * drawnMaskShare(block.masks[slot], wx, wy);
+  return shares;
 }
-float drawnRoundedDistance(vec2 tile, int here, int there, float field, vec2 slope) {
-  float speed = max(length(slope), 0.0001);
-  float narrow = field / speed;
-  float share = min(drawnMaterialRound[here], drawnMaterialRound[there]);
-  if (share <= 0.0) return narrow;
+vec3 drawnNearWeights(vec3 shares, ivec3 ids, int ownSlot) {
+  vec3 live = vec3(ownSlot != 0 && ids.x >= 0 ? 1.0 : 0.0, ownSlot != 1 && ids.y >= 0 ? 1.0 : 0.0, ownSlot != 2 && ids.z >= 0 ? 1.0 : 0.0);
+  float best = max(max(live.x * shares.x, live.y * shares.y), live.z * shares.z);
+  vec3 weights = live * smoothstep(0.0, ${NEAR_SHARE.toFixed(2)}, shares - best + ${NEAR_SHARE.toFixed(2)}) * smoothstep(0.0, 0.02, shares);
+  return weights / max(weights.x + weights.y + weights.z, 0.00001);
+}
+vec3 drawnRoundedShares(vec2 tile, ivec3 ids, vec3 shares, vec2 slope, float speed) {
+  vec3 roundness = vec3(drawnMaterialRound[max(ids.x, 0)], drawnMaterialRound[max(ids.y, 0)], drawnMaterialRound[max(ids.z, 0)]);
+  float rounding = 1.0 - min(1.0, ${STRAIGHT_REACH.toFixed(1)} * dot(shares, vec3(1.0) - roundness));
+  if (rounding <= 0.0) return shares;
   vec2 along = vec2(-slope.y, slope.x) / speed;
-  float inner = drawnPairField(tile + along * ${ROUND_NEAR_TILES.toFixed(1)}, here, there) + drawnPairField(tile - along * ${ROUND_NEAR_TILES.toFixed(1)}, here, there);
-  float outer = drawnPairField(tile + along * ${ROUND_FAR_TILES.toFixed(1)}, here, there) + drawnPairField(tile - along * ${ROUND_FAR_TILES.toFixed(1)}, here, there);
-  float smoothed = (3.0 * field + 2.0 * inner + outer) / 9.0 / speed;
-  return narrow + share * clamp(smoothed - narrow, -${ROUND_REACH_TILES.toFixed(1)}, ${ROUND_REACH_TILES.toFixed(1)});
+  vec3 around = vec3(0.0);
+  for (int tap = 0; tap < drawnRoundSteps; tap++) {
+    float offset = (tap < 2 ? ${ROUND_NEAR_TILES.toFixed(1)} : ${ROUND_FAR_TILES.toFixed(1)}) * (tap % 2 == 0 ? 1.0 : -1.0);
+    around += (tap < 2 ? 2.0 : 1.0) * drawnSharesAt(tile + along * offset, ids);
+  }
+  vec3 smoothed = (3.0 * shares + around) / 9.0;
+  float reach = 0.5 * ${ROUND_REACH_TILES.toFixed(1)} * speed;
+  return shares + rounding * smoothstep(0.0, ${ROUND_TRUST_SHARE.toFixed(2)}, shares) * clamp(smoothed - shares, -reach, reach);
 }
 vec4 drawnEdgeTraitsOfTiles(vec2 tile) {
   vec2 first = floor(tile - 0.5) - 1.0;
@@ -560,7 +575,29 @@ vec4 drawnEdgeTraits(vec2 tile) {
   vec3 shares = vec3(drawnMaskShare(block.masks.x, wx, wy), drawnMaskShare(block.masks.y, wx, wy), drawnMaskShare(block.masks.z, wx, wy));
   return vec4(dot(shares, ${pickMaterial("drawnMaterialWave")}), dot(shares, ${pickMaterial("drawnMaterialPepper")}), dot(shares, ${pickMaterial("drawnMaterialFine")}), dot(shares, ${pickMaterial("drawnMaterialGrit")}));
 }
-DrawnBorder drawnBorderOfTiles(vec2 tile) {
+DrawnBorder drawnBorderOfSlots(vec2 tile, ivec3 ids, vec3 shares, vec3 gradX, vec3 gradY, float wave, float pepper, float spill, vec3 spillColor) {
+  vec3 live = vec3(ids.x >= 0 ? 1.0 : 0.0, ids.y >= 0 ? 1.0 : 0.0, ids.z >= 0 ? 1.0 : 0.0);
+  vec3 level = shares * live;
+  int top = level.x >= level.y && level.x >= level.z ? 0 : (level.y >= level.z ? 1 : 2);
+  vec3 rivals = drawnNearWeights(level, ids, top);
+  vec3 rivalShares = level * step(0.00001, rivals);
+  if (max(max(rivalShares.x, rivalShares.y), rivalShares.z) <= 0.0) return DrawnBorder(ids[top], ids[top], ${DRAWN_FAR_TILES.toFixed(1)}, ids, vec3(0.0), vec3(${DRAWN_FAR_TILES.toFixed(1)}), wave, pepper, spill, spillColor);
+  vec2 topSlope = vec2(gradX[top], gradY[top]);
+  vec2 slope = rivals.x * (topSlope - vec2(gradX.x, gradY.x)) + rivals.y * (topSlope - vec2(gradX.y, gradY.y)) + rivals.z * (topSlope - vec2(gradX.z, gradY.z));
+  float speed = max(length(slope), 0.0001);
+  vec3 rounded = drawnRoundedShares(tile, ids, level, slope, speed) * live - (1.0 - live) * 10.0;
+  int own = rounded.x >= rounded.y && rounded.x >= rounded.z ? 0 : (rounded.y >= rounded.z ? 1 : 2);
+  vec3 next = drawnNearWeights(rounded, ids, own);
+  vec3 others = rounded - vec3(own == 0 ? 20.0 : 0.0, own == 1 ? 20.0 : 0.0, own == 2 ? 20.0 : 0.0);
+  int across = others.x >= others.y && others.x >= others.z ? 0 : (others.y >= others.z ? 1 : 2);
+  float strongest = others[across];
+  vec3 gaps = vec3(${DRAWN_FAR_TILES.toFixed(1)}) * (1.0 - step(0.00001, next)) + (strongest - rounded) / speed * step(0.00001, next);
+  vec3 kept = max(rounded, 0.0) * live;
+  vec3 slotSpills = vec3(ids.x >= 0 ? drawnMaterialSpill[ids.x] : 0.0, ids.y >= 0 ? drawnMaterialSpill[ids.y] : 0.0, ids.z >= 0 ? drawnMaterialSpill[ids.z] : 0.0);
+  float roundedSpill = spill + dot(kept - level, slotSpills);
+  return DrawnBorder(ids[own], ids[across], (rounded[own] - strongest) / speed, ids, next, gaps, wave, pepper, roundedSpill, spillColor);
+}
+DrawnSlots drawnSlotsOfTiles(vec2 tile) {
   vec2 first = floor(tile - 0.5) - 1.0;
   vec2 f = tile - 0.5 - floor(tile - 0.5);
   vec4 wx = drawnSplineWeights(f.x);
@@ -591,37 +628,33 @@ DrawnBorder drawnBorderOfTiles(vec2 tile) {
       spillColor += leads * drawnMaterialTone(ids[k]);
     }
   spillColor /= max(spillLead, 0.0001);
-  int here = -1;
-  int there = -1;
-  float hereWeight = 0.0;
-  float thereWeight = 0.0;
+  ivec3 lead = ivec3(-1);
+  vec3 leadWeight = vec3(0.0);
   for (int k = 0; k < 16; k++) {
     int id = ids[k];
     float total = totals[id];
-    bool fresh = id != here && id != there;
-    bool top = fresh && total > hereWeight;
-    bool next = fresh && !top && total > thereWeight;
-    there = top ? here : (next ? id : there);
-    thereWeight = top ? hereWeight : (next ? total : thereWeight);
-    here = top ? id : here;
-    hereWeight = top ? total : hereWeight;
+    bool fresh = id != lead.x && id != lead.y && id != lead.z;
+    bool top = fresh && total > leadWeight.x;
+    bool next = fresh && !top && total > leadWeight.y;
+    bool last = fresh && !top && !next && total > leadWeight.z;
+    ivec3 was = lead;
+    vec3 wasWeight = leadWeight;
+    lead = top ? ivec3(id, was.x, was.y) : (next ? ivec3(was.x, id, was.y) : (last ? ivec3(was.x, was.y, id) : was));
+    leadWeight = top ? vec3(total, wasWeight.x, wasWeight.y) : (next ? vec3(wasWeight.x, total, wasWeight.y) : (last ? vec3(wasWeight.x, wasWeight.y, total) : wasWeight));
   }
-  if (there < 0) return DrawnBorder(here, here, ${DRAWN_FAR_TILES.toFixed(1)}, wave, pepper, spill, spillColor);
-  float field = 0.0;
-  vec2 slope = vec2(0.0);
+  vec3 shares = vec3(0.0);
+  vec3 gradX = vec3(0.0);
+  vec3 gradY = vec3(0.0);
   for (int j = 0; j < 4; j++)
     for (int i = 0; i < 4; i++) {
-      int id = ids[j * 4 + i];
-      float side = id == here ? 1.0 : (id == there ? -1.0 : 0.0);
-      field += side * wx[i] * wy[j];
-      slope += side * vec2(sx[i] * wy[j], wx[i] * sy[j]);
+      vec3 hit = vec3(equal(lead, ivec3(ids[j * 4 + i])));
+      shares += hit * wx[i] * wy[j];
+      gradX += hit * sx[i] * wy[j];
+      gradY += hit * wx[i] * sy[j];
     }
-  float dist = drawnRoundedDistance(tile, here, there, field, slope);
-  return DrawnBorder(min(here, there), max(here, there), here < there ? dist : -dist, wave, pepper, spill, spillColor);
+  return DrawnSlots(lead, shares, gradX, gradY, wave, pepper, spill, spillColor);
 }
-DrawnBorder drawnBorderAt(vec2 tile) {
-  DrawnBlock block;
-  if (!drawnBlockAt(tile, block)) return drawnBorderOfTiles(tile);
+DrawnSlots drawnSlotsOfBlock(vec2 tile, DrawnBlock block) {
   vec2 f = tile - 0.5 - floor(tile - 0.5);
   vec4 wx = drawnSplineWeights(f.x);
   vec4 wy = drawnSplineWeights(f.y);
@@ -637,55 +670,59 @@ DrawnBorder drawnBorderAt(vec2 tile) {
   float wave = dot(shares, ${pickMaterial("drawnMaterialWave")});
   float pepper = dot(shares, ${pickMaterial("drawnMaterialPepper")});
   float spill = dot(shares, spills);
-  int here = -1;
-  int there = -1;
-  vec3 hereSpread = vec3(0.0);
-  vec3 thereSpread = vec3(0.0);
-  for (int slot = 0; slot < ${BLOCK_SLOTS}; slot++) {
-    vec3 spread = slot == 0 ? spread0 : (slot == 1 ? spread1 : spread2);
-    bool top = spread.x > hereSpread.x;
-    bool next = !top && spread.x > thereSpread.x;
-    there = top ? here : (next ? block.ids[slot] : there);
-    thereSpread = top ? hereSpread : (next ? spread : thereSpread);
-    here = top ? block.ids[slot] : here;
-    hereSpread = top ? spread : hereSpread;
-  }
-  if (there < 0) return DrawnBorder(here, here, ${DRAWN_FAR_TILES.toFixed(1)}, wave, pepper, spill, spillColor);
-  float dist = drawnRoundedDistance(tile, here, there, hereSpread.x - thereSpread.x, hereSpread.yz - thereSpread.yz);
-  return DrawnBorder(min(here, there), max(here, there), here < there ? dist : -dist, wave, pepper, spill, spillColor);
+  ivec3 slots = ivec3(block.ids.x, block.ids.y == block.ids.x ? -1 : block.ids.y, block.ids.z == block.ids.x || block.ids.z == block.ids.y ? -1 : block.ids.z);
+  return DrawnSlots(slots, shares, vec3(spread0.y, spread1.y, spread2.y), vec3(spread0.z, spread1.z, spread2.z), wave, pepper, spill, spillColor);
+}
+DrawnBorder drawnBorderAt(vec2 tile) {
+  DrawnBlock block;
+  DrawnSlots found;
+  if (drawnBlockAt(tile, block)) found = drawnSlotsOfBlock(tile, block);
+  else found = drawnSlotsOfTiles(tile);
+  return drawnBorderOfSlots(tile, found.ids, found.shares, found.gradX, found.gradY, found.wave, found.pepper, found.spill, found.spillColor);
 }
 float drawnStreakAt(vec2 at) {
   vec2 wind = vec2(dot(at, vec2(${DRAWN_WIND.x.toFixed(3)}, ${DRAWN_WIND.y.toFixed(3)})), dot(at, vec2(${(-DRAWN_WIND.y).toFixed(3)}, ${DRAWN_WIND.x.toFixed(3)})));
   return (valueNoise(wind / vec2(${DRAWN_STREAK_LONG.toFixed(1)}, ${DRAWN_STREAK_WIDE.toFixed(1)})) - 0.5) * ${DRAWN_STREAK_MIX.toFixed(2)};
 }
-float drawnHalo(DrawnBorder edge, int own, float streak, float crumb, float aa, out float past) {
+float drawnHaloWander(vec2 at, float px) {
+  float broad = (valueNoise(at / ${HALO_WANDER_SIZE.toFixed(1)} + 61.0) - 0.5) * 2.0 * ${HALO_WANDER_SPILL.toFixed(3)};
+  float fine = (valueNoise(at / ${(HALO_WANDER_SIZE / 3).toFixed(2)} + 67.0) - 0.5) * 2.0 * ${(HALO_WANDER_SPILL / 3).toFixed(3)};
+  return (broad + fine) * (1.0 - smoothstep(0.3, 0.6, px));
+}
+float drawnHalo(DrawnBorder edge, int own, float streak, float crumb, float wander, float aa, out float past) {
   float excess = (edge.spill - drawnMaterialSpill[own]) * drawnHaloAmount * (1.0 - drawnMaterialPepper[own]);
-  past = excess + streak * smoothstep(0.0, ${DRAWN_HALO_EDGE.toFixed(2)}, excess) - ${DRAWN_HALO_EDGE.toFixed(2)} + crumb * drawnMaterialGrit[own];
+  past = excess + streak * smoothstep(0.0, ${DRAWN_HALO_EDGE.toFixed(2)}, excess) - ${DRAWN_HALO_EDGE.toFixed(2)} + crumb * drawnMaterialGrit[own] + wander * smoothstep(0.0, ${DRAWN_HALO_EDGE.toFixed(2)}, excess);
   float depth = clamp(past / ${(0.5 - DRAWN_HALO_EDGE).toFixed(2)}, 0.0, 1.0);
   float depthAa = fwidth(depth) + 0.001;
   return smoothstep(-aa, aa, past) * mix(${DRAWN_HALO_RIM_MIX.toFixed(2)}, ${DRAWN_HALO_CORE_MIX.toFixed(2)}, smoothstep(0.5 - depthAa, 0.5 + depthAa, depth));
 }
-float drawnHaloMeters(float past, float pxMeters, bool samePair) {
-  float slope = fwidth(past);
-  return samePair ? past / max(slope, 0.0001) * pxMeters : -${DRAWN_FAR_TILES.toFixed(1)} * facetSide;
+float drawnHaloMeters(float past, float slope, float pxMeters) {
+  return past / max(slope, 0.0001) * pxMeters;
 }
-float drawnEdgeShadow(DrawnBorder edge, float towardMeters, float loHaloMeters, float hiHaloMeters, float aaMeters) {
-  float rise = drawnMaterialStand[edge.hi] - drawnMaterialStand[edge.lo];
-  if (rise == 0.0 || drawnEdgeShadowAmount <= 0.0) return 0.0;
-  bool hiStands = rise > 0.0;
-  float intoLow = hiStands ? towardMeters : -towardMeters;
-  float tallHalo = hiStands ? hiHaloMeters : loHaloMeters;
-  float lowHalo = hiStands ? loHaloMeters : hiHaloMeters;
-  float depth = min(max(intoLow, tallHalo), -lowHalo);
+float drawnSideOf(int own, int other) {
+  return own < other ? 1.0 : -1.0;
+}
+float drawnEdgeShadow(DrawnBorder edge, float noise, float ownHaloMeters, float aaMeters) {
+  if (drawnEdgeShadowAmount <= 0.0) return 0.0;
+  float shaded = 0.0;
+  for (int k = 0; k < ${BLOCK_SLOTS}; k++) {
+    if (edge.near[k] > 0.0) {
+      float rise = drawnMaterialStand[edge.ids[k]] - drawnMaterialStand[edge.own];
+      float away = (edge.toward + edge.gaps[k] + drawnSideOf(edge.own, edge.ids[k]) * noise) * facetSide;
+      float depth = rise > 0.0 ? min(away, -ownHaloMeters) : -away;
+      float band = smoothstep(-aaMeters, aaMeters, depth) * (1.0 - smoothstep(0.0, drawnEdgeShadowWidth + aaMeters, depth));
+      shaded += edge.near[k] * band * min(abs(rise), 1.0);
+    }
+  }
   float seen = smoothstep(${EDGE_SHADOW_FADE_PX.toFixed(2)}, ${(2 * EDGE_SHADOW_FADE_PX).toFixed(2)}, drawnEdgeShadowWidth / drawnDetailPx);
-  float band = smoothstep(-aaMeters, aaMeters, depth) * (1.0 - smoothstep(0.0, drawnEdgeShadowWidth + aaMeters, depth));
-  return band * min(abs(rise), 1.0) * drawnEdgeShadowAmount * seen;
+  return shaded * drawnEdgeShadowAmount * seen;
 }
 vec2 drawnWarpAt(float wave, float fineShare, vec2 at) {
   vec2 broad = vec2(valueNoise(at / drawnWaveSize), valueNoise(at / drawnWaveSize + 7.0)) - 0.5;
   vec2 fine = vec2(0.0);
   if (fineShare > 0.0) fine = vec2(valueNoise(at / ${DRAWN_FINE_WAVE_SIZE.toFixed(1)} + 23.0), valueNoise(at / ${DRAWN_FINE_WAVE_SIZE.toFixed(1)} + 31.0)) - 0.5;
-  return (broad + fine * fineShare * ${DRAWN_FINE_WAVE_SHARE.toFixed(2)}) * 1.4 * drawnEdgeWobble * wave * facetSide;
+  vec2 meander = vec2(valueNoise(at / (drawnWaveSize * ${MEANDER_SIZE.toFixed(1)}) + 13.0), valueNoise(at / (drawnWaveSize * ${MEANDER_SIZE.toFixed(1)}) + 19.0)) - 0.5;
+  return (broad + fine * fineShare * ${DRAWN_FINE_WAVE_SHARE.toFixed(2)} + meander * ${MEANDER_AMOUNT.toFixed(1)}) * 1.4 * drawnEdgeWobble * wave * facetSide;
 }
 vec2 drawnViewFrame(vec2 p) {
   return vec2(dot(p, vec2(${(-TOWARD_CAMERA.y).toFixed(3)}, ${TOWARD_CAMERA.x.toFixed(3)})), dot(p, vec2(${TOWARD_CAMERA.x.toFixed(3)}, ${TOWARD_CAMERA.y.toFixed(3)})));
@@ -803,16 +840,7 @@ float drawnBlade(vec2 f, vec2 root, float lean, float bend, float tall) {
 vec2 drawnFromViewFrame(vec2 q) {
   return q.x * vec2(${(-TOWARD_CAMERA.y).toFixed(3)}, ${TOWARD_CAMERA.x.toFixed(3)}) + q.y * vec2(${TOWARD_CAMERA.x.toFixed(3)}, ${TOWARD_CAMERA.y.toFixed(3)});
 }
-int drawnMarkAt(vec2 at, out float edgeMeters) {
-  vec2 tile = at / facetSide;
-  vec4 rough = drawnEdgeTraits(tile);
-  vec2 warp = rough.x > 0.0 ? drawnWarpAt(rough.x, rough.z, at) : vec2(0.0);
-  DrawnBorder edge = drawnBorderAt((at + warp) / facetSide);
-  float toward = edge.toward + min(rough.y * 2.0, 1.0) * drawnPepperNoise(at, drawnDetailPx) * ${DRAWN_PEPPER_SPREAD.toFixed(1)} + rough.w * drawnGritNoise(at, drawnDetailPx) / facetSide;
-  edgeMeters = abs(toward) * facetSide;
-  return int(drawnMaterialMark[toward > 0.0 ? edge.lo : edge.hi] + 0.5);
-}
-float drawnTufts(vec2 p, float px) {
+${MARK_SAMPLES_GLSL}float drawnTufts(vec2 p, float px, int mark, float edgeMeters) {
   vec2 q = drawnViewFrame(p) / ${DRAWN_TUFT_CELL.toFixed(2)};
   vec2 c = floor(q);
   vec2 f = q - c;
@@ -820,8 +848,7 @@ float drawnTufts(vec2 p, float px) {
   if (pick > ${DRAWN_TUFT_EDGE_SHARE.toFixed(2)}) return 0.0;
   vec2 root = vec2(0.3 + 0.4 * markHash(c + 43.0), 0.9);
   vec2 rootAt = drawnFromViewFrame((c + root) * ${DRAWN_TUFT_CELL.toFixed(2)});
-  float edgeMeters;
-  if (drawnMarkAt(rootAt, edgeMeters) !=${markIndex("tufts")}) return 0.0;
+  if (mark != ${markIndex("tufts")}) return 0.0;
   float clumps = smoothstep(0.5, 0.72, valueNoise(rootAt / ${DRAWN_TUFT_CLUMP.toFixed(1)} + 61.0));
   float edge = 1.0 - smoothstep(${(DRAWN_TUFT_EDGE_REACH / 4).toFixed(2)}, ${DRAWN_TUFT_EDGE_REACH.toFixed(2)}, edgeMeters);
   float share = max(clumps * ${DRAWN_TUFT_SHARE.toFixed(2)}, edge * ${DRAWN_TUFT_EDGE_SHARE.toFixed(2)});
@@ -830,15 +857,14 @@ float drawnTufts(vec2 p, float px) {
   if (markHash(c + 71.0) < share) near = min(near, drawnBlade(f, root + vec2(markHash(c + 73.0) < 0.5 ? -0.14 : 0.14, -0.04), (markHash(c + 79.0) - 0.5) * 0.3, (markHash(c + 83.0) - 0.5) * 1.0, mix(0.5, 0.75, markHash(c + 89.0))));
   return drawnLine(near * ${DRAWN_TUFT_CELL.toFixed(2)}, ${DRAWN_TICK_WIDTH.toFixed(3)}, px) * (1.0 - smoothstep(${(DRAWN_TUFT_CELL / 4).toFixed(3)}, ${(DRAWN_TUFT_CELL / 2).toFixed(3)}, drawnDetailPx));
 }
-float drawnPebbles(vec2 p, float cell, float seed, float open, float gathered, bool clumped, float px) {
+float drawnPebbles(vec2 p, float cell, float seed, float open, float gathered, bool clumped, float px, int mark, float edgeMeters) {
   vec2 q = drawnViewFrame(p) / cell;
   vec2 c = floor(q);
   float pick = markHash(c + seed);
   if (pick > gathered) return 0.0;
   vec2 center = 0.3 + 0.4 * vec2(markHash(c + seed + 3.1), markHash(c + seed + 5.3));
   vec2 centerAt = drawnFromViewFrame((c + center) * cell);
-  float edgeMeters;
-  if (drawnMarkAt(centerAt, edgeMeters) !=${markIndex("pebbles")}) return 0.0;
+  if (mark != ${markIndex("pebbles")}) return 0.0;
   float share = mix(open, gathered, drawnBorderNear(edgeMeters)) * (clumped ? drawnClumps(centerAt, 71.0) : 1.0);
   if (pick > share) return 0.0;
   vec2 d = q - c - center;
@@ -847,12 +873,12 @@ float drawnPebbles(vec2 p, float cell, float seed, float open, float gathered, b
   return drawnLine(abs(length(d) - radius) * cell, ${DRAWN_INK_WIDTH.toFixed(3)}, px) * under * (1.0 - smoothstep(cell / 8.0, cell / 4.0, drawnDetailPx));
 }
 bool drawnStandsBy(DrawnBorder edge, int here, int mark, float overhang) {
-  bool beside = int(drawnMaterialMark[edge.lo] + 0.5) == mark || int(drawnMaterialMark[edge.hi] + 0.5) == mark;
+  bool beside = int(drawnMaterialMark[edge.own] + 0.5) == mark || int(drawnMaterialMark[edge.across] + 0.5) == mark;
   return here == mark || (beside && overhang < ${DRAWN_STAND_OVERHANG.toFixed(1)});
 }
-float drawnGravel(vec2 p, float px) {
-  float small = drawnPebbles(p, ${DRAWN_PEBBLE_CELL.toFixed(2)}, 91.0, ${DRAWN_PEBBLE_SHARE.toFixed(2)}, ${DRAWN_PEBBLE_EDGE_SHARE.toFixed(2)}, true, px);
-  float big = drawnPebbles(p, ${DRAWN_STONE_CELL.toFixed(2)}, 99.0, ${DRAWN_STONE_SHARE.toFixed(2)}, ${DRAWN_STONE_EDGE_SHARE.toFixed(2)}, false, px);
+float drawnGravel(vec2 p, float px, ivec2 marks, vec2 edgeMeters) {
+  float small = drawnPebbles(p, ${DRAWN_PEBBLE_CELL.toFixed(2)}, 91.0, ${DRAWN_PEBBLE_SHARE.toFixed(2)}, ${DRAWN_PEBBLE_EDGE_SHARE.toFixed(2)}, true, px, marks.x, edgeMeters.x);
+  float big = drawnPebbles(p, ${DRAWN_STONE_CELL.toFixed(2)}, 99.0, ${DRAWN_STONE_SHARE.toFixed(2)}, ${DRAWN_STONE_EDGE_SHARE.toFixed(2)}, false, px, marks.y, edgeMeters.y);
   return max(small, big);
 }
 float drawnSeams(vec2 p, float px) {
@@ -872,39 +898,40 @@ const BORDER_BODY = `
   vec3 blurredGround = textureLod(map, vMapUv, 2.5).rgb;
   vec2 drawnTileAt = vWorldXZ / facetSide;
   float drawnTilePx = max(length(fwidth(vWorldXZ)), 0.0005) / facetSide;
-  vec4 drawnRough = drawnEdgeTraits(drawnTileAt);
-  vec2 drawnWarp = vec2(0.0);
-  if (drawnRough.x > 0.0) drawnWarp = drawnWarpAt(drawnRough.x, drawnRough.z, vWorldXZ);
-  DrawnBorder drawnEdge = drawnBorderAt((vWorldXZ + drawnWarp) / facetSide);
+  vec4 drawnRough;
+  DrawnBorder drawnEdge;
+  ivec3 drawnSampleMarks;
+  vec3 drawnSampleMeters;
+  drawnEdgeSamplesAt(vWorldXZ, drawnRough, drawnEdge, drawnSampleMarks, drawnSampleMeters);
   float drawnPeppered = min(drawnRough.y * 2.0, 1.0);
   float drawnPepperShift = 0.0;
   if (drawnPeppered > 0.0) drawnPepperShift = drawnPeppered * drawnPepperNoise(vWorldXZ, drawnDetailPx) * ${DRAWN_PEPPER_SPREAD.toFixed(1)};
   float drawnGritMeters = 0.0;
   if (drawnRough.w > 0.0) drawnGritMeters = drawnGritNoise(vWorldXZ, drawnDetailPx);
   drawnPepperShift += drawnRough.w * drawnGritMeters / facetSide;
-  float drawnToward = drawnEdge.toward + drawnPepperShift;
+  float drawnToward = drawnEdge.toward + drawnSideOf(drawnEdge.own, drawnEdge.across) * drawnPepperShift;
   float drawnAa = drawnTilePx + fwidth(drawnPepperShift);
-  float drawnLoSide = smoothstep(-drawnEdgeSoft - drawnAa, drawnEdgeSoft + drawnAa, drawnToward);
+  float drawnOwnSide = smoothstep(-drawnEdgeSoft - drawnAa, drawnEdgeSoft + drawnAa, drawnToward);
   float drawnStreak = 0.0;
-  if (drawnEdge.spill > min(drawnMaterialSpill[drawnEdge.lo], drawnMaterialSpill[drawnEdge.hi])) drawnStreak = drawnStreakAt(vWorldXZ);
+  if (drawnEdge.spill > drawnMaterialSpill[drawnEdge.own]) drawnStreak = drawnStreakAt(vWorldXZ);
   float drawnHaloAa = max(fwidth(drawnEdge.spill * drawnHaloAmount + drawnStreak), 0.0005);
-  float drawnLoHaloPast;
-  float drawnHiHaloPast;
+  float drawnOwnHaloPast;
+  float drawnAcrossHaloPast;
   float drawnPxMeters = drawnTilePx * facetSide;
   float drawnHaloCrumb = drawnGritMeters / drawnPxMeters * drawnHaloAa;
-  float drawnLoHalo = drawnHalo(drawnEdge, drawnEdge.lo, drawnStreak, drawnHaloCrumb, drawnHaloAa, drawnLoHaloPast);
-  float drawnHiHalo = drawnHalo(drawnEdge, drawnEdge.hi, drawnStreak, drawnHaloCrumb, drawnHaloAa, drawnHiHaloPast);
-  bool drawnSamePair = fwidth(float(drawnEdge.lo * ${GROUND_MATERIAL_IDS.length} + drawnEdge.hi)) == 0.0;
-  float drawnLoHaloMeters = drawnHaloMeters(drawnLoHaloPast, drawnPxMeters, drawnSamePair);
-  float drawnHiHaloMeters = drawnHaloMeters(drawnHiHaloPast, drawnPxMeters, drawnSamePair);
-  vec3 drawnLoColor = mix(drawnMaterialTone(drawnEdge.lo), drawnEdge.spillColor, drawnLoHalo);
-  vec3 drawnHiColor = mix(drawnMaterialTone(drawnEdge.hi), drawnEdge.spillColor, drawnHiHalo);
-  diffuseColor.rgb = mix(drawnHiColor, drawnLoColor, drawnLoSide);
-  float drawnSettles = mix(drawnMaterialSettles[drawnEdge.hi], drawnMaterialSettles[drawnEdge.lo], drawnLoSide) * drawnSurroundBlend;
+  float drawnHaloDrift = drawnHaloWander(vWorldXZ, drawnDetailPx);
+  float drawnOwnHalo = drawnHalo(drawnEdge, drawnEdge.own, drawnStreak, drawnHaloCrumb, drawnHaloDrift, drawnHaloAa, drawnOwnHaloPast);
+  float drawnAcrossHalo = drawnHalo(drawnEdge, drawnEdge.across, drawnStreak, drawnHaloCrumb, drawnHaloDrift, drawnHaloAa, drawnAcrossHaloPast);
+  float drawnOwnHaloSlope = fwidth(drawnEdge.spill) * drawnHaloAmount * (1.0 - drawnMaterialPepper[drawnEdge.own]);
+  float drawnOwnHaloMeters = drawnHaloMeters(drawnOwnHaloPast, drawnOwnHaloSlope, drawnPxMeters);
+  vec3 drawnOwnColor = mix(drawnMaterialTone(drawnEdge.own), drawnEdge.spillColor, drawnOwnHalo);
+  vec3 drawnAcrossColor = mix(drawnMaterialTone(drawnEdge.across), drawnEdge.spillColor, drawnAcrossHalo);
+  diffuseColor.rgb = mix(drawnAcrossColor, drawnOwnColor, drawnOwnSide);
+  float drawnSettles = mix(drawnMaterialSettles[drawnEdge.across], drawnMaterialSettles[drawnEdge.own], drawnOwnSide) * drawnSurroundBlend;
   if (drawnSettles > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture(groundSurround, vWorldXZ / groundSurroundMeters).rgb, drawnSettles);
-  diffuseColor.rgb *= 1.0 - drawnEdgeShadow(drawnEdge, drawnToward * facetSide, drawnLoHaloMeters, drawnHiHaloMeters, drawnAa * facetSide);
-  int drawnMaterial = drawnLoSide > 0.5 ? drawnEdge.lo : drawnEdge.hi;
-  float drawnHaloCover = mix(drawnHiHalo, drawnLoHalo, drawnLoSide);
+  diffuseColor.rgb *= 1.0 - drawnEdgeShadow(drawnEdge, drawnPepperShift, drawnOwnHaloMeters, drawnAa * facetSide);
+  int drawnMaterial = drawnOwnSide > 0.5 ? drawnEdge.own : drawnEdge.across;
+  float drawnHaloCover = mix(drawnAcrossHalo, drawnOwnHalo, drawnOwnSide);
   float drawnBroad = valueNoise(drawnTileAt / 7.0) * 0.7 + valueNoise(drawnTileAt / 2.5) * 0.15;
   diffuseColor.rgb = mix(diffuseColor.rgb, drawnBroadTint, drawnBroad * ${DRAWN_BROAD_MIX.toFixed(2)});
   diffuseColor.rgb *= 1.0 + (valueNoise(drawnTileAt / ${DRAWN_PATCH_TILES.toFixed(1)} + 41.5) - 0.5) * 2.0 * ${DRAWN_PATCH_MIX.toFixed(2)};
@@ -952,7 +979,6 @@ const GLASS_BODY = `
 const ROAD_BODY = `
   vec3 roadMaskAt = textureLod(roadMask, (vWorldXZ - roadOrigin) / roadMaskMeters, 0.0).rgb;
   float trackEdge = (roadMaskAt.g * 255.0 - 128.0) / 127.0 * ${TRACK_REACH.toFixed(1)};
-  float bandMask = roadMaskAt.b;
   vec4 roadLook = vec4(textureLod(roadDetail, (vWorldXZ - roadOrigin) / roadDetailMeters, 8.0).rgb, 0.5);
   float roadWander = textureLod(roadTone, (vWorldXZ - roadOrigin) / roadToneMeters, 0.0).r;
   float roadSand = texture(groundTiles, vec3(vWorldXZ / groundTileMeters, ${TILE_LAYER.tiles}.0)).g;
@@ -961,32 +987,20 @@ const ROAD_BODY = `
   float paintedLuma = dot(paintedGround, vec3(0.299, 0.587, 0.114));
   vec3 roadColor = vec3(${ROAD_ALBEDO}) * (0.94 + 0.12 * roadWander) * groundShade;
   vec3 roadFrame = textureLod(roadField, (vWorldXZ / facetSide + 0.5) / heightSide, 0.0).rgb;
-  float centerLineAa = fwidth(roadFrame.z);
-  float centerLine = 1.0 - smoothstep(${CENTER_LINE_WIDTH.toFixed(3)} - centerLineAa, ${CENTER_LINE_WIDTH.toFixed(3)} + centerLineAa, abs(roadFrame.z));
-  float dashId = floor(roadFrame.y / ${DASH_EVERY.toFixed(1)});
-  float dashAt = fract(roadFrame.y / ${DASH_EVERY.toFixed(1)});
-  float dashStart = markHash(vec2(dashId, 13.1)) * 0.45;
-  centerLine *= step(dashStart, dashAt) * step(dashAt, dashStart + 0.12 + 0.4 * markHash(vec2(dashId, 29.3)));
-  centerLine *= step(markHash(vec2(dashId, 5.7)), ${DASH_KEPT.toFixed(2)});
-  centerLine *= 0.45 + 0.55 * markHash(vec2(dashId, 37.9));
-  centerLine *= smoothstep(${CENTER_LINE_FROM.toFixed(2)}, ${CENTER_LINE_FROM.toFixed(2)} + 0.06, valueNoise(vec2(roadFrame.y / ${CENTER_LINE_STRETCH.toFixed(1)}, 21.0)));
-  centerLine *= step(${CENTER_LINE_WORN.toFixed(2)} + 0.35 * valueNoise(vWorldXZ / facetSide / 0.9), markHash(floor(vWorldXZ / facetSide / ${CENTER_LINE_GRAIN.toFixed(3)})));
-  roadColor = mix(roadColor, vec3(${CENTER_LINE_PAINT}) * groundShade, centerLine * ${CENTER_LINE_FADE.toFixed(2)});
   vec3 dirtColor = roadLook.rgb * (0.94 + 0.12 * roadWander) * clamp(paintedLuma / dirtGroundLuma, 0.7, 1.2) * dirtTint;
-  float roadEdge = ${DRAWN_ROAD_HALF.toFixed(2)};
   float roadEdgeAa = fwidth(roadFrame.x) * 1.2;
-  float roadIn = 1.0 - smoothstep(roadEdge - roadEdgeAa, roadEdge + roadEdgeAa, roadFrame.x);
+  float roadIn = 1.0 - smoothstep(-roadEdgeAa, roadEdgeAa, roadFrame.x);
   float trackEdgeAa = max(fwidth(trackEdge), 0.0001) * 1.2;
   float trackIn = 1.0 - smoothstep(-trackEdgeAa, trackEdgeAa, trackEdge);
   float drawnPaved = drawnMaterial == ${ASPHALT_MATERIAL} ? 1.0 : 0.0;
   trackIn *= 1.0 - drawnPaved;
   diffuseColor.rgb = mix(diffuseColor.rgb, dirtColor, trackIn);
-  diffuseColor.rgb = mix(diffuseColor.rgb, roadColor, roadIn);
-  vec2 drawnScratchCell = floor(vec2(roadFrame.y / ${DRAWN_SCRATCH_LONG.toFixed(1)}, roadFrame.z / ${DRAWN_SCRATCH_ACROSS.toFixed(2)}));
-  float drawnScratch = step(markHash(drawnScratchCell + 7.7), ${DRAWN_SCRATCH_SHARE.toFixed(2)}) * (1.0 - smoothstep(0.1, 0.25, abs(fract(roadFrame.z / ${DRAWN_SCRATCH_ACROSS.toFixed(2)}) - 0.5)));
-  diffuseColor.rgb *= 1.0 - ${DRAWN_MARK_DARK.toFixed(2)} * drawnScratch * 0.6 * roadIn;
   inkSurface.road = roadIn;
-  float roadSigned = roadFrame.x - roadEdge;
+#ifdef ROAD_EDGE_LINE
+  float roadSigned = roadFrame.x;
+#else
+  float roadSigned = 10000.0;
+#endif
   float drawnRoadEdge = min(roadSigned, trackEdge);
   float drawnEdgePx = abs(drawnRoadEdge) / max(fwidth(drawnRoadEdge), 0.0001);
   float drawnEdgeStrength = mix(drawnTrackEdge, 1.0, smoothstep(-${EDGE_HANDOVER_TILES.toFixed(1)}, ${EDGE_HANDOVER_TILES.toFixed(1)}, trackEdge - roadSigned));
@@ -1028,8 +1042,8 @@ const MARKS_BODY = `
   float drawnStandShow = drawnFlat * max(drawnOffRoad, drawnRoadVerge);
   float drawnOverhang = abs(drawnToward) * facetSide;
   float drawnStanding = 0.0;
-  if (drawnStandShow > 0.0 && drawnStandsBy(drawnEdge, drawnMark, ${markIndex("tufts")}, drawnOverhang)) drawnStanding = drawnTufts(vWorldXZ, drawnPx) * drawnTuftInk;
-  if (drawnStandShow > 0.0 && drawnStandsBy(drawnEdge, drawnMark, ${markIndex("pebbles")}, drawnOverhang)) drawnStanding = max(drawnStanding, drawnGravel(vWorldXZ, drawnPx) * ${DRAWN_PEBBLE_INK.toFixed(2)});
+  if (drawnStandShow > 0.0 && drawnStandsBy(drawnEdge, drawnMark, ${markIndex("tufts")}, drawnOverhang)) drawnStanding = drawnTufts(vWorldXZ, drawnPx, drawnSampleMarks.x, drawnSampleMeters.x) * drawnTuftInk;
+  if (drawnStandShow > 0.0 && drawnStandsBy(drawnEdge, drawnMark, ${markIndex("pebbles")}, drawnOverhang)) drawnStanding = max(drawnStanding, drawnGravel(vWorldXZ, drawnPx, drawnSampleMarks.yz, drawnSampleMeters.yz) * ${DRAWN_PEBBLE_INK.toFixed(2)});
   diffuseColor.rgb *= 1.0 - ${DRAWN_MARK_DARK.toFixed(2)} * drawnStanding * drawnStandShow;
 `;
 
@@ -1045,23 +1059,41 @@ const RELIEF_BODY = `
 `;
 
 const BAND_BODY = `
-  float bandCover = smoothstep(${BAND_FROM}, ${BAND_FULL}, bandMask);
-#ifdef HIGHWAY_WEAR
+  float bandCover = roadIn * (1.0 - roadMaskAt.r);
   if (bandCover > 0.0) {
-    vec4 wear = texture2D(highwayWear, (vWorldXZ - roadOrigin) / roadMaskMeters);
+    vec4 wear = texture2D(roadWear, (vWorldXZ - roadOrigin) / roadMaskMeters);
     float grain = dot(roadLook.rgb, vec3(0.299, 0.587, 0.114)) / wearBaseLuma;
+#ifdef ROAD_DRIFT_FROM_GROUND
+    vec3 driftSand = blurredGround;
+#else
+    vec3 driftSand = wearSand;
+#endif
     vec3 worn = asphaltColor * (0.94 + 0.12 * roadWander) * (1.0 + (grain - 1.0) * ${WEAR_GRAIN.toFixed(1)});
-    worn = mix(worn, wearSand, ${WEAR_DUST} + 0.1 * roadWander);
+    worn = mix(worn, driftSand, ${WEAR_DUST} + 0.1 * roadWander);
     worn = wearPatch(worn, wear);
+    vec2 drawnScratchCell = floor(vec2(roadFrame.y / ${DRAWN_SCRATCH_LONG.toFixed(1)}, roadFrame.z / ${DRAWN_SCRATCH_ACROSS.toFixed(2)}));
+    float drawnScratch = step(markHash(drawnScratchCell + 7.7), ${DRAWN_SCRATCH_SHARE.toFixed(2)}) * (1.0 - smoothstep(0.1, 0.25, abs(fract(roadFrame.z / ${DRAWN_SCRATCH_ACROSS.toFixed(2)}) - 0.5)));
+    worn *= 1.0 - ${DRAWN_MARK_DARK.toFixed(2)} * drawnScratch * wearMarkWeight(wear);
+    worn *= groundShade;
     worn *= 1.0 - ${DRAWN_MARK_DARK.toFixed(2)} * drawnAsphaltCracks(vWorldXZ, drawnPx);
-    worn = wearPaint(worn, wear, roadWander);
-    worn = wearSandOver(worn, wear, roadWander);
-    worn = wearRim(worn, wear, roadWander);
+    worn = wearPaint(worn, wear, roadFrame.z, roadWander);
+    float laneHalf = abs(roadFrame.z) - roadFrame.x;
+    float laneAa = fwidth(roadFrame.z);
+    float laneLine = (1.0 - smoothstep(${LANE_LINE_WIDTH.toFixed(3)} - laneAa, ${LANE_LINE_WIDTH.toFixed(3)} + laneAa, abs(abs(roadFrame.z) - ${LANE_LINE_AT.toFixed(1)}))) * step(${LANE_LINE_AT.toFixed(1)} + 2.0, laneHalf);
+    float dashId = floor(roadFrame.y / ${LANE_DASH_EVERY.toFixed(1)});
+    float dashAt = fract(roadFrame.y / ${LANE_DASH_EVERY.toFixed(1)});
+    float dashStart = markHash(vec2(dashId, 13.1)) * 0.45;
+    laneLine *= wearMarkWeight(wear);
+    laneLine *= step(dashStart, dashAt) * step(dashAt, dashStart + 0.12 + 0.4 * markHash(vec2(dashId, 29.3)));
+    laneLine *= step(markHash(vec2(dashId, 5.7)), ${LANE_DASH_KEPT.toFixed(2)});
+    laneLine *= 0.45 + 0.55 * markHash(vec2(dashId, 37.9));
+    laneLine *= smoothstep(${LANE_LINE_FROM.toFixed(2)}, ${LANE_LINE_FROM.toFixed(2)} + 0.06, valueNoise(vec2(roadFrame.y / ${LANE_LINE_STRETCH.toFixed(1)}, 21.0)));
+    laneLine *= step(${LANE_LINE_WORN.toFixed(2)} + 0.35 * valueNoise(vWorldXZ / facetSide / 0.9), markHash(floor(vWorldXZ / facetSide / ${LANE_LINE_GRAIN.toFixed(3)})));
+    worn = mix(worn, vec3(${LANE_LINE_PAINT}) * groundShade, laneLine * ${LANE_LINE_FADE.toFixed(2)});
+    worn = wearSandOver(worn, wear, driftSand, roadWander);
+    worn = wearRim(worn, roadFrame.x, driftSand, roadWander);
     diffuseColor.rgb = mix(diffuseColor.rgb, worn, bandCover);
   }
-#else
-  if (bandCover > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, asphaltColor * (0.94 + 0.12 * roadWander) * (0.96 + 0.08 * roadLook.a), bandCover);
-#endif
 `;
 
 const PADS_BODY = `

@@ -13,7 +13,7 @@ import { PHYSICS } from "../data/physics";
 import { loadDamageNumbersSetting } from "../ui/damage-numbers-setting";
 import type { TimedFlight } from "../sim/timed-combat";
 import { bodyOf } from "../sim/body";
-import { breakEmphasis, CollisionCues, collisionSteps, fireSteps, hookLine, scoreEventMs, planShot, playCrashes, playShotFx, playUtilitySounds, playVolley, posesOf, spreadOver, type CombatHost, type Gun, type PlannedRound, type Shot, type TurnPoses, type VolleyHost } from "./volley";
+import { breakEmphasis, CollisionCues, collisionSteps, fireSteps, hookLine, scoreEventMs, planShot, playCrashes, playShotFx, playUtilitySounds, playVolley, posesOf, spreadOver, targetsShotBy, type CombatHost, type Gun, type PlannedRound, type Shot, type TurnPoses, type VolleyHost } from "./volley";
 
 const hit = (a: string, b: string): GameEvent => ({ t: "collision", a, b, impact: 3, hitsA: [], hitsB: [] });
 const crash = (a: string, b: string, step: number) => ({ a, b, impact: 5, step }) as Crash;
@@ -28,13 +28,19 @@ describe("scoreEventMs", () => {
     const crashed = hit("a", "b");
     const far = hit("a", "fence1");
     const timed = collisionSteps([crashed, far], { ...none, crashes: [crash("a", "b", 30)] });
-    expect(scoreEventMs(crashed, timed, 60, 1500)).toBe(500);
-    expect(scoreEventMs(far, timed, 60, 1500)).toBe(1000);
+    expect(scoreEventMs(crashed, timed, 1500)).toBeCloseTo((31 * 1000) / 60, 6);
+    expect(scoreEventMs(far, timed, 1500)).toBeCloseTo(1000, 6);
+  });
+
+  it("gives a collision that makes no sound no score time", () => {
+    const nudge = { ...hit("a", "b"), impact: 1.4 } as GameEvent;
+    const timed = collisionSteps([nudge], { ...none, crashes: [crash("a", "b", 30)] });
+    expect(scoreEventMs(nudge, timed, 1500)).toBeNull();
   });
 
   it("leaves shots to their volleys and puts a knockout where the shots land", () => {
-    expect(scoreEventMs({ t: "shot" } as GameEvent, [], 60, 1500)).toBeNull();
-    expect(scoreEventMs(knockout, [], 60, 1500)).toBe(1500);
+    expect(scoreEventMs({ t: "shot" } as GameEvent, [], 1500)).toBeNull();
+    expect(scoreEventMs(knockout, [], 1500)).toBe(1500);
   });
 });
 
@@ -61,6 +67,22 @@ describe("collisionSteps", () => {
   it("takes each candidate once", () => {
     const timed = collisionSteps([hit("a", "b"), hit("a", "b")], { ...none, crashes: [crash("a", "b", 4)] });
     expect(timed.map((t) => t.step)).toEqual([4, null]);
+  });
+});
+
+describe("collisionSteps keeps only heard collisions", () => {
+  const withImpact = (a: string, b: string, impact: number): GameEvent => ({ t: "collision", a, b, impact, hitsA: [], hitsB: [] });
+
+  it("drops contacts under the damage bar and keeps counted crashes, prop smashes and landings", () => {
+    const events = [withImpact("a", "ground", 0), withImpact("a", "b", 1.4), withImpact("a", "c", 3), withImpact("a", "fence1", 0.75), withImpact("a", "ground", 2)];
+    const result = { crashes: [crash("a", "ground", 5), crash("a", "b", 9), crash("a", "c", 12)], breaks: [smash("fence1", "a", 15)], landings: [land("a", 20)] };
+    expect(collisionSteps(events, result).map((t) => [(t.event as { b: string }).b, t.step])).toEqual([["c", 12], ["fence1", 15], ["ground", 20]]);
+  });
+
+  it("still pairs a blast with a crash nobody hears and plays it", () => {
+    const blast: GameEvent = { t: "claymore", vehicle: "a", part: "ram", other: "b", pos: { x: 0, y: 0 }, hits: [], selfHits: [] };
+    const timed = collisionSteps([withImpact("a", "b", 0.5), blast], { ...none, crashes: [crash("a", "b", 12)] });
+    expect(timed.map((t) => [t.event.t, t.step])).toEqual([["claymore", 12]]);
   });
 });
 
@@ -680,6 +702,64 @@ describe("playShotFx before a shooter's view exists", () => {
   });
 });
 
+describe("timed landings follow fog of war", () => {
+  const LANDINGS = ["miss", "hit-plate", "hit-part", "harpoon-hook"];
+  const played = (seen: (ids: { shooter: string; target: string; third: string }) => string[], struckThird = false) => {
+    const world = emptyWorld();
+    const shooter = addVehicle(world, "scrapjaw", "buggy", ["mg", "stockEngine"], { x: 30, y: 30 }, 0);
+    const target = addVehicle(world, "scrapjaw", "buggy", ["stockEngine"], { x: 36, y: 30 }, 0);
+    const third = addVehicle(world, "scrapjaw", "buggy", ["stockEngine"], { x: 36, y: 31 }, 0);
+    const mg = shooter.items.find((i) => i.kind === "part" && i.part.defId === "mg");
+    if (!mg || mg.kind !== "part") throw new Error("test truck has no mg");
+    const struck = struckThird ? third.id : target.id;
+    world.events = [{ t: "shot", shooter: shooter.id, weapon: mg.part.id, target: target.id, aim: "center", chance: 1, damageChance: 1, side: "front", rounds: [round(struck)] } as GameEvent];
+    const shown = new Set(seen({ shooter: shooter.id, target: target.id, third: third.id }));
+    const sounds: string[] = [];
+    const impacts: unknown[] = [];
+    const host = {
+      world,
+      views: new Map(),
+      fx: { clearShots: () => {}, shot: (_s: unknown, _m: unknown, _p: unknown, _r: unknown, hooks: { fired: (m: Muzzle) => void }) => hooks.fired({ pos: ORIGIN, dir: { x: 1, y: 0, z: 0 } } as Muzzle), label: () => {}, later: (_ms: number, run: () => void) => run(), projectileImpact: () => impacts.push(1) },
+      sound: { event: (id: string) => sounds.push(id), queueScoreEvent: () => {} },
+      eventPoint: (id: string) => (shown.has(id) ? ORIGIN : null),
+      breakPart: () => {},
+      onBurst: () => {},
+      poses: posesOf(world, {}, { moveMs: MOVE_MS, stepMs: STEP_MS, gunHeight: 1.6 }, () => true),
+      startMs: 0,
+      lineHooked: () => {},
+    } as unknown as CombatHost;
+    recordShots(world);
+    playShotFx(host, new BreakCues(world.events));
+    return { landings: sounds.filter((id) => LANDINGS.includes(id)), launches: sounds.filter((id) => !LANDINGS.includes(id)), impacts: impacts.length };
+  };
+
+  it("plays no landing sound and no impact flash when neither truck is shown", () => {
+    const out = played(() => []);
+    expect(out.landings).toEqual([]);
+    expect(out.impacts).toBe(0);
+  });
+
+  it("plays the landing of a shot at a shown truck fired from the fog", () => {
+    const out = played((ids) => [ids.target]);
+    expect(out.landings).toHaveLength(1);
+    expect(out.impacts).toBe(1);
+    expect(out.launches).toEqual([]);
+  });
+
+  it("keeps the launch of a shown shooter but silences a landing on an unseen target", () => {
+    const out = played((ids) => [ids.shooter]);
+    expect(out.launches.length).toBeGreaterThan(0);
+    expect(out.landings).toEqual([]);
+    expect(out.impacts).toBe(0);
+  });
+
+  it("plays the hit on a shown third truck that a stray round struck", () => {
+    const out = played((ids) => [ids.third], true);
+    expect(out.landings).toHaveLength(1);
+    expect(out.impacts).toBe(1);
+  });
+});
+
 describe("playShotFx with a late start", () => {
   const played = (startMs: number) => {
     const world = emptyWorld();
@@ -865,5 +945,16 @@ describe("spreadOver", () => {
 describe("hookLine", () => {
   it("ignores a hook that lands after the turn has ended", () => {
     expect(() => hookLine(emptyWorld(), null, "v1", "harpoon")).not.toThrow();
+  });
+});
+
+describe("targets shot by one truck", () => {
+  it("holds every truck that truck shot this turn and no one else's targets", () => {
+    const shot = (shooter: string, target: string) => ({ t: "shot", shooter, weapon: "mg", target, aim: "center", chance: 1, damageChance: 1, side: "front", rounds: [] }) as unknown as GameEvent;
+    const events = [shot("me", "raider"), shot("raider", "me"), shot("me", "scout"), shot("me", "raider"), { t: "stall", vehicle: "scout" } as unknown as GameEvent];
+
+    expect([...targetsShotBy(events, "me")].sort()).toEqual(["raider", "scout"]);
+    expect([...targetsShotBy(events, "raider")]).toEqual(["me"]);
+    expect(targetsShotBy([], "me").size).toBe(0);
   });
 });

@@ -14,6 +14,10 @@ export class WebGLUnavailable extends Error {
 
 export type WebGLSurface = { canvas: HTMLCanvasElement; context: WebGL2RenderingContext };
 
+export function gameGl(antialias: boolean): WebGLContextAttributes {
+  return { ...GAME_GL, antialias };
+}
+
 export const GAME_GL: WebGLContextAttributes = {
   alpha: true,
   depth: true,

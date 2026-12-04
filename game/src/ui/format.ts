@@ -1,7 +1,7 @@
 import { volleyLine, volleyOfShot, type Volley } from './volley';
 import { isShield, partDef } from '../data/parts';
-import { bountyTurn, dueTurn, isLate, isMet, siteOf, type Contract } from '../sim/market';
-import { surveyClue, surveyPlaceType, surveyWay, type SurveyClue, type SurveyContract, type SurveyPoint } from '../sim/survey';
+import { bountyTurn, dueTurn, isLate, isMet, metPay, siteOf, type Contract } from '../sim/market';
+import { surveyClue, surveyPlaceType, type SurveyClue, type SurveyContract, type SurveyPoint } from '../sim/survey';
 import { claimClue, rivalRunning } from '../sim/claims';
 import type { ClueWords } from '../sim/claim-clue';
 import type { ClaimLook } from '../data/market';
@@ -36,7 +36,6 @@ import { clockOf } from '../sim/sun';
 import type { PartHit } from '../sim/armor';
 import { shotDamage } from '../sim/combat';
 import { shutDownTurnsLeft } from '../sim/utility';
-import { directionsText } from './directions-text';
 import { gridSquareText } from './grid-text';
 
 export { gridColumnLetter, gridRowNumber, gridSquareText } from './grid-text';
@@ -231,6 +230,7 @@ const STATE_LABELS: Record<StateKindId, (s: NpcState) => Msg> = {
   plea: (s) => (pleaData(s).plea === 'truce' ? t('state.pleaTruce') : t('state.pleaMercy')),
   trade: () => t('state.trade'),
   handover: () => t('state.handover'),
+  claimBid: () => t('state.claimBid'),
   revenge: () => t('state.revenge'),
   escort: () => t('state.escort'),
   crew: () => t('state.crew'),
@@ -437,6 +437,7 @@ function jobText(world: World, e: Extract<GameEvent, { t: 'job' }>): LogLine | n
   const what = jobLabel(world, playerVehicle(world), e.job);
   const lines = {
     started: line(t('log.jobStarted', { what, n: e.job.turnsLeft }), ''),
+    stopped: line(t('log.jobStopped', { what }), ''),
     cancelled: line(t('log.jobCancelled', { what }), 'bad'),
     done: line(t('log.jobDone', { what }), 'good'),
   };
@@ -611,16 +612,20 @@ function searchedText(stock: string): LogLine {
 
 const CONTRACT_CLS = { accepted: '', found: 'good', surveyed: 'dim', fulfilled: 'good', expiring: 'bad', overdue: 'bad', late: 'dim', done: 'good', failed: 'bad', lapsed: 'dim', released: '', apart: 'bad' } as const;
 
-function escortContractText(outcome: keyof typeof CONTRACT_CLS, what: Msg, reward: number): Msg {
-  if (outcome === 'accepted' || outcome === 'done') return t(`log.escort.${outcome}`, { what, reward: moneyMsg(reward) });
+function escortContractText(c: Extract<Contract, { kind: 'escort' }>, outcome: keyof typeof CONTRACT_CLS): Msg {
+  const what = postedSummary(c);
+  if (outcome === 'fulfilled') return t('log.escort.fulfilled', { site: siteName(c.to), reward: moneyMsg(metPay(c)) });
+  if (outcome === 'done' || (outcome === 'released' && c.ended !== null)) return t('log.escort.done', { what, reward: moneyMsg(metPay(c)) });
+  const reward = c.reward;
+  if (outcome === 'accepted') return t(`log.escort.${outcome}`, { what, reward: moneyMsg(reward) });
   if (outcome === 'failed' || outcome === 'released' || outcome === 'apart') return t(`log.escort.${outcome}`, { what });
   throw new Error(`An escort is never ${outcome}`);
 }
 
-const NOTABLE_EVENTS = new Set<GameEvent['t']>(['skillUp', 'discover', 'claimRival', 'guardEnded', 'wake']);
+const NOTABLE_EVENTS = new Set<GameEvent['t']>(['skillUp', 'discover', 'guardEnded', 'wake']);
 
 export function isNotable(e: GameEvent): boolean {
-  if (e.t === 'contract') return e.outcome === 'found' || e.outcome === 'fulfilled' || e.cause === 'rival';
+  if (e.t === 'contract') return e.outcome === 'fulfilled' && e.contract.kind !== 'survey' && e.cause !== 'rival';
   return NOTABLE_EVENTS.has(e.t);
 }
 
@@ -635,11 +640,11 @@ function contractEventText(world: World, e: Extract<GameEvent, { t: 'contract' }
 
 function contractText(world: World, c: Contract, outcome: Exclude<keyof typeof CONTRACT_CLS, 'found' | 'surveyed'>): LogLine {
   const cls = CONTRACT_CLS[outcome];
-  if (outcome === 'fulfilled') return line(fulfilledText(c), cls);
+  if (outcome === 'fulfilled') return line(c.kind === 'escort' ? escortContractText(c, outcome) : fulfilledText(c), cls);
   if (outcome === 'lapsed' && c.kind === 'rescue') return line(t('log.contract.rescueLapsed', { driver: verbatim(c.driver) }), cls);
   const what = contractSummary(c);
   if (c.kind === 'search' && (outcome === 'failed' || outcome === 'lapsed')) return line(t(SEARCH_ENDS[outcome], { what }), cls);
-  if (c.kind === 'escort') return line(escortContractText(outcome, what, c.reward), cls);
+  if (c.kind === 'escort') return line(escortContractText(c, outcome), cls);
   if (outcome === 'released' || outcome === 'apart') throw new Error(`Only an escort is ${outcome}, not a ${c.kind} contract`);
   if (outcome === 'overdue' || outcome === 'late') return line(haulLateText(c, outcome, what), cls);
   const text = outcome === 'expiring' ? t('log.contract.expiring', { what, due: isLate(world, c) ? lateDue(c) : contractDue(c) }) : t(`log.contract.${outcome}`, { what, reward: moneyMsg(c.reward) });
@@ -682,6 +687,7 @@ export function contractSummary(c: Contract): Msg {
   if (c.kind === 'survey') return t('contract.surveyMet', { site: siteName(c.shop) });
   if (c.kind === 'rescue') return t('contract.rescueMet', { driver: verbatim(c.driver), site: siteName(c.shop) });
   if (c.kind === 'search') return t('contract.searchMet', { who: searchTarget(c), site: siteName(c.shop) });
+  if (c.kind === 'escort') return t('contract.escortMet', { site: siteName(c.to) });
   throw new Error(`A ${c.kind} contract has no met wording`);
 }
 
@@ -697,8 +703,13 @@ const POSTED_WORDS: PostedWords = {
   search: (c) => t('contract.search', { who: searchTarget(c), site: siteName(c.shop) }),
 };
 
-export function postedSummary(c: Contract): Msg {
+function postedSummary(c: Contract): Msg {
   return (POSTED_WORDS[c.kind] as (x: Contract) => Msg)(c);
+}
+
+export function offerSummary(c: Contract): Msg {
+  if (c.kind === 'search') return t('contract.searchOffer', { who: searchTarget(c) });
+  return postedSummary(c);
 }
 
 export { gameHours };
@@ -720,18 +731,6 @@ export function surveyPlaceLine(c: SurveyContract, point: SurveyPoint): HTMLElem
   if (point.done) throw new Error(`Survey place ${point.site} is already done`);
   const clue = surveyClue(c, point);
   return el('span', { class: 'contract-clue' }, surveyPlaceText(clue), point.found ? SPACE : null, point.found ? el('span', { class: 'tag' }, t('journal.survey.found')) : null, SPACE, t(`contract.lookFor.${clue.type}`));
-}
-
-export function surveyWayLine(world: World, c: SurveyContract, point: SurveyPoint): HTMLElement {
-  const way = surveyWay(world, c, point);
-  if (!way) return surveyPlaceLine(c, point);
-  const clue = surveyClue(c, point);
-  const text = t('contract.placeWay', { place: t(`contract.placeName.${clue.type}`), square: gridSquareText(clue.square), site: siteName(c.shop), way: directionsText(way), look: t(`contract.look.${clue.type}`), lay: t(`contract.lay.${clue.lay}`) });
-  return el('span', { class: 'contract-clue' }, text, point.found ? SPACE : null, point.found ? el('span', { class: 'tag' }, t('journal.survey.found')) : null);
-}
-
-export function surveyWayLines(world: World, c: SurveyContract): HTMLElement[] {
-  return c.points.filter((p) => !p.done).map((p) => surveyWayLine(world, c, p));
 }
 
 export function surveyClueLines(c: SurveyContract): HTMLElement[] {
@@ -769,6 +768,19 @@ function claimSummary(c: Extract<Contract, { kind: 'claim' }>): Msg {
   return clue.where ? t('contract.salvageAt', { ...words, place, where: claimWhereText(clue.where) }) : t('contract.salvageIn', { ...words, place });
 }
 
+export function claimClueLines(c: Extract<Contract, { kind: 'claim' }>): Msg[] {
+  const clue = claimClue(c);
+  const bearing = t('journal.placeBearing', { distance: distanceText(clue.distance), dir: compassText(clue.angle), site: siteName(c.shop) });
+  if (!clue.territory) return [bearing];
+  const place = siteName(clue.territory);
+  return [bearing, clue.where ? t('journal.claimAt', { place, where: claimWhereText(clue.where) }) : t('journal.claimIn', { place })];
+}
+
+export function claimClueTip(c: Extract<Contract, { kind: 'claim' }>): Msg {
+  const lines = claimClueLines(c);
+  return concat(lines.flatMap((line, i) => (i === 0 ? [line] : [SPACE, line])));
+}
+
 export function claimLookText(look: ClaimLook): Msg {
   return t(`claim.look.${look}`);
 }
@@ -782,6 +794,12 @@ function claimRivalText(world: World, e: Extract<GameEvent, { t: 'claimRival' }>
   const c = world.player.contracts.find((x) => x.id === e.contract);
   if (c?.kind !== 'claim') return null;
   return line(t('log.contract.rival', { shop: siteName(c.shop), driver: driverName(requireTruck(world, e.vehicle)), part: partNameOf(c.defId) }), 'bad');
+}
+
+function claimRivalQuitText(world: World, e: Extract<GameEvent, { t: 'claimRivalQuit' }>): LogLine | null {
+  const c = world.player.contracts.find((x) => x.id === e.contract);
+  if (c?.kind !== 'claim') return null;
+  return line(t('log.contract.rivalQuit', { driver: driverName(requireTruck(world, e.vehicle)), part: partNameOf(c.defId) }), 'good');
 }
 
 function claimLeadText(world: World, e: Extract<GameEvent, { t: 'claimLead' }>): LogLine {
@@ -823,14 +841,22 @@ export function timeSpanText(from: number, to: number): Msg {
 }
 
 export function heldContractClock(world: World, c: Contract): Msg {
-  if (c.kind === 'escort') return t('contract.noDeadline');
+  if (c.kind === 'escort' && !isMet(c)) return t('contract.noDeadline');
   if (isLate(world, c)) return t('contract.bountyIn', { span: timeSpanText(world.turn, bountyTurn(requireHaul(c))) });
   if (isMet(c)) return t('contract.ready');
   return t('contract.left', { span: timeSpanText(world.turn, dueTurn(c)) });
 }
 
+export function heldClockSizers(c: Contract): Msg[] {
+  if (c.kind === 'escort' && !isMet(c)) throw new Error('An escort on the road has no clock to size');
+  if (c.kind === 'escort') return [t('contract.ready')];
+  const fullSpan = timeSpanText(c.deadline - c.window, dueTurn(c));
+  const sizers = [t('contract.left', { span: fullSpan }), t('contract.ready')];
+  return c.kind === 'haul' ? [...sizers, t('contract.bountyIn', { span: fullSpan })] : sizers;
+}
+
 export function heldContractDeadline(world: World, c: Contract): Msg | null {
-  if (c.kind === 'escort' || isMet(c)) return null;
+  if (isMet(c) || c.kind === 'escort') return null;
   return isLate(world, c) ? lateDue(c) : contractDue(c);
 }
 
@@ -853,11 +879,12 @@ export function dockSummary(c: Contract): Msg {
 }
 
 export function escortStatusText(world: World, c: Contract): Msg | null {
-  if (c.kind !== 'escort') return null;
+  if (c.kind !== 'escort' || isMet(c)) return null;
   const status = escortStatus(world, c);
   if (status === 'together') return null;
   if (status === 'waiting') return t('contract.status.waiting');
-  return t(`contract.status.${status}`, { n: Math.max(0, turnsLeft(world, c) ?? 0) });
+  const left = Math.max(0, turnsLeft(world, c) ?? 0);
+  return t(`contract.status.${status}`, { span: timeSpanText(world.turn, world.turn + left) });
 }
 
 const ESCORT_ENDED_CLS = { arrived: 'good', strayed: 'bad', hostile: 'bad', knockedOut: 'bad', stuck: 'dim', apartAtArrival: 'dim', lost: 'dim', cargoLost: 'dim' } as const;
@@ -1028,6 +1055,7 @@ function bountyClosedText(world: World, e: Extract<GameEvent, { t: 'bountyClosed
 const EVENT_TEXTS: { [K in GameEvent['t']]: (world: World, e: Extract<GameEvent, { t: K }>) => LogLine | null } = {
   roadHorn: () => null,
   activity: activityText,
+  followEnded: (world, e) => line(t(e.why === 'lost' ? 'log.followLost' : 'log.followStopped', { who: knownTruckName(world, e.vehicle) }), 'dim'),
   stall: stallText,
   preyPassed: preyPassedText,
   info: infoText,
@@ -1113,6 +1141,7 @@ const EVENT_TEXTS: { [K in GameEvent['t']]: (world: World, e: Extract<GameEvent,
   searched: (_, e) => searchedText(e.stock),
   contract: (world, e) => (e.cause === 'rival' ? rivalFirstText(world, e.contract) : contractEventText(world, e)),
   claimRival: claimRivalText,
+  claimRivalQuit: claimRivalQuitText,
   claimLead: claimLeadText,
   escortEnded: escortEndedText,
   breakdown: breakdownText,

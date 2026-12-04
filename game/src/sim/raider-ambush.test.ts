@@ -1,7 +1,8 @@
+import { ROAD_CLASS_MAX_HALF } from "../data/roads";
 import { describe, expect, it } from 'vitest';
 import { chassisDef } from '../data/chassis';
 import { HUNT, LOOK_OVER, NPC_BEHAVIOR, NPCS } from '../data/npcs';
-import { REGION } from '../data/region';
+import { REGION, ROAD_HALVES } from '../data/region';
 import { RULES } from '../data/rules';
 import { START_KITS } from '../data/start';
 import { ECONOMY } from '../data/goods';
@@ -57,7 +58,7 @@ function mapWorld(): World {
 function expectPostRules(w: World, post: Vec, where: string): void {
   const gates = lawmanTowns().flatMap((town) => siteGates(town));
   expect(isRoadTile(w.terrain, post), where).toBe(false);
-  for (const road of REGION.roads) expect(polylineDist(post, road) - REGION.roadWidth / 2, where).toBeGreaterThanOrEqual(HUNT.postRoadGap);
+  REGION.roads.forEach((road, i) => expect(polylineDist(post, road) - ROAD_HALVES[i], where).toBeGreaterThanOrEqual(HUNT.postRoadGap));
   expect(siteUnder(icarusAtlas(), post), where).toBeNull();
   for (const zone of hazardZones()) expect(dist(post, zone.pos), where).toBeGreaterThan(zone.radius);
   for (const gate of gates) expect(dist(post, gate), where).toBeGreaterThan(HUNT.lawReach);

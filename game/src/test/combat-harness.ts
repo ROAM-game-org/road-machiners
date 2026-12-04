@@ -62,7 +62,7 @@ export type Fight = {
   bystander?: string | null;
 };
 
-export type Side = { rounds: number; hits: number; odds: number; damage: number; speed: number; ramCrashes: number; ramsLanded: number };
+export type Side = { rounds: number; hits: number; odds: number; damage: number; broken: number; speed: number; ramCrashes: number; ramsLanded: number };
 export type Outcome = 'won' | 'lost' | 'a fled' | 'b fled' | 'truce' | 'timeout';
 const OUTCOMES: Outcome[] = ['won', 'lost', 'a fled', 'b fled', 'truce', 'timeout'];
 export type Tally = { left: number; out: number; fled: number };
@@ -231,8 +231,6 @@ function baseWorld(kit: string, arena: number | null, road: number | null): Worl
   }
   const w = newWorld(0, START_KITS[kit] ?? missing('kit', kit), TEST_MAP, defaultSetup('roaming'), false);
   const terrain = { size: w.size, heights: new Array((w.size + 1) * (w.size + 1)).fill(0), types: new Array(w.size * w.size).fill('road'), atlas: ICARUS_KEY };
-  Object.freeze(terrain.heights);
-  Object.freeze(terrain.types);
   w.terrain = Object.freeze(terrain);
   w.obstacles = arena === null ? [] : arenaRing(arena);
   w.states = [];
@@ -443,7 +441,7 @@ export function turnLine(w: World, turn: number): string {
   return `t${turn} ${trucks.join(' | ')} | ${shots.join(' ')}`;
 }
 
-const side = (): Side => ({ rounds: 0, hits: 0, odds: 0, damage: 0, speed: 0, ramCrashes: 0, ramsLanded: 0 });
+const side = (): Side => ({ rounds: 0, hits: 0, odds: 0, damage: 0, broken: 0, speed: 0, ramCrashes: 0, ramsLanded: 0 });
 
 type Count = { ids: Ids; a: Side; b: Side; crashes: number; leaver: 'a' | 'b' | null; center: Vec; spread: number };
 
@@ -510,6 +508,15 @@ function countDamage(w: World, c: Count): void {
   }
 }
 
+function countBreaks(w: World, c: Count): void {
+  for (const e of w.events) {
+    if (e.t !== 'partDisabled') continue;
+    if (c.ids.a.includes(e.vehicle)) c.b.broken++;
+    else if (c.ids.b.includes(e.vehicle)) c.a.broken++;
+    else if (e.vehicle !== c.ids.bystander) throw new Error(`Part broke on ${e.vehicle}, which is in neither side`);
+  }
+}
+
 function outcomeOf(w: World, c: Count): Outcome | null {
   const a = inFight(w, c.ids.a);
   const b = inFight(w, c.ids.b);
@@ -543,6 +550,7 @@ function playTurn(w: World, d: Drive, c: Count, arena: boolean): { w: World; d: 
   if (arena) keepArenaFight(w, c.ids);
   countShots(w, c);
   countDamage(w, c);
+  countBreaks(w, c);
   countMoves(w, c);
   countRams(w, c);
   noteLeaver(w, c);
@@ -558,6 +566,10 @@ function countSpread(w: World, c: Count): void {
 
 function keepArenaFight(w: World, ids: Ids): void {
   const live = new Set([...inFight(w, ids.a), ...inFight(w, ids.b)].map((v) => v.id));
+  for (const v of w.vehicles) if (live.has(v.id)) {
+    v.strandedTurns = 0;
+    delete v.strandedAt;
+  }
   for (const [xId, yId] of ids.pairs) {
     if (!live.has(xId) || !live.has(yId)) continue;
     const [x, y] = [vehicleOf(w, xId), vehicleOf(w, yId)];
@@ -675,10 +687,10 @@ export function formatReport(reports: FightReport[], sets: string[]): string {
     `# Combat harness`,
     '',
     `${reports.length} fights. Changed numbers: ${sets.length ? sets.join(', ') : 'none'}.`,
-    'A truck is driver:gear. On a road map, across is the largest distance any fighting truck reached from the centerline, in tiles. Won means every side b truck is out, lost every side a truck. A fled and b fled name the side that left the fight. Truce means no truck is hostile to the other side any more. Speed is tiles per turn. Hit is rounds that hit. Odds is the mean hit chance shown for those rounds. Damage is recorded part damage suffered by the other side per turn. Crashes are per fight. Rams landed counts the damaging crashes on a side that carries a ram or spikes in which they took the hit, out of all damaging crashes on that side. The side is the one facing the other truck at the end of the turn. B hp left is the mean share of max part HP the side b trucks keep in won fights.',
+    'A truck is driver:gear. On a road map, across is the largest distance any fighting truck reached from the centerline, in tiles. Won means every side b truck is out, lost every side a truck. A fled and b fled name the side that left the fight. Truce means no truck is hostile to the other side any more. Speed is tiles per turn. Hit is rounds that hit. Odds is the mean hit chance shown for those rounds. Damage is recorded part damage suffered by the other side per turn. Broken is the parts the side knocked to 0 HP on the other side, per fight. Crashes are per fight. Rams landed counts the damaging crashes on a side that carries a ram or spikes in which they took the hit, out of all damaging crashes on that side. The side is the one facing the other truck at the end of the turn. B hp left is the mean share of max part HP the side b trucks keep in won fights.',
     '',
-    '| a | b | won | lost | a fled | b fled | truce | timeout | turns | crashes | a speed | a hit | a odds | a dmg/turn | a rams landed | b speed | b hit | b odds | b dmg/turn | b rams landed | b hp left | across | a left/out/fled | b left/out/fled | bystander |',
-    '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
+    '| a | b | won | lost | a fled | b fled | truce | timeout | turns | crashes | a speed | a hit | a odds | a dmg/turn | a broken/fight | a rams landed | b speed | b hit | b odds | b dmg/turn | b broken/fight | b rams landed | b hp left | across | a left/out/fled | b left/out/fled | bystander |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
   ];
   for (const g of groups(reports)) lines.push(groupRow(g));
   return lines.join('\n') + '\n';
@@ -693,7 +705,7 @@ function groupRow(g: Group): string {
     const rounds = sum((r) => pick(r).rounds);
     const ramCrashes = sum((r) => pick(r).ramCrashes);
     const landed = ramCrashes > 0 ? `${sum((r) => pick(r).ramsLanded)}/${ramCrashes}` : '-';
-    return [(sum((r) => pick(r).speed) / turns).toFixed(1), pct(sum((r) => pick(r).hits), rounds), pct(sum((r) => pick(r).odds), rounds), (sum((r) => pick(r).damage) / turns).toFixed(1), landed];
+    return [(sum((r) => pick(r).speed) / turns).toFixed(1), pct(sum((r) => pick(r).hits), rounds), pct(sum((r) => pick(r).odds), rounds), (sum((r) => pick(r).damage) / turns).toFixed(1), (sum((r) => pick(r).broken) / rs.length).toFixed(2), landed];
   };
   const tallied = (pick: (r: FightReport) => Tally) => `${sum((r) => pick(r).left)}/${sum((r) => pick(r).out)}/${sum((r) => pick(r).fled)}`;
   const cells = [g.a, g.b, ...OUTCOMES.map(count), (turns / rs.length).toFixed(1), (sum((r) => r.crashes) / rs.length).toFixed(1), ...sideCells((r) => r.a), ...sideCells((r) => r.b), hpLeftCell(rs), spreadCell(rs), tallied((r) => r.tally.a), tallied((r) => r.tally.b), bystanderCell(rs)];

@@ -38,7 +38,6 @@
   border-bottom: 0;
 }
 :is(#ui, #report) :is(.panel, .dialog, .kit-head) > :is(h2, h3),
-:is(#ui, #report) .inv-band .inv-title,
 .ink-page .quest-place {
   color: var(--hud-print-coal);
   font-family: var(--font-engraved);
@@ -197,13 +196,9 @@
   top: var(--space-1);
   bottom: auto;
 }
-.inv-chip > .segments {
+.inv-chip > .segments.progress {
   position: absolute;
   right: var(--space-4);
-  bottom: var(--space-2);
-}
-.inv-chip:has(> .segments) {
-  padding-bottom: calc(var(--space-2) + var(--gauge-h) + var(--space-1));
 }
 :is(#ui, #report) :is(.well, .screen-block, .board-offers, .hud-screen) .tag {
   align-self: start;

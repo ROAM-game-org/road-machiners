@@ -28,9 +28,15 @@ function supplyLevel(e: Extract<GameEvent, { t: 'supply' }>): LogLevel {
   return e.note.id === 'filledSupplies' ? 'info' : 'notable';
 }
 
+function jobLevel(_: World, e: Extract<GameEvent, { t: 'job' }>): LogLevel {
+  const quiet = e.outcome === 'started' || e.outcome === 'stopped' || e.outcome === 'skipped' || (e.outcome === 'cancelled' && e.job.kind === 'repair');
+  return quiet ? 'info' : 'notable';
+}
+
 const EVENT_LEVELS: { [K in GameEvent['t']]: Leveled<K> } = {
   roadHorn: 'info',
   activity: 'info',
+  followEnded: 'notable',
   stall: 'info',
   preyPassed: 'info',
   info: (_, e) => infoLevel(e),
@@ -51,7 +57,7 @@ const EVENT_LEVELS: { [K in GameEvent['t']]: Leveled<K> } = {
   claymoreCookOff: 'info',
   found: 'notable',
   say: 'info',
-  job: (_, e) => (e.outcome === 'started' || e.outcome === 'skipped' ? 'info' : 'notable'),
+  job: jobLevel,
   weather: 'info',
   honk: 'info',
   patch: (world, e) => (e.outcome === 'broken' ? 'info' : involvesPlayer(world, e.patcher, e.client)),
@@ -112,6 +118,7 @@ const EVENT_LEVELS: { [K in GameEvent['t']]: Leveled<K> } = {
   searched: 'info',
   contract: (_, e) => (e.outcome === 'expiring' || e.outcome === 'overdue' ? 'attention' : 'notable'),
   claimRival: 'notable',
+  claimRivalQuit: 'notable',
   claimLead: 'notable',
   escortEnded: 'notable',
   breakdown: (world, e) => onPlayerTruck(world, e.vehicle),

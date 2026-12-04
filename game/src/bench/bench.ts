@@ -1,4 +1,4 @@
-import type { Camera, Material, Object3D, SpotLight } from 'three';
+import type { Camera, Object3D, SpotLight } from 'three';
 import { CONFIG, GAME_VERSION } from '../config';
 import { REGION, type TownDef } from '../data/region';
 import { DEFAULT_ZOOM } from '../data/view';
@@ -12,7 +12,8 @@ import { dist, type Vec } from '../sim/vec';
 import type { Game } from '../three/game';
 import type { Travel, TurnPreparation } from '../three/travel';
 import { BOOT_MEASURE } from '../ui/boot-progress';
-import { blurredElements, bufferVersions, changedBuffersSince, gameState, watchMixedMaterials, lampsOf, OVERLAY_FIELDS, Probe, systemRootsOf, type DrawReport } from './probe';
+import { graphics, type ChoiceSetting } from '../ui/graphics-settings';
+import { bufferVersions, changedBuffersSince, gameState, watchMixedMaterials, lampsOf, OVERLAY_FIELDS, Probe, systemRootsOf, type DrawReport } from './probe';
 import {
   boundOf, driveTurnGaps, passStats, poolFrames, savingOf, slowFrameSums, spreadOf, SYSTEMS, turnStats,
   type BenchReport, type BenchSystem, type FrameRecord, type SceneReport, type TurnStart,
@@ -40,6 +41,7 @@ const TURN_MS = 30000;
 const DRIVE_MS = 120000;
 const COUNT_AFTER_FRAMES = 30;
 const PROP_RADIUS_TILES = 40;
+const MOUNTAIN_TOWN = 'nose';
 const DAY_HOUR = 10;
 const NIGHT_HOUR = 23;
 const NEAR_ZOOM = 1.15;
@@ -89,6 +91,14 @@ export function pickTown(world: World): Town {
   if (towns.length === 0) throw new Error('No town has a landing pad, so the bench has nowhere to play');
   const props = (town: Town) => world.obstacles.filter((o) => dist(o.pos, town.pad) <= PROP_RADIUS_TILES).length;
   return towns.reduce((best, town) => (props(town) > props(best) ? town : best));
+}
+
+export function mountainTown(world: World): Town {
+  const def = REGION.towns.find((town) => town.id === MOUNTAIN_TOWN);
+  const pad = def && sitePads(def)[0];
+  if (!def || !pad) throw new Error(`Town ${MOUNTAIN_TOWN} has no landing pad, so the bench cannot drive past it`);
+  if (world.terrain.size <= def.pos.x || noseApproach(def).x - DRIVE_TILES < 1) throw new Error(`Town ${MOUNTAIN_TOWN} lies off this ${world.terrain.size}-tile map`);
+  return { def, pad };
 }
 
 async function place(ctx: Ctx, world: World): Promise<void> {
@@ -363,6 +373,14 @@ function nightConvoy(world: World): World {
   return NIGHT_CONVOY_TEMPLATES.reduce((spawned, template) => spawnNear(spawned, template, false), world);
 }
 
+function noseApproach(def: TownDef): Vec {
+  return { x: def.pos.x - def.radius - OUTSIDE_TILES - DRIVE_TILES, y: def.pos.y };
+}
+
+function noseDrive(base: World, nose: Town, pass: number): World {
+  return driveStart(teleport(skipToHour(base, DAY_HOUR), noseApproach(nose.def)), pass === 0 ? 1 : -1);
+}
+
 function driveSide(pass: number): number {
   return pass % 2 === 0 ? 1 : -1;
 }
@@ -407,17 +425,6 @@ function driveCheck(evidence: Evidence): Check {
   return { name: 'every timed pass built new terrain chunks', passed: builds.every((n) => n > 0), detail: `${builds.join(' and ')} terrain chunks built in the timed passes` };
 }
 
-function materialsOf(object: Object3D): Material[] {
-  const material = (object as { material?: Material | Material[] }).material;
-  return material ? [material].flat() : [];
-}
-
-function refreshMaterials(game: Game): void {
-  game.scene.traverse((object) => {
-    for (const material of materialsOf(object)) material.needsUpdate = true;
-  });
-}
-
 function pinHidden(object: Object3D): () => void {
   let wanted = object.visible;
   Object.defineProperty(object, 'visible', { configurable: true, get: () => false, set: (value: boolean) => void (wanted = value) });
@@ -436,18 +443,17 @@ function hideSystem(game: Game, system: BenchSystem): Toggle {
   return { name: system, system, apply: () => hidden(system === 'lights' ? lampsOf(game) : systemRootsOf(game)[system]) };
 }
 
-const SHADOW_OFF: (game: Game) => Toggle = (game) => ({
-  name: 'shadowMaps',
-  system: null,
-  apply: () => {
-    game.renderer.shadowMap.enabled = false;
-    refreshMaterials(game);
-    return () => {
-      game.renderer.shadowMap.enabled = true;
-      refreshMaterials(game);
-    };
-  },
-});
+function settingToggle<T extends string>(name: string, setting: ChoiceSetting<T>, value: T): Toggle {
+  return {
+    name,
+    system: null,
+    apply: () => {
+      const was = setting.value();
+      setting.set(value);
+      return () => setting.set(was);
+    },
+  };
+}
 
 const PIXEL_RATIO_ONE: (game: Game) => Toggle = (game) => ({
   name: 'pixelRatio1',
@@ -470,22 +476,10 @@ const INTERFACE_OFF: Toggle = {
   },
 };
 
-const BLUR_OFF: Toggle = {
-  name: 'interfaceBlur',
-  system: null,
-  apply: () => {
-    const blurred = blurredElements();
-    for (const node of blurred) node.style.backdropFilter = 'none';
-    return () => {
-      for (const node of blurred) node.style.removeProperty('backdrop-filter');
-    };
-  },
-};
-
 function togglesFor(game: Game, draws: DrawReport): Toggle[] {
   const drawn = (system: BenchSystem) => draws.bySystem[system].main.draws + draws.bySystem[system].shadow.draws > 0;
   const systems = SYSTEMS.filter((s) => s !== 'other' && (s === 'lights' ? lampsOf(game).length > 0 : drawn(s)));
-  return [...systems.map((s) => hideSystem(game, s)), SHADOW_OFF(game), PIXEL_RATIO_ONE(game), INTERFACE_OFF, BLUR_OFF];
+  return [...systems.map((s) => hideSystem(game, s)), settingToggle('shadowsLow', graphics().shadows, 'low'), settingToggle('shadowsOff', graphics().shadows, 'off'), PIXEL_RATIO_ONE(game), INTERFACE_OFF, settingToggle('blurOff', graphics().blur, 'off'), settingToggle('dustLight', graphics().dust, 'light'), settingToggle('cloudsLight', graphics().clouds, 'light'), settingToggle('antialiasOff', graphics().antialias, 'off')];
 }
 
 async function replayMedian(ctx: Ctx, spec: Spec, toggle: Toggle | null): Promise<number> {
@@ -633,6 +627,8 @@ function specsFor(ctx: Ctx, town: Town, base: World): Spec[] {
   const fightNight: TurnScene = { id: 'fight-night', warm: false, night: true, start: () => nightFightWorld, run: () => playFightTurns(ctx, log, 'fight-night'), check: fightCheck(log) };
   const driveWorld = (pass: number) => driveStart(outsideBase(base, town, driveSide(pass)), driveSide(pass));
   const drive: TurnScene = { id: 'drive', warm: false, start: driveWorld, run: () => playDrive(ctx, log), check: driveCheck };
+  const nose = mountainTown(base);
+  const driveNose: TurnScene = { id: 'drive-nose', warm: false, start: (pass) => noseDrive(base, nose, pass), run: () => playDrive(ctx, log), check: driveCheck };
   const driveNight: TurnScene = {
     id: 'drive-night', warm: false, night: true,
     start: (pass) => nightConvoy(driveStart(outsideBase(base, town, driveSide(pass), NIGHT_HOUR, NIGHT_LANE_TILES), driveSide(pass))),
@@ -647,6 +643,7 @@ function specsFor(ctx: Ctx, town: Town, base: World): Spec[] {
     turnSpec(ctx, fight),
     turnSpec(ctx, drive),
     turnSpec(ctx, driveNight),
+    turnSpec(ctx, driveNose),
   ];
 }
 

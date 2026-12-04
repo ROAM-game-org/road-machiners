@@ -1,5 +1,7 @@
 
 import { keyPress } from "./control-sound";
+import { endWhenDetached } from "./gesture-host";
+import { filteredStock, stockFilterChips, storageFilterAfter, storageOrder, type StockFilter } from "./garage-tabs";
 import { runCommand } from "./run-command";
 import { chassisDef } from "../data/chassis";
 import { partDef } from "../data/parts";
@@ -36,13 +38,14 @@ import type {
   Vehicle,
   World,
 } from "../sim/types";
-import { keyTip, touchMode } from "./input-mode";
+import { touchMode } from "./input-mode";
+import { panelHead, PLAYER_PANEL, type PanelTab } from "./character";
 import { disabledWith, el, panel, uiRoot } from "./dom";
 import { lookOrTurnReason, lookOverReason } from "./unstuck-reason";
 import { uiSize } from "./ui-size";
-import type { UiHost } from "./host";
+import { announcedBench, type UiHost } from "./host";
 import { itemLookId } from "../render/partLooks";
-import { actionRow, conditionMeter, conditionTag, createIcon, createItemIcon, footprint as footprintEl, itemIconEl, partIconEl, toneStyle } from "./cards";
+import { actionRow, conditionMeter, conditionTag, createIcon, createItemIcon, itemLoreEl, footprint as footprintEl, itemIconEl, partIconEl, toneStyle } from "./cards";
 import { budgetGroup, truckGroups } from "./truck-panel";
 import { autoPatchKey } from "./auto-patch-key";
 import { itemActions, itemFacts, jobBlock, rotateButton, type CardHost } from "./item-card";
@@ -56,7 +59,9 @@ import {
   itemName,
   idleActions, splitActions,
   chooseLayout,
-  stackedLayout,
+  hostedRooms,
+  type FitRoom,
+  type StorePlace,
   truckMeters,
   benchRooms,
   hostedWidth,
@@ -64,7 +69,6 @@ import {
   overflowIn,
   scrollAncestor,
   targetRoom,
-  trimFrame,
   gridSize,
   type GridLayout,
   lootGoodItem,
@@ -80,6 +84,9 @@ import {
   footprint,
   cellUnder,
   GridScale,
+  truckArea,
+  keysCoverGrid,
+  lowered,
   pxStyle,
   rectOf,
   drawnReach,
@@ -88,6 +95,7 @@ import {
   type Reach,
   type PixelRect,
 } from "./inventory-draw";
+import { ScreenZoom } from "./inventory-zoom";
 import { fillGhost, garageLooks, pivotPx, type GarageLooks } from "./garage-draw";
 import { fuelLiters } from "./units";
 import { getSearchAction } from "./hud-readout";
@@ -113,9 +121,7 @@ type Tap = { pointerId: number; x: number; y: number };
 
 type Press = { timer: number; source: ItemSource; id: string; item: GridItem; grab: { x: number; y: number } };
 
-const SHORT_LAYER = 600;
 
-export type BenchHead = { title: HTMLElement; close: HTMLElement };
 
 const REACH_PASSES = 2;
 const REACH_TOLERANCE = 0.01;
@@ -133,12 +139,26 @@ export class InventoryView {
   private pressedCell: { x: number; y: number } | null = null;
   private lastPointer: PointerEvent | null = null;
   private holdId: number | null = null;
+  private disarm: (() => void) | null = null;
   private stopScroll: ((e: TouchEvent) => void) | null = null;
   private error: Msg | null = null;
   private gridEl: HTMLElement | null = null;
   private root: HTMLElement = el("div", { class: "inv-view" });
+  private readonly zoom = new ScreenZoom(
+    {
+      redraw: () => this.onChange(),
+      truckBox: () => truckArea(this.scale.mine),
+      partHeld: () => this.drag !== null,
+      cancelPresses: () => this.cancelGestures(),
+      cancelPressOf: (id) => this.cancelPressOf(id),
+    },
+    this.root,
+  );
   private inspection = el("div", { class: "inv-inspection" });
   private keys = el("div", { class: "inv-keys" });
+  private storageKeys = el("div", { class: "inv-storage-keys" });
+  private storageFilter: StockFilter = "all";
+  private storageSeen = new Set<string>();
   private costs = el("div", { class: "inv-costs" });
   private lootKeys = el("div", { class: "inv-keys loot" });
   private selectedItem: string | null = null;
@@ -150,7 +170,7 @@ export class InventoryView {
   private scale = new GridScale();
   private looks: GarageLooks = { own: null, other: null };
   private plan: RefitLayout = {};
-  private head: BenchHead | null = null;
+  private bench = false;
 
   constructor(
     private host: UiHost,
@@ -178,52 +198,96 @@ export class InventoryView {
     });
   }
 
-  setHead(head: BenchHead | null): void {
-    this.head = head;
+  setBench(on: boolean): void {
+    this.bench = on;
   }
 
   fitTo(box: HTMLElement): void {
     const key = this.fitKeyOf(box);
     if (this.scale.holds(key)) {
+      this.markStore(box, this.scale.storePlace);
       this.render();
+      this.zoom.settle();
       return;
     }
-    if (this.head) box.style.removeProperty("height");
     this.scale.reset();
     this.reach = NO_REACH;
+    this.zoom.fitting = true;
+    this.zoom.reserve = 0;
     this.render();
     if (this.root.querySelector(".inv-truck") === null) throw new Error("Inventory view is not rendered");
-    if (this.head) this.fitBench(box, key);
+    this.fitPlain(box, key);
+    if (this.keysCoverTruck()) {
+      this.zoom.reserve = this.keysRow();
+      this.fitPlain(box, key);
+    }
+    this.zoom.measureBox();
+    this.zoom.refit(this.scale.fitPxPerMeter);
+    this.zoom.fitting = false;
+    this.render();
+    this.zoom.settle();
+  }
+
+  private fitPlain(box: HTMLElement, key: string): void {
+    if (this.bench) this.fitBench(box, key);
     else this.fitHosted(box, key);
+  }
+
+  private keysCoverTruck(): boolean {
+    const grid = this.gridEl?.getBoundingClientRect();
+    const keys = this.zoom.keys.getBoundingClientRect();
+    if (!grid || keys.width === 0) return false;
+    return keysCoverGrid({ left: grid.left, top: grid.top, width: grid.width, height: grid.height }, { left: keys.left, top: keys.top, width: keys.width, height: keys.height });
+  }
+
+  private keysRow(): number {
+    const keys = this.zoom.keys.getBoundingClientRect();
+    const screen = this.root.querySelector(".inv-truck")?.getBoundingClientRect();
+    if (!screen) throw new Error("Inventory view has no truck screen");
+    return uiSize().toLayer(keys.height + (screen.bottom - keys.bottom));
+  }
+
+  resetZoom(): void {
+    this.zoom.reset();
   }
 
   private fitKeyOf(box: HTMLElement): string {
     const w = this.host.world();
     const me = gridOf(this.shown(w));
     const layer = uiSize().layerSize();
-    const room = this.head ? `${layer.width}x${layer.height}` : `${box.offsetHeight}`;
-    return [this.mine(w).id, me.w, me.h, this.shown(w).chassisId, this.truck ?? "", this.looking, this.loot ?? "", uiSize().toLayer(1), layer.width, room, this.head ? "bench" : "hosted"].join("|");
+    const room = this.bench ? `${layer.width}x${layer.height}` : `${box.offsetHeight}`;
+    return [this.mine(w).id, me.w, me.h, this.shown(w).chassisId, this.truck ?? "", this.looking, this.loot ?? "", uiSize().toLayer(1), layer.width, room, this.bench ? "bench" : "hosted", this.hasStore(w) ? "store" : ""].join("|");
   }
 
   private fitHosted(box: HTMLElement, key: string): void {
     const me = this.shown(this.host.world());
     const truck = truckMeters(me.chassisId, gridOf(me));
     const height = bandedHeight(box, this.root) ?? gridSize(this.scale.mine).height - overflowIn(scrollAncestor(box) ?? box, this.root);
-    const stacked = uiRoot().classList.contains("narrow");
-    this.scale.apply(key, stacked ? stackedLayout(height, truck) : chooseLayout([{ columns: 1, width: hostedWidth(box, this.root), height }], truck), null);
+    const layout = chooseLayout(lowered(this.hostedRooms(box, height), this.zoom.reserve), truck);
+    this.scale.apply(key, layout, null);
+    this.markStore(box, layout.store);
     this.render();
+  }
+
+  private hostedRooms(box: HTMLElement, height: number): FitRoom[] {
+    return box.closest(".town-split.banded") ? hostedRooms(box, this.root, height) : [{ columns: 1, width: hostedWidth(box, this.root), height }];
+  }
+
+  private markStore(box: HTMLElement, store: StorePlace | undefined): void {
+    const split = box.closest<HTMLElement>(".town-split");
+    if (!split) return;
+    if (store) split.dataset.store = store;
+    else delete split.dataset.store;
   }
 
   private fitBench(frame: HTMLElement, key: string): void {
     const w = this.host.world();
     const me = this.shown(w);
-    this.root.classList.toggle("short-layer", uiSize().layerSize().height < SHORT_LAYER);
     const rooms = benchRooms(frame, this.root, this.gridEl);
-    const layout = chooseLayout(rooms, truckMeters(me.chassisId, gridOf(me)));
+    const layout = chooseLayout(lowered(rooms, this.zoom.reserve), truckMeters(me.chassisId, gridOf(me)));
     this.scale.apply(key, layout, this.targetLayout(w, layout));
     this.render();
     this.refitTarget(w, layout, key);
-    trimFrame(frame, rooms[0].height - gridSize(this.scale.mine).height);
     uiRoot().style.setProperty("--inv-frame-w", `${frame.offsetWidth}px`);
   }
 
@@ -246,12 +310,16 @@ export class InventoryView {
   }
 
   setLoot(stockId: string | null): void {
+    this.zoom.reset();
+    this.clearSelection();
     this.loot = stockId;
     this.truck = null;
     this.looking = false;
   }
 
   setTruck(vehicleId: string | null, mode: "downed" | "look"): void {
+    this.zoom.reset();
+    this.clearSelection();
     this.truck = vehicleId;
     this.looking = mode === "look";
     this.loot = null;
@@ -267,24 +335,28 @@ export class InventoryView {
     const g = gridOf(me);
     this.showSelection(w);
     this.looks = garageLooks(this.host.garageRenders?.() ?? null, w, me, this.otherItems(w), this.truck);
-    const grid = gridEl(g, me.chassisId, this.scale.measure(me, true), this.looks.own, this.selection(w));
+    const grid = gridEl(g, me.chassisId, this.scale.measure(me, true, this.zoom.magnify), this.looks.own, this.selection(w));
     grid.append(...this.gridItems(w, me));
     this.gridEl = grid;
     this.showFan(me, this.selectedGun(me));
     this.drawPreview(grid, me);
     const error = this.error ? el("div", { class: "bad" }, this.error) : el("div");
     if (!this.loot) this.lootKeys.replaceChildren();
-    this.root.replaceChildren(this.head ? this.benchEl(w, this.head, grid, error) : this.hostedEl(w, grid, error));
+    this.zoom.markKeys();
+    this.fillStorageKeys(w);
+    this.root.replaceChildren(this.bench ? this.benchEl(w, grid, error) : this.hostedEl(w, grid, error));
+    this.zoom.settle();
     return this.root;
   }
 
   private hostedEl(w: World, grid: HTMLElement, error: HTMLElement): HTMLElement {
-    const stores = this.sideList(w);
+    const stores = this.storeList(w);
     return el(
       "div",
       { class: "inv-wrap" },
-      el("div", { class: "inv-truck" }, el("div", { class: "truck-shell" }, grid)),
-      el("div", { class: "inv-side screen-block", "data-drop": stores.length > 0 ? "storage" : undefined }, this.costs, ...this.jobBlock(w), this.inspection, error, ...stores),
+      el("div", { class: "inv-truck" }, this.zoom.pan(el("div", { class: "truck-shell" }, grid)), this.zoom.keys),
+      el("div", { class: "inv-side screen-block" }, this.costs, ...this.jobBlock(w), this.inspection, error),
+      stores.length > 0 ? el("div", { class: "inv-store screen-block", "data-drop": "storage" }, ...stores) : null,
     );
   }
 
@@ -292,30 +364,55 @@ export class InventoryView {
     return this.keys;
   }
 
-  private benchEl(w: World, head: BenchHead, grid: HTMLElement, error: HTMLElement): HTMLElement {
+  get storageKeysEl(): HTMLElement {
+    return this.storageKeys;
+  }
+
+  private fillStorageKeys(w: World): void {
+    const filter = this.settledStorageFilter(w);
+    const shown = !this.bench && !this.loot && this.hasStore(w);
+    this.storageKeys.replaceChildren(
+      ...(shown
+        ? [stockFilterChips(w.player.storage, filter, (f) => this.pickStorageFilter(f), (kind) => t("inv.storageFilterEmpty", { kind }))]
+        : []),
+    );
+  }
+
+  private settledStorageFilter(w: World): StockFilter {
+    const parts = w.player.storage;
+    this.storageFilter = storageFilterAfter(parts, this.storageFilter, this.storageSeen);
+    this.storageSeen = new Set(parts.map((p) => p.id));
+    return this.storageFilter;
+  }
+
+  private pickStorageFilter(f: StockFilter): void {
+    this.storageFilter = f;
+    this.onChange();
+  }
+
+  private benchEl(w: World, grid: HTMLElement, error: HTMLElement): HTMLElement {
     const me = this.mine(w);
     const budget = budgetGroup(w, me, this.selection(w)?.item ?? null);
     const two = this.scale.columns === 2;
     const name = el("h3", { class: "inv-truck-name tape screen-tape" }, chassisName(chassisDef(me.chassisId).id));
-    const middle = el("div", { class: "inv-middle" }, el("div", { class: "inv-band" }, two ? head.title : null), name, el("div", { class: "inv-truck" }, grid));
-    const close = el("div", { class: "inv-band close-band" }, head.close);
-    return two ? this.twoColumns(w, me, middle, close, budget, error) : this.threeColumns(w, me, head, middle, close, budget, error);
+    const middle = el("div", { class: "inv-middle" }, name, el("div", { class: "inv-truck" }, this.zoom.pan(grid), this.zoom.keys));
+    return two ? this.twoColumns(w, me, middle, budget, error) : this.threeColumns(w, me, middle, budget, error);
   }
 
-  private threeColumns(w: World, me: Vehicle, head: BenchHead, middle: HTMLElement, close: HTMLElement, budget: HTMLElement, error: HTMLElement): HTMLElement {
+  private threeColumns(w: World, me: Vehicle, middle: HTMLElement, budget: HTMLElement, error: HTMLElement): HTMLElement {
     return el(
       "div",
       { class: "inv-bench" },
-      el("div", { class: "inv-side-column" }, el("div", { class: "inv-band" }, head.title), el("div", { class: "well" }, budget, ...(this.sourceList(w) ?? truckGroups(w, me)), ...this.jobBlock(w)), this.targetEl(w)),
+      el("div", { class: "inv-side-column" }, el("div", { class: "well" }, budget, ...(this.sourceList(w) ?? truckGroups(w, me)), ...this.jobBlock(w)), this.targetEl(w)),
       middle,
-      el("div", { class: "inv-side-column" }, close, el("div", { class: "well" }, this.inspection, error, this.costs)),
+      el("div", { class: "inv-side-column" }, el("div", { class: "well" }, this.inspection, error, this.costs)),
       this.footEl(w),
     );
   }
 
-  private twoColumns(w: World, me: Vehicle, middle: HTMLElement, close: HTMLElement, budget: HTMLElement, error: HTMLElement): HTMLElement {
+  private twoColumns(w: World, me: Vehicle, middle: HTMLElement, budget: HTMLElement, error: HTMLElement): HTMLElement {
     const facts = this.sourceList(w) ?? (this.selection(w) ? [] : truckGroups(w, me));
-    return el("div", { class: "inv-bench two" }, middle, el("div", { class: "inv-side-column" }, close, el("div", { class: "well" }, budget, ...facts, this.inspection, ...this.jobBlock(w), error, this.costs), this.targetEl(w)), this.footEl(w));
+    return el("div", { class: "inv-bench two" }, middle, el("div", { class: "inv-side-column" }, el("div", { class: "well" }, budget, ...facts, this.inspection, ...this.jobBlock(w), error, this.costs), this.targetEl(w)), this.footEl(w));
   }
 
   private targetEl(w: World): HTMLElement | null {
@@ -324,7 +421,7 @@ export class InventoryView {
 
   private fillActions(actions: HTMLElement[], idle: Msg): void {
     const { keys, costs } = splitActions(actions);
-    this.keys.replaceChildren(keys.length > 0 ? el("div", { class: "action-rows" }, ...keys) : idleActions(idle));
+    this.keys.replaceChildren(keys.length > 0 ? el("div", { class: "action-rows" }, ...keys) : idleActions(idle, this.dumpZone));
     this.costs.replaceChildren(...costs);
   }
 
@@ -510,6 +607,7 @@ export class InventoryView {
   showTruck(id: string | null): void {
     if (this.gridTruck === id) return;
     this.gridTruck = id;
+    this.zoom.reset();
     this.plan = {};
     this.error = this.selectedItem = null;
     this.preview = null;
@@ -541,8 +639,15 @@ export class InventoryView {
   }
 
   private sideList(w: World): HTMLElement[] {
-    if (this.loot) return [this.lootEl(w, this.loot)];
-    if (this.instant || !atGarage(w, this.gridTruck ?? undefined)) return [];
+    return this.loot ? [this.lootEl(w, this.loot)] : this.storeList(w);
+  }
+
+  private hasStore(w: World): boolean {
+    return !this.instant && atGarage(w, this.gridTruck ?? undefined);
+  }
+
+  private storeList(w: World): HTMLElement[] {
+    if (!this.hasStore(w)) return [];
     const shopId = this.storeShop(w);
     return shopId ? [this.storageEl(w), this.cratesEl(w, shopId)] : [this.storageEl(w)];
   }
@@ -556,7 +661,7 @@ export class InventoryView {
   }
 
   private showCard(w: World, me: Vehicle, item: GridItem, mounted: boolean, actions: HTMLElement[]): void {
-    this.inspection.replaceChildren(el("div", { class: "well-group inv-details" }, this.cardHead(w, item), ...itemFacts(w, me, item, mounted)));
+    this.inspection.replaceChildren(el("div", { class: "well-group inv-details" }, this.cardHead(w, item), itemLoreEl(itemLookId(item)), ...itemFacts(w, me, item, mounted)));
     this.fillActions(actions, t("inv.dragToGrid"));
   }
 
@@ -575,16 +680,11 @@ export class InventoryView {
   }
 
   private storageEl(w: World): HTMLElement {
-    const chips = w.player.storage.map((p) => {
-      const d = partDef(p.defId);
+    const chips = filteredStock(storageOrder(w.player.storage), this.storageFilter).map((p) => {
       const chip = el(
         "div",
         { class: "inv-chip", "data-hold": "", style: toneStyle(p.defId) },
-        partIconEl(p),
-        el("span", {}, partName(d.id)),
-        conditionTag(p),
-        footprintEl(d.w, d.h),
-        conditionMeter(p),
+        ...partChipBody(p, null),
       );
       const item = storageItem(p);
       this.markSelected(chip, item);
@@ -597,7 +697,7 @@ export class InventoryView {
       "div",
       { class: "inv-storage", "data-drop": "storage" },
       el("h3", {}, t("inv.storage")),
-      ...chips,
+      ...(chips.length ? chips : [el("div", { class: "dim" }, t("inv.storageEmpty"))]),
     );
   }
 
@@ -654,16 +754,10 @@ export class InventoryView {
     const parts = visibleParts(w, playerVehicle(w), stock);
     const taken = takenMarks(w, parts);
     for (const p of parts) {
-      const d = partDef(p.defId);
       const chip = el(
         "div",
         { class: "inv-chip", "data-hold": "", style: toneStyle(p.defId) },
-        partIconEl(p),
-        el("span", {}, partName(d.id)),
-        claim && p.id === claimed ? claimMark(claim.shop) : null,
-        conditionTag(p),
-        footprintEl(d.w, d.h),
-        conditionMeter(p),
+        ...partChipBody(p, claim && p.id === claimed ? claimMark(claim.shop) : null),
       );
       const item = lootPartItem(p);
       markTaken(w, chip, taken.get(p.id));
@@ -717,7 +811,7 @@ export class InventoryView {
     this.lootKeys.replaceChildren(
       ...stores,
       ...(needsSearch(w, stock) ? [this.searchButton(w, stock)] : []),
-      ...(present ? [el("button", { ...disabledWith(this.look(), () => this.run((world) => takeAllLoot(world, stockId))) }, t("inv.takeAll"))] : []),
+      ...(present ? [el("button", { class: "inv-take-all", ...disabledWith(this.look(), () => this.run((world) => takeAllLoot(world, stockId))) }, t("inv.takeAll"))] : []),
     );
     return el(
       "div",
@@ -791,7 +885,7 @@ export class InventoryView {
     grab: { x: number; y: number },
   ): void {
     if (e.button !== 0 || this.selectWhileLooking(source, id, item)) return;
-    if (this.look()) return;
+    if (this.look() || this.drag !== null) return;
     if (dragStartOf(e.pointerType, false) === "hold") return this.startPress(e, source, id, item, grab);
     e.preventDefault();
     e.stopPropagation();
@@ -805,7 +899,7 @@ export class InventoryView {
   }
 
   private startPress(e: PointerEvent, source: ItemSource, id: string, item: GridItem, grab: Press["grab"]): void {
-    if (this.selectWhileLooking(source, id, item) || this.look()) return;
+    if (this.selectWhileLooking(source, id, item) || this.look() || this.drag !== null) return;
     e.preventDefault();
     e.stopPropagation();
     this.endPress();
@@ -820,6 +914,17 @@ export class InventoryView {
     this.press = { timer, source, id, item, grab };
     this.holdId = e.pointerId;
     this.lastPointer = e;
+    this.watchGesture();
+  }
+
+  private watchGesture(): void {
+    this.disarm ??= endWhenDetached(this.root, () => this.cancelGestures());
+  }
+
+  private settleGesture(): void {
+    if (this.drag !== null || this.press !== null || this.tap !== null) return;
+    this.disarm?.();
+    this.disarm = null;
   }
 
   private holdTouch(target: HTMLElement, pointerId: number): void {
@@ -846,8 +951,10 @@ export class InventoryView {
   }
 
   private beginDrag(at: PointerEvent, source: Drag["source"], id: string, item: GridItem, grab: { x: number; y: number }): void {
+    if (this.drag !== null) throw new Error("A part is already held");
     const ghost = el("div", { class: "inv-ghost" });
     uiRoot().append(ghost);
+    this.watchGesture();
     this.drag = {
       source,
       id,
@@ -908,6 +1015,7 @@ export class InventoryView {
   private beginGridTap(e: PointerEvent): boolean {
     if (e.pointerType !== "touch" || this.selectedItem === null || this.look() || !this.gridEl?.contains(e.target as Node)) return false;
     this.tap = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+    this.watchGesture();
     return true;
   }
 
@@ -1049,19 +1157,55 @@ export class InventoryView {
     return { x: at.x - this.drag.grab.x, y: at.y - this.drag.grab.y, rot: this.drag.item.rot };
   }
 
+  private cancelGestures(): void {
+    this.endPress();
+    this.tap = null;
+    this.pressedCell = null;
+    this.root.querySelectorAll(".holding").forEach((node) => node.classList.remove("holding"));
+    const d = this.drag;
+    this.endHold();
+    if (d) {
+      this.drag = null;
+      d.ghost.remove();
+    }
+    this.settleGesture();
+    if (d) this.onChange();
+  }
+
+  private cancelPressOf(pointerId: number): void {
+    if (this.tap?.pointerId === pointerId) this.tap = null;
+    if (this.holdId === pointerId && this.drag === null) {
+      this.endPress();
+      this.endHold();
+      this.pressedCell = null;
+      this.root.querySelectorAll(".holding").forEach((node) => node.classList.remove("holding"));
+    }
+    this.settleGesture();
+  }
+
   private onCancel(e: PointerEvent): void {
     if (this.tap?.pointerId === e.pointerId) this.tap = null;
-    if (!this.ownsPointer(e)) return;
+    if (!this.ownsPointer(e)) return this.settleGesture();
     this.endPress();
     const d = this.drag;
     this.endHold();
-    if (!d) return;
-    this.drag = null;
-    d.ghost.remove();
-    this.onChange();
+    if (d) {
+      this.drag = null;
+      d.ghost.remove();
+    }
+    this.settleGesture();
+    if (d) this.onChange();
   }
 
   private onDrop(e: PointerEvent): void {
+    try {
+      this.finishDrop(e);
+    } finally {
+      this.settleGesture();
+    }
+  }
+
+  private finishDrop(e: PointerEvent): void {
     const tap = this.tap;
     if (tap?.pointerId === e.pointerId) {
       this.tap = null;
@@ -1172,36 +1316,33 @@ export class InventoryScreen {
   readonly root = panel("modal dialog");
   readonly view: InventoryView;
 
-  constructor(private host: UiHost) {
-    this.root.classList.add("inventory-screen");
+  constructor(private host: UiHost, private press: (tab: PanelTab) => void) {
+    this.root.classList.add("inventory-screen", PLAYER_PANEL);
     this.root.style.display = "none";
     window.addEventListener("resize", () => this.render());
     this.view = new InventoryView(host, () => this.render(), true);
+    this.view.setBench(true);
   }
 
   isOpen(): boolean {
     return this.root.style.display !== "none";
   }
 
-  toggle(): void {
-    if (this.isOpen()) return this.close();
+  open(): void {
     this.view.setLoot(null);
-    this.root.style.display = "";
-    this.render();
+    this.reopen();
   }
 
   openLoot(stockId: string): void {
     this.view.setLoot(stockId);
-    this.root.style.display = "";
-    this.render();
+    this.reopen();
   }
 
   openDowned(world: World, vehicleId: string): boolean {
     const downed = world.vehicles.find((v) => v.id === vehicleId);
     if (!downed || !canLootTruck(world, playerVehicle(world), downed)) return false;
     this.view.setTruck(downed.id, "downed");
-    this.root.style.display = "";
-    this.render();
+    this.reopen();
     return true;
   }
 
@@ -1209,13 +1350,11 @@ export class InventoryScreen {
     const target = world.vehicles.find((v) => v.id === vehicleId);
     if (!target || !knowsCargo(world, playerVehicle(world), target)) return false;
     this.view.setTruck(target.id, "look");
-    this.root.style.display = "";
-    this.render();
+    this.reopen();
     return true;
   }
 
   close(): void {
-    this.view.clearSelection();
     this.root.style.display = "none";
     this.root.replaceChildren();
     this.view.commitPlan();
@@ -1226,19 +1365,31 @@ export class InventoryScreen {
     this.renderBench();
   }
 
-  private closeButton(): HTMLElement {
-    return el("button", { class: "close", title: keyTip(t("inv.close"), "I"), onclick: () => this.close() }, t("inv.close"));
+  reopen(): void {
+    this.root.style.display = "";
+    this.render();
   }
 
   private renderBench(): void {
-    this.view.setHead({ title: el("h3", { class: "inv-title" }, t("inv.title")), close: this.closeButton() });
-    this.root.replaceChildren(this.view.render());
+    const head = panelHead({ world: this.host.world(), shown: "truck", press: this.press, close: () => this.close() });
+    this.root.replaceChildren(head, announcedBench(this.view.render()));
     this.view.fitTo(this.root);
   }
 }
 
 function fromButton(e: Event): boolean {
   return (e.target as Element).closest("button") !== null;
+}
+
+export function partChipBody(part: PartInstance, mark: HTMLElement | null): (HTMLElement | null)[] {
+  const d = partDef(part.defId);
+  return [
+    partIconEl(part),
+    el("span", { class: "chip-title" }, el("span", {}, partName(d.id)), conditionMeter(part)),
+    mark,
+    conditionTag(part),
+    footprintEl(d.w, d.h),
+  ];
 }
 
 function claimMark(shop: string): HTMLElement {

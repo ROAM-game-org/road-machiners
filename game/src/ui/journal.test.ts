@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fetchAsset } from '../fetch-asset';
+import { REGION } from '../data/region';
 import { TIME } from '../data/time';
 import { emptyWorld } from '../sim/testkit';
 import { claimLeads, journalEntries, journalTabs, JournalScreen } from './journal';
@@ -10,7 +11,7 @@ import { resolve } from '../text/resolve';
 import { t } from '../text/msg';
 import type { SalvageStock, World } from '../sim/types';
 import { emptyHidden } from '../sim/salvage';
-import { gridSquareTiles } from '../sim/map-grid';
+import { gridSquareOf, gridSquareTiles } from '../sim/map-grid';
 import { TEST_MAP } from '../test/map';
 import type { Contract } from '../sim/market';
 
@@ -23,11 +24,18 @@ vi.mock('../sim/survey', async (orig) => {
   return { ...real, surveyWay: (...args: Parameters<typeof real.surveyWay>) => (noWay.on ? null : real.surveyWay(...args)) };
 });
 
+const noWreckWay = vi.hoisted(() => ({ on: false }));
+
+vi.mock('../sim/rumors', async (orig) => {
+  const real = await orig<typeof import('../sim/rumors')>();
+  return { ...real, toldWreckWay: (...args: Parameters<typeof real.toldWreckWay>) => (noWreckWay.on ? { kind: 'bearing' as const, town: 'bowl', rad: 0, tiles: 125 } : real.toldWreckWay(...args)) };
+});
+
 const stock = (id: string, pos: { x: number; y: number }): SalvageStock => ({ id, pos, radius: 0.6, goods: { scrap: 2 }, parts: [], hidden: emptyHidden() });
 const haul: Contract = { id: 'ct-h', shop: 'bowl', kind: 'haul', good: 'scrap', units: 3, to: 'nose', reward: 200, deadline: 5000, window: 600, rush: false, tier: 2 };
 const claim = (leads: Extract<Contract, { kind: 'claim' }>['leads'] = []): Extract<Contract, { kind: 'claim' }> => ({ id: 'ct-1', shop: 'bowl', kind: 'claim', stockId: 'armyTruck-1', at: { x: 100, y: 50 }, partId: 'p1', defId: 'mg', reward: 9, deadline: 9000, window: 9000, tier: 1, rivalAt: 9000, rival: null, leads });
 const order: Extract<Contract, { kind: 'procure' }> = { id: 'ct-b', shop: 'nose', kind: 'procure', good: 'water', units: 6, cratePay: 9, reward: 111, deadline: 900, window: 900, tier: 1 };
-const escort: Contract = { id: 'ct-e', shop: 'bowl', kind: 'escort', client: 'v-gone', to: 'nose', reward: 80, deadline: 2000, window: 2000, tier: 1, threat: 2, span: 100, together: 40, seen: null, apart: 0, stuck: 0, holdUntil: null };
+const escort: Contract = { id: 'ct-e', shop: 'bowl', kind: 'escort', client: 'v-gone', to: 'nose', reward: 80, deadline: 2000, window: 2000, tier: 1, threat: 2, span: 100, together: 40, seen: null, apart: 0, stuck: 0, holdUntil: null, ended: null };
 
 function everyKind(): Contract[] {
   const [site] = surveySites(TEST_MAP);
@@ -107,7 +115,7 @@ describe('journal entries', () => {
 
     const { wrecks } = journalEntries(w);
 
-    expect(wrecks).toEqual([{ square: { column: 2, row: 3 }, count: 2 }, { square: { column: 5, row: 1 }, count: 1 }]);
+    expect(wrecks.map((n) => [n.key, n.square, n.stocks.map((x) => x.id)])).toEqual([['2,3', { column: 2, row: 3 }, ['wreck3', 'wreck1']], ['5,1', { column: 5, row: 1 }, ['wreck2']]]);
   });
 });
 
@@ -149,8 +157,8 @@ function stubDocument(): void {
 
 function journalOf(world: World): { screen: JournalScreen; root: FakeNode } {
   stubDocument();
-  const screen = new JournalScreen({ world: () => world } as never);
-  screen.toggle();
+  const screen = new JournalScreen({ world: () => world } as never, () => {});
+  screen.open('side');
   return { screen, root: ui.children[ui.children.length - 1] as FakeNode };
 }
 
@@ -170,6 +178,7 @@ describe('journal tabs', () => {
 describe('journal screen', () => {
   afterEach(() => {
     noWay.on = false;
+    noWreckWay.on = false;
     ui.children = [];
     vi.unstubAllGlobals();
   });
@@ -247,6 +256,8 @@ describe('journal screen', () => {
     expect(root.children.every((c, i) => c === before[i])).toBe(true);
   });
 
+  const wreckPlaces = (root: FakeNode) => root.all((n) => n.has('journal-place') && n.has('wreck'));
+
   it('names the squares of told wrecks, and drops a searched wreck', () => {
     const w = emptyWorld();
     const side = gridSquareTiles();
@@ -254,13 +265,80 @@ describe('journal screen', () => {
     w.player.rumored = ['wreck1', 'wreck2', 'wreck3'];
 
     const { root } = journalOf(w);
-    const places = root.all((n) => n.className === 'journal-place');
+    const heads = root.all((n) => n.has('place-head'));
 
     expect(tabButtons(root)!.map((b) => b.has('on'))).toEqual([false, true, false, false]);
-    expect(places.map((r) => r.text())).toEqual(['Square A1', 'Square C4, 2 wrecks']);
+    expect(heads.map((r) => r.text())).toEqual(['Square A1', 'Square C4, 2 wrecks']);
     ui.children = [];
     w.player.scavenged = ['wreck1', 'wreck2', 'wreck3'];
     expect(openJournal(w).all((n) => n.has('journal-place'))).toHaveLength(0);
+  });
+
+  it('opens the newest square with the way from a town and numbered steps', () => {
+    const w = emptyWorld();
+    const wrecks = w.salvage.filter((x) => x.id.startsWith('wreck'));
+    const near = wrecks[0];
+    const far = wrecks.find((x) => gridSquareOf(x.pos).column !== gridSquareOf(near.pos).column || gridSquareOf(x.pos).row !== gridSquareOf(near.pos).row)!;
+    w.player.rumored = [far.id, near.id];
+
+    const places = wreckPlaces(journalOf(w).root);
+
+    expect(places.map((p) => p.has('open'))).toEqual([true, false]);
+    expect((places[0].children[0] as FakeNode).attrs.get('aria-expanded')).toBe('true');
+    expect(places[0].text()).toContain('From ');
+    expect(places[0].all((n) => n.has('way-steps'))).toHaveLength(1);
+    expect(places[0].all((n) => n.tag === 'li').length).toBeGreaterThan(0);
+    expect(places[1].all((n) => n.has('way-steps'))).toHaveLength(0);
+  });
+
+  it('opens a square on its head and closes the one open', () => {
+    const w = emptyWorld();
+    const side = gridSquareTiles();
+    w.salvage = [stock('wreck1', { x: side * 2 + 5, y: side * 3 + 5 }), stock('wreck2', { x: 5, y: 5 })];
+    w.player.rumored = ['wreck1', 'wreck2'];
+    const screen = journalOf(w);
+    const second = wreckPlaces(screen.root)[1].children[0] as FakeNode;
+
+    second.click();
+
+    expect(wreckPlaces(screen.root).map((p) => p.has('open'))).toEqual([false, true]);
+  });
+
+  it('gives one way group for each wreck in an open square', () => {
+    const w = emptyWorld();
+    const side = gridSquareTiles();
+    w.salvage = [stock('wreck1', { x: side * 2 + 5, y: side * 3 + 5 }), stock('wreck2', { x: side * 2 + 9, y: side * 3 + 9 })];
+    w.player.rumored = ['wreck1', 'wreck2'];
+
+    const [place] = wreckPlaces(journalOf(w).root);
+
+    expect(place.all((n) => n.has('place-way'))).toHaveLength(2);
+    expect(place.all((n) => n.has('place-from'))).toHaveLength(2);
+  });
+
+  it('tells one way for wrecks in a square whose way is the same', () => {
+    const w = emptyWorld();
+    const side = gridSquareTiles();
+    w.salvage = [stock('wreck1', { x: side * 2 + 5, y: side * 3 + 5 }), stock('wreck2', { x: side * 2 + 9, y: side * 3 + 9 })];
+    w.player.rumored = ['wreck1', 'wreck2'];
+    noWreckWay.on = true;
+
+    const [place] = wreckPlaces(journalOf(w).root);
+
+    expect(place.all((n) => n.has('place-way'))).toHaveLength(1);
+  });
+
+  it('says how far and which way a wreck lies from a town when no town tells the way', () => {
+    const w = emptyWorld();
+    w.salvage = [stock('wreck1', { x: 60, y: 60 })];
+    w.player.rumored = ['wreck1'];
+    noWreckWay.on = true;
+
+    const [place] = wreckPlaces(journalOf(w).root);
+
+    expect(place.all((n) => n.has('way-steps'))).toHaveLength(0);
+    expect(place.text()).toContain('From Bowl');
+    expect(place.text()).toContain(' of Bowl.');
   });
 
   it('opens the newest note and closes the others to a title and a day', () => {
@@ -328,11 +406,34 @@ describe('journal screen', () => {
     const w = emptyWorld();
     w.player.contracts = [claim([{ turn: 20, from: { x: 100, y: 80 }, driver: 'Jed Cobb' }])];
 
-    const detail = openJournal(w).all((n) => n.className === 'journal-detail');
+    const detail = openJournal(w).all((n) => n.className === 'journal-detail claim');
 
     expect(detail).toHaveLength(1);
     expect(detail[0].text()).toContain('north of where we talked, about 100 m out');
     expect(detail[0].text()).toContain('Jed Cobb');
+  });
+
+  it('keeps the shop clue of a held claim under its title, before any leads', () => {
+    const orchard = REGION.locations.find((l) => l.id === 'orchard')!;
+    const held = { ...claim([{ turn: 20, from: { x: 100, y: 80 }, driver: 'Jed Cobb' }]), stockId: 'armyTruck-1', at: { ...orchard.pos } };
+    const w = emptyWorld();
+    w.player.contracts = [held];
+
+    const detail = openJournal(w).all((n) => n.className === 'journal-detail claim')[0];
+    const text = detail.text();
+
+    expect(text).toMatch(/About .+ of Bowl\./);
+    expect(text).toContain('In ');
+    expect(text.indexOf('of Bowl')).toBeLessThan(text.indexOf('Jed Cobb'));
+    expect(text).not.toContain('square');
+  });
+
+  it('shows the clue of a held claim that has no leads', () => {
+    const orchard = REGION.locations.find((l) => l.id === 'orchard')!;
+    const w = emptyWorld();
+    w.player.contracts = [{ ...claim(), stockId: 'armyTruck-1', at: { ...orchard.pos } }];
+
+    expect(openJournal(w).all((n) => n.className === 'journal-detail claim')[0].text()).toMatch(/of Bowl\./);
   });
 
   const surveyOf = (sites: string[], states: { found: boolean; done: boolean }[] = []): Extract<Contract, { kind: 'survey' }> => ({
@@ -356,6 +457,144 @@ describe('journal screen', () => {
     expect(places.map(tagsOf)).toEqual([['tag surveyed'], ['tag found'], []]);
     expect(places.map((p) => picturesOf(p).length)).toEqual([0, 1, 0]);
     expect(places.map((p) => p.all((n) => n.has('way-steps')).length)).toEqual([0, 1, 0]);
+  });
+
+  const selectedRows = (root: FakeNode) => rowsOf(root).filter((n) => n.has('selected')).map((n) => n.attrs.get('data-contract'));
+  const openPlaces = (root: FakeNode) => placesOf(root).filter((p) => p.has('open'));
+  const twoSurveys = () => {
+    const w = emptyWorld();
+    const [a, b, c, d] = surveySites(TEST_MAP).slice(-4);
+    w.player.contracts = [{ ...surveyOf([a.id, b.id]), id: 'ct-a' }, { ...surveyOf([c.id, d.id], [{ found: true, done: true }, { found: false, done: false }]), id: 'ct-b' }];
+    return w;
+  };
+
+  it('focuses a held contract on Work from closed, selecting only its row', () => {
+    const w = emptyWorld();
+    w.player.contracts = [haul, claim()];
+    const { screen, root } = journalOf(w);
+    screen.close();
+
+    screen.focus('ct-1', false);
+
+    expect(screen.isOpen()).toBe(true);
+    expect(tabButtons(root)!.map((b) => b.has('on'))).toEqual([true, false, false, false]);
+    expect(selectedRows(root)).toEqual(['ct-1']);
+    expect(root.all((n) => n.className === 'journal-detail claim')).toHaveLength(1);
+  });
+
+  it('switches an open Journal from another tab to Work without closing it', () => {
+    const w = emptyWorld();
+    w.player.contracts = [haul];
+    w.player.notes = [{ id: 'wagonBowl', turn: 10 }];
+    const { screen, root } = journalOf(w);
+    tabButtons(root)!.find((b) => b.text().startsWith('Notes'))!.click();
+
+    screen.focus('ct-h', false);
+
+    expect(screen.isOpen()).toBe(true);
+    expect(tabButtons(root)!.map((b) => b.has('on'))).toEqual([true, false, false, false]);
+    expect(selectedRows(root)).toEqual(['ct-h']);
+  });
+
+  it('moves the selection and the open place to the contract focused last', () => {
+    const w = twoSurveys();
+    const { screen, root } = journalOf(w);
+
+    screen.focus('ct-a', false);
+    expect(selectedRows(root)).toEqual(['ct-a']);
+    screen.focus('ct-b', false);
+
+    expect(selectedRows(root)).toEqual(['ct-b']);
+    const open = openPlaces(root);
+    expect(open).toHaveLength(1);
+    expect(placesOf(root).indexOf(open[0])).toBe(3);
+  });
+
+  it('keeps the place already open when it belongs to the focused survey', () => {
+    const w = twoSurveys();
+    const { screen, root } = journalOf(w);
+    screen.focus('ct-a', false);
+    (placesOf(root)[1].children[0] as FakeNode).click();
+
+    screen.focus('ct-a', false);
+
+    expect(placesOf(root).indexOf(openPlaces(root)[0])).toBe(1);
+  });
+
+  it('opens no place when every place of the focused survey is done', () => {
+    const w = emptyWorld();
+    const [a, b] = surveySites(TEST_MAP).slice(-2);
+    w.player.contracts = [surveyOf([a.id, b.id], [{ found: true, done: true }, { found: true, done: true }])];
+    const { screen, root } = journalOf(w);
+
+    screen.focus('ct-s', false);
+
+    expect(openPlaces(root)).toHaveLength(0);
+    expect(selectedRows(root)).toEqual(['ct-s']);
+  });
+
+  it('moves the selection to a survey whose place head is opened', () => {
+    const w = twoSurveys();
+    const { screen, root } = journalOf(w);
+    screen.focus('ct-a', false);
+
+    (placesOf(root)[3].children[0] as FakeNode).click();
+
+    expect(selectedRows(root)).toEqual(['ct-b']);
+    expect(placesOf(root).indexOf(openPlaces(root)[0])).toBe(3);
+  });
+
+  it('selects a held contract of every kind', () => {
+    const w = emptyWorld();
+    w.player.contracts = everyKind();
+    const { screen, root } = journalOf(w);
+
+    for (const c of w.player.contracts) {
+      screen.focus(c.id, false);
+      expect(selectedRows(root)).toEqual([c.id]);
+    }
+  });
+
+  it('shows no selection after a close and a plain open', () => {
+    const w = emptyWorld();
+    w.player.contracts = [haul];
+    const { screen, root } = journalOf(w);
+    screen.focus('ct-h', false);
+
+    screen.close();
+    screen.open('side');
+
+    expect(selectedRows(root)).toEqual([]);
+  });
+
+  it('opens Work with no selection for a contract no longer held, and never gives it to a later one', () => {
+    const w = emptyWorld();
+    w.player.contracts = [haul];
+    const { screen, root } = journalOf(w);
+
+    screen.focus('ct-gone', false);
+    expect(selectedRows(root)).toEqual([]);
+    w.player.contracts = [{ ...haul, id: 'ct-gone' }];
+    w.turn += 1;
+    screen.render();
+
+    expect(selectedRows(root)).toEqual([]);
+  });
+
+  it('keeps the body scroll across a redraw on the same tab and resets it on a tab change', () => {
+    const w = emptyWorld();
+    w.player.contracts = [haul];
+    w.player.notes = [{ id: 'wagonBowl', turn: 10 }];
+    const { screen, root } = journalOf(w);
+    const body = () => root.all((n) => n.has('journal-body'))[0] as FakeNode & { scrollTop: number };
+    body().scrollTop = 120;
+
+    w.turn += 1;
+    screen.render();
+    expect(body().scrollTop).toBe(120);
+
+    tabButtons(root)!.find((b) => b.text().startsWith('Notes'))!.click();
+    expect(body().scrollTop).toBe(0);
   });
 
   it('shows a surveyed place as a plain row, not a button', () => {

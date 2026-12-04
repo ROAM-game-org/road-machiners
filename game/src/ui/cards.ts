@@ -16,8 +16,8 @@ import { noteError } from "../three/crash";
 import { publicUrl } from "../public-url";
 import { ITEM_TONES, paintSheetPixels, playerColors } from "../render/palette";
 import ICONS from "../data/item-icons.json";
-import { num, t, type Msg } from "../text/msg";
-import { chassisName, goodLore, goodName, partLore, partName } from "../text/names";
+import { num, SPACE, t, type Msg } from "../text/msg";
+import { chassisAbilityLine, chassisAbilityName, chassisName, goodLore, goodName, partLore, partName } from "../text/names";
 import { say } from "../text/language";
 import { roundDamage } from "../sim/combat";
 import { el, type Child } from "./dom";
@@ -39,6 +39,7 @@ export const ART = {
   health: '<path d="M6 1.5h4v4.5h4.5v4H10v4.5H6V10H1.5V6H6z"/>',
   armor: '<path d="M8 1.5L14 3.5V8C14 11.5 11 13.5 8 14.5 5 13.5 2 11.5 2 8V3.5zM8 4L12 5.5V8C12 10 10 11.5 8 12.5 6 11.5 4 10 4 8V5.5z"/>',
   cargo: '<path d="M1.5 3h13v11h-13zM3.5 5h9v7h-9z"/><path d="M3.5 5H6l6.5 7H10z"/><path d="M12.5 5H10L3.5 12H6z"/>',
+  truck: '<path d="M1 3.5h8.5V6h3l2.5 3.5V10H1zM11 7.5h1.5l1.5 2H11z"/><path d="M2.0 12.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0zM3.5 12.5a1 1 0 1 0 2 0a1 1 0 1 0-2 0zM9.0 12.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0zM10.5 12.5a1 1 0 1 0 2 0a1 1 0 1 0-2 0z"/>',
   cab: '<path d="M2 15V6.5L5 2.5h6.5L14 7v8zM5.5 5.5L4 7.5h8L10.5 5.5z"/>',
   salt: '<path d="M7 3h2v10H7zM4.5 13.5h7V15h-7zM1.5 3h13v1.5h-13zM3 4.5h2V8H3zM11 4.5h2V8h-2zM1 8h6c0 2.5-1.5 4-3 4S1 10.5 1 8zM9 8h6c0 2.5-1.5 4-3 4S9 10.5 9 8z"/>',
   star: '<path d="M8 1.5L10 6L14.5 6.5L11 9.5L12 14L8 11.5L4 14L5 9.5L1.5 6.5L6 6z"/>',
@@ -190,6 +191,10 @@ export function itemLore(id: string): Msg {
   return id in GOODS ? goodLore(id) : partLore(partDef(id).id);
 }
 
+export function itemLoreEl(id: string): HTMLElement {
+  return el("p", { class: "dim item-lore" }, itemLore(id));
+}
+
 export function itemTip(id: string): Msg {
   return t("item.tip", { name: itemIconLabel(id), lore: itemLore(id) });
 }
@@ -277,27 +282,33 @@ export function gridItemIcon(item: GridItem): HTMLElement {
 export function chassisPortrait(chassisId: string, paint: TruckPaint): HTMLElement {
   const cell = chassisPortraitCell(chassisId, paint);
   const portrait = sheetIcon(cell, "chassis-portrait crt-picture", cell.box, cell.label);
-  if (!samePaint(paint, PAINT.standard) && canvasReadable()) void showPainted(portrait, paint);
+  if (!samePaint(paint, PAINT.standard) && canvasReadable()) void showPainted(portrait, cell, paint);
   return portrait;
 }
 
-const PAINTED_KEPT = 4;
+const PAINTED_KEPT = 16;
 const painted = new Map<string, Promise<string>>();
 let paintFailureNoted = false;
 
-async function showPainted(portrait: HTMLElement, paint: TruckPaint): Promise<void> {
+async function showPainted(portrait: HTMLElement, cell: IconCell, paint: TruckPaint): Promise<void> {
   try {
-    const url = await paintedSheetUrl(paint);
-    portrait.querySelector("image")?.setAttribute("href", url);
+    const url = await paintedCellUrl(cell, paint);
+    const image = portrait.querySelector("image");
+    const clip = image?.parentElement;
+    if (!image || !clip) return;
+    image.setAttribute("href", url);
+    image.setAttribute("width", "1");
+    image.setAttribute("height", "1");
+    clip.setAttribute("viewBox", `${cell.box.x} ${cell.box.y} ${cell.box.w} ${cell.box.h}`);
   } catch (err) {
     if (!paintFailureNoted) noteError(err);
     paintFailureNoted = true;
   }
 }
 
-export function paintedSheetUrl(paint: TruckPaint): Promise<string> {
-  const key = `${paint.body}|${paint.cab}|${paint.gear}`;
-  const made = painted.get(key) ?? paintedSheet(paint);
+export function paintedCellUrl(cell: IconCell, paint: TruckPaint): Promise<string> {
+  const key = `${cell.col}|${cell.row}|${paint.body}|${paint.cab}|${paint.gear}`;
+  const made = painted.get(key) ?? paintedCell(cell, paint);
   painted.delete(key);
   painted.set(key, made);
   made.catch(() => painted.delete(key));
@@ -309,7 +320,18 @@ export function paintedSheetUrl(paint: TruckPaint): Promise<string> {
   return made;
 }
 
-async function paintedSheet(paint: TruckPaint): Promise<string> {
+type SheetPixels = { sheet: ImageData; mask: ImageData };
+let sheetPixels: Promise<SheetPixels> | null = null;
+
+function chassisSheetPixels(): Promise<SheetPixels> {
+  sheetPixels ??= decodeSheets().catch((err: unknown) => {
+    sheetPixels = null;
+    throw err;
+  });
+  return sheetPixels;
+}
+
+async function decodeSheets(): Promise<SheetPixels> {
   const [sheet, mask] = await Promise.all([CHASSIS_SHEET, CHASSIS_MASK].map(sheetBitmap));
   const canvas = document.createElement("canvas");
   canvas.width = sheet.width;
@@ -321,11 +343,22 @@ async function paintedSheet(paint: TruckPaint): Promise<string> {
     ctx.drawImage(image, 0, 0);
     return ctx.getImageData(0, 0, canvas.width, canvas.height);
   };
-  const shades = pixels(mask).data;
-  const standard = pixels(sheet);
-  standard.data.set(paintSheetPixels(standard.data, shades, playerColors(PAINT.standard), playerColors(paint)));
-  ctx.putImageData(standard, 0, 0);
-  const blob = await new Promise<Blob>((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error("The painted chassis sheet did not encode"))), "image/png"));
+  return { mask: pixels(mask), sheet: pixels(sheet) };
+}
+
+async function paintedCell(cell: IconCell, paint: TruckPaint): Promise<string> {
+  const { sheet, mask } = await chassisSheetPixels();
+  const w = Math.round(sheet.width / cell.cols);
+  const h = Math.round(sheet.height / cell.rows);
+  const rect = { x: cell.col * w, y: cell.row * h, w, h, stride: sheet.width };
+  const recolored = paintSheetPixels(sheet.data, mask.data, playerColors(PAINT.standard), playerColors(paint), rect);
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("No 2D canvas context to paint the chassis cell");
+  ctx.putImageData(new ImageData(recolored as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
+  const blob = await new Promise<Blob>((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error("The painted chassis cell did not encode"))), "image/png"));
   return URL.createObjectURL(blob);
 }
 
@@ -572,7 +605,7 @@ export function partDetail(world: World, part: PartInstance, base: PartInstance 
     ...(base ? [compareLine(base)] : []),
     el("div", { class: "part-hp" }, conditionMeter(part, GAUGE_CELLS), hpText),
     ...(rest.length ? [statGrid(rest)] : []),
-    el("p", { class: "dim" }, partLore(part.defId)),
+    itemLoreEl(part.defId),
   ];
 }
 
@@ -588,6 +621,13 @@ export function compareBase(selected: PartInstance | null, part: PartInstance): 
 
 function compareLine(base: PartInstance): HTMLElement {
   return el("div", { class: "card-compare" }, t("stat.compared", { part: partName(base.defId) }), conditionTag(base));
+}
+
+export function chassisFeatureRow(id: string): HTMLElement | null {
+  const name = chassisAbilityName(id);
+  const line = chassisAbilityLine(id);
+  if (!name || !line) return null;
+  return el("div", { class: "dim chassis-feature" }, el("b", {}, name), SPACE, line);
 }
 
 export function chassisMap(chassisId: string): HTMLElement {

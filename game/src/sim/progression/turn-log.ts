@@ -15,6 +15,7 @@ import { dist } from '../vec';
 import { playerSees } from '../vision';
 import { maxHp } from '../wear';
 import { hostileToPlayer } from '../world';
+import { lootKindOf, lootValue, type LootKind } from '../salvage';
 import type { Ledger } from './orders';
 import { netWorth } from './record';
 import type { NpcLedger } from './npc-ledger';
@@ -85,17 +86,60 @@ function runField(world: World): { run?: string } {
 
 const SNAPSHOT_TURNS = 10;
 
-export type WorldLine = { t: number; events?: GameEvent[]; money?: NpcLedger; trucks?: TruckSnap[] };
+export type LootTarget = LootKind | 'pile' | 'truckWreck' | 'truck' | 'other';
+export type Aim = { vehicle: string; activity: string; target: string | null; reason: string; loot?: LootTarget };
+export type LootLeft = Record<LootKind, { stocks: number; value: number }>;
+export type WorldLine = { t: number; events?: GameEvent[]; aims?: Aim[]; money?: NpcLedger; trucks?: TruckSnap[]; loot?: LootLeft };
 export type TruckSnap = { id: string; who: string; faction: string; chassis: string; pos: [number, number]; speed: number; order: string | null; goals: string[]; money: number; fuel: number; sup: number; stranded: boolean; hp: number; states: string[]; style: RouteStyle; onRoad: boolean; roadGap: number };
 
 export function worldLine(world: World, events: readonly GameEvent[], npcMoney: NpcLedger = {}): WorldLine | null {
-  const line: WorldLine = { t: world.turn, ...eventsField(events), ...moneyField(npcMoney) };
-  if (world.turn % SNAPSHOT_TURNS === 0) line.trucks = world.vehicles.map((v) => snap(world, v));
+  const line: WorldLine = { t: world.turn, ...eventsField(events), ...aimsField(world, events), ...moneyField(npcMoney) };
+  if (world.turn % SNAPSHOT_TURNS === 0) {
+    line.trucks = world.vehicles.map((v) => snap(world, v));
+    line.loot = lootLeft(world);
+  }
   return Object.keys(line).length > 1 ? line : null;
+}
+
+export function lootLeft(world: World): LootLeft {
+  const left: LootLeft = { road: { stocks: 0, value: 0 }, territory: { stocks: 0, value: 0 }, offRoad: { stocks: 0, value: 0 }, old: { stocks: 0, value: 0 } };
+  for (const stock of world.salvage) {
+    const kind = lootKindOf(stock);
+    const value = kind ? lootValue(stock) : 0;
+    if (!kind || value <= 0) continue;
+    left[kind].stocks++;
+    left[kind].value = Math.round((left[kind].value + value) * 10) / 10;
+  }
+  return left;
 }
 
 function eventsField(events: readonly GameEvent[]): Pick<WorldLine, 'events'> {
   return events.length > 0 ? { events: [...events] } : {};
+}
+
+const AIMING: readonly (string | null)[] = ['flee', 'fight', 'sizeUp', 'scavenge', 'loot'];
+const LOOTING: readonly string[] = ['scavenge', 'loot'];
+
+export function aimsField(world: World, events: readonly GameEvent[]): Pick<WorldLine, 'aims'> {
+  const aims = events.flatMap((e) => (e.t === 'activity' && AIMING.includes(e.activity) ? [aimOf(world, e.vehicle, e.activity!, e.reason)] : []));
+  return aims.length > 0 ? { aims } : {};
+}
+
+function aimOf(world: World, vehicleId: string, activity: string, reason: string): Aim {
+  const top = world.vehicles.find((v) => v.id === vehicleId)?.brain?.goals.at(-1);
+  const target = top?.targetId ?? null;
+  const aim: Aim = { vehicle: vehicleId, activity, target, reason };
+  const loot = LOOTING.includes(activity) ? lootTargetOf(world, target) : null;
+  return loot ? { ...aim, loot } : aim;
+}
+
+export function lootTargetOf(world: World, targetId: string | null): LootTarget | null {
+  if (targetId === null) return null;
+  if (world.vehicles.some((v) => v.id === targetId)) return 'truck';
+  const stock = world.salvage.find((s) => s.id === targetId);
+  if (!stock) return null;
+  if (stock.pile) return 'pile';
+  return lootKindOf(stock) ?? (stock.id.startsWith('wreck-') ? 'truckWreck' : 'other');
 }
 
 function moneyField(npcMoney: NpcLedger): Pick<WorldLine, 'money'> {
@@ -133,8 +177,8 @@ export function snap(world: World, v: Vehicle): TruckSnap {
 const ROAD_GAP_CAP = 20;
 
 function roadGap(v: Vehicle): number {
-  const centre = ROAD_INDEX.nearestWithin(v.pos.x, v.pos.y, ROAD_GAP_CAP + REGION.roadWidth / 2);
-  return Math.min(ROAD_GAP_CAP, Math.round(Math.max(0, centre - REGION.roadWidth / 2)));
+  const edge = ROAD_INDEX.edgeWithin(v.pos.x, v.pos.y, ROAD_GAP_CAP);
+  return Math.min(ROAD_GAP_CAP, Math.round(Math.max(0, edge)));
 }
 
 function flagsOf(world: World, me: Vehicle): string[] {
@@ -149,7 +193,7 @@ function foesSeen(world: World, me: Vehicle): SeenFoe[] {
     .map((v) => ({ id: v.id, who: `${v.brain?.templateId ?? v.faction}/${v.chassisId}`, dist: Math.round(dist(v.pos, me.pos)), odds: Math.round(100 * fightOddsAgainst(world, me, v).win), speed: Math.round(vehicleStats(world, v).maxSpeed * 10) / 10 }));
 }
 
-const OWN = new Set(['money', 'contract', 'claimRival', 'claimLead', 'death', 'knockout', 'wake', 'skillUp', 'supply', 'townPatch', 'scrapPatch', 'searched', 'discover', 'outpostReached', 'roadOpened', 'runLost']);
+const OWN = new Set(['money', 'contract', 'claimRival', 'claimRivalQuit', 'claimLead', 'death', 'knockout', 'wake', 'skillUp', 'supply', 'townPatch', 'scrapPatch', 'searched', 'discover', 'outpostReached', 'roadOpened', 'runLost']);
 export const QUIET = new Set(['practice', 'activity', 'arrived', 'spawn', 'despawn', 'info', 'weather', 'enteredSite', 'leftSite']);
 
 export function touchesPlayer(e: GameEvent, me: string): boolean {

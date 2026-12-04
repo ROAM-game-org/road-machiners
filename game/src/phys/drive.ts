@@ -1,7 +1,7 @@
 
 import RAPIER from '@dimforge/rapier3d-compat';
 import { chassisDef } from '../data/chassis';
-import { freeOnThrow, restoreWorld, stepPhysics } from './snapshot';
+import { freeOnThrow, restoreWorld, snapshotOf, stepPhysics } from './snapshot';
 import { backsOutFurther, blockedInFront, bodyLength, boxedIn, captureCrash, captureGroundCrash, GROUND, type Crash, type ImpactMotion } from './contacts';
 
 export { GROUND, type Crash };
@@ -78,7 +78,7 @@ export type DriveSnapshot = Omit<Drive, "world"> & { snapshot: Uint8Array };
 
 export function captureDrive(drive: Drive): DriveSnapshot {
   const { world, ...handles } = drive;
-  return { ...structuredClone(handles), snapshot: world.takeSnapshot() };
+  return { ...structuredClone(handles), snapshot: snapshotOf(world) };
 }
 
 export function restoreDrive(saved: DriveSnapshot): Drive {
@@ -240,7 +240,7 @@ export type Car = { v: Vehicle; s: VehicleStats; b: Body; body: RAPIER.RigidBody
 export const rearKey = (id: string) => `${id}/rear`;
 
 export function simulateSteps(d: Drive, w: World, steps: number): TurnResult {
-  const world = restoreWorld(d.world.takeSnapshot());
+  const world = restoreWorld(snapshotOf(d.world));
   const events = new RAPIER.EventQueue(true);
   return freeOnThrow(world, events, () => run(d, w, steps, world, events));
 }
@@ -546,7 +546,7 @@ function planTurn(w: World, v: Vehicle, full: VehicleStats, body: RAPIER.RigidBo
     clearance: null,
     room: null,
   };
-  if (!order) return { ...base, dest: null, route: null, target: set === undefined ? idleTarget(speed) : toMps(engine ? set : speed), stopAt: false };
+  if (!order) return { ...base, dest: null, route: null, target: noOrderTarget(speed, s.maxSpeed, engine, set), stopAt: false };
   if (order.kind === 'brake' || yieldsToTraffic(w, v)) return { ...base, dest: null, route: null, target: 0, stopAt: false };
   const blockers = routeBlockers(w, v);
   mem.route = v.direct ? null : followRoute(w, v, order.dest, s.radius, blockers, mem.route);
@@ -572,8 +572,8 @@ function isFrozenNpc(w: World, v: Vehicle): boolean {
   return w.player.frozen && v.brain !== null && v.id !== w.player.vehicleId;
 }
 
-function idleTarget(speed: number): number {
-  return speed <= RULES.parkedSpeed ? 0 : toMps(speed);
+function noOrderTarget(speed: number, top: number, engine: boolean, set: number | undefined): number {
+  return set === undefined && speed <= RULES.parkedSpeed ? 0 : toMps(engine ? Math.min(set ?? speed, top) : speed);
 }
 
 function groundUnder(terrain: Terrain, body: RAPIER.RigidBody) {

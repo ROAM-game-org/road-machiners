@@ -10,7 +10,8 @@ import { TEST_MAP } from '../test/map';
 import type { Contract } from '../sim/market';
 import type { Msg } from '../text/msg';
 import { resolve } from '../text/resolve';
-import { Hud, actionSlot, cardActions, driveControlsOf, firstAidMsg, heldContractLine, systemViewsOf } from './hud';
+import { Hud, actionSlot, cardActions, recenterTip, driveControlsOf, firstAidMsg, heldContractLine, systemViewsOf } from './hud';
+import { followError, followTruck } from '../sim/follow';
 import { maxHealthOf } from '../sim/health';
 import { firstAidBlock, startFirstAid } from '../sim/jobs';
 import type { CrimeCase, World } from '../sim/types';
@@ -43,7 +44,7 @@ describe('held contract line', () => {
       points: [{ site: first.id, found: true, done: true }, { site: second.id, found: true, done: false }, { site: third.id, found: false, done: false }],
     };
 
-    const line = heldContractLine(emptyWorld(), contract) as unknown as FakeNode;
+    const line = heldContractLine(emptyWorld(), contract, () => {}) as unknown as FakeNode;
 
     expect(line.text()).toContain('Survey');
     expect(line.text()).toContain('1 of 3 surveyed');
@@ -60,13 +61,13 @@ describe('held contract line', () => {
     });
     const order: Contract = { id: 'c1', kind: 'procure', shop: 'bowl', good: 'salt', units: 5, cratePay: 10, reward: 1, deadline: 100, window: 100, tier: 1 };
 
-    const line = heldContractLine(emptyWorld(), order) as unknown as FakeNode;
+    const line = heldContractLine(emptyWorld(), order, () => {}) as unknown as FakeNode;
 
     expect(line.text()).toContain('Bring 5 crates of Salt to Bowl');
     expect(line.text()).toContain(' left');
   });
 
-  it('toasts the found place and completed survey, while keeping a surveyed place in the log', () => {
+  it('keeps a found, a surveyed and a finished survey in the log without a toast', () => {
     const w = emptyWorld();
     const [site] = surveySites(TEST_MAP);
     const contract: Contract = {
@@ -88,9 +89,9 @@ describe('held contract line', () => {
 
     hud.pushEvents(w);
 
-    expect(toasts).toHaveLength(2);
-    expect(toasts[0]).toBe(`This is the ${site.type} Bowl asked about.`);
-    expect(toasts[1]).toContain('Survey done: report at Bowl');
+    expect(toasts).toHaveLength(0);
+    expect(logged.some((text) => text.includes('Survey done: report at Bowl'))).toBe(true);
+    expect(logged).toContain(`This is the ${site.type} Bowl asked about.`);
     expect(logged).toContain(`${site.type.charAt(0).toUpperCase()}${site.type.slice(1)} surveyed, 1 of 1`);
   });
 });
@@ -154,7 +155,7 @@ describe('truck card actions', () => {
   it('draws Call, Look over and Mark as buttons with no keycap on their faces', () => {
     const { row } = card(5, true);
     const buttons = row!.withTag('button');
-    expect(buttons.map((b) => b.text())).toEqual(['Radio', 'Look over', 'Mark']);
+    expect(buttons.map((b) => b.text())).toEqual(['Radio', 'Look over', 'Follow', 'Mark']);
     expect(row!.all('key')).toHaveLength(0);
     expect(row!.all('cost')).toHaveLength(0);
     expect(buttons[1].attrs.title).toContain('Look over, takes 1 turn');
@@ -174,17 +175,33 @@ describe('truck card actions', () => {
 
   it('shows no Mark button without the spotter perk', () => {
     const { row } = card(5, false);
-    expect(row!.withTag('button').map((b) => b.text())).toEqual(['Radio', 'Look over']);
+    expect(row!.withTag('button').map((b) => b.text())).toEqual(['Radio', 'Look over', 'Follow']);
   });
 
   it('disables a refused button with the sim reason', () => {
     const { w, npc, row } = card(60, true);
-    const [, lookOver, mark] = row!.withTag('button');
+    const [, lookOver, , mark] = row!.withTag('button');
     const look = lookOverError(w, npc.id)!;
     expect(lookOver.attrs['aria-disabled']).toBe('true');
     expect(lookOver.attrs['data-reason']).toBe(say(refusalText(w, look)));
     const markRefusal = markError(w, npc.id);
     expect(mark.attrs['aria-disabled']).toBe(markRefusal ? 'true' : undefined);
+  });
+
+  it('enables Follow with its tip, lights it while following and disables it with the sim reason', () => {
+    const { w, npc, row } = card(5, false);
+    const follow = row!.withTag('button')[2];
+    expect(follow.attrs['aria-disabled']).toBeUndefined();
+    expect(follow.attrs['aria-pressed']).toBe('false');
+    expect(follow.className).toBe('hud-key');
+    expect(follow.attrs.title).toContain('Follow at its speed until you steer');
+    const lit = cardActions(followTruck(w, npc.id), npc, handlers) as unknown as FakeNode;
+    expect(lit.withTag('button')[2].attrs['aria-pressed']).toBe('true');
+    expect(lit.withTag('button')[2].className).toBe('hud-key on');
+    const far = card(60, false);
+    const refused = far.row!.withTag('button')[2];
+    expect(refused.attrs['aria-disabled']).toBe('true');
+    expect(refused.attrs['data-reason']).toBe(say(refusalText(far.w, followError(far.w, far.npc.id)!)));
   });
 
   it('writes no key text into a button label', () => {
@@ -278,6 +295,7 @@ describe('panel placement', () => {
       placeWatch: { observe: (node: HTMLElement) => observed.push(node) },
       wantPortraits: () => {},
       info: { style: { display: '' } },
+      inspected: { endGesture: () => {} },
       ...extra,
     }) as Hud;
     hud.placeSide = (node?: HTMLElement | null) => {
@@ -357,5 +375,22 @@ describe('truck card head', () => {
 
   it('gives a hover card no close key', () => {
     expect(head(false, vi.fn()).withTag('button')).toHaveLength(0);
+  });
+});
+
+describe('recenter tip', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('is a real button so its press sound can be read and a click recenters', () => {
+    vi.stubGlobal('document', {
+      createElement: (tag: string) => Object.assign(new FakeNode(), { tag }),
+      createTextNode: (value: string) => Object.assign(new FakeNode(), { children: [value] }),
+    });
+    const onclick = vi.fn();
+    const tip = recenterTip(onclick) as unknown as FakeNode;
+    expect(tip.tag).toBe('button');
+    expect(tip.attrs.role).toBeUndefined();
+    tip.listeners.click();
+    expect(onclick).toHaveBeenCalledOnce();
   });
 });

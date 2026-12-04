@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { frameSamples, graphics } from "../../ui/graphics-settings";
 
 export const FRAME_SAMPLES = 4;
 
@@ -9,8 +10,8 @@ export interface FrameTargetOptions {
 
 export function frameTarget(options: FrameTargetOptions): THREE.WebGLRenderTarget {
   if (options.depthRead && !options.depthTexture) throw new Error("A per-frame target that resolves depth needs a depth texture to read it");
-  return new THREE.WebGLRenderTarget(1, 1, {
-    samples: FRAME_SAMPLES,
+  const target = new THREE.WebGLRenderTarget(1, 1, {
+    samples: frameSamples(graphics().antialias.value(), FRAME_SAMPLES),
     type: THREE.UnsignedByteType,
     colorSpace: THREE.SRGBColorSpace,
     depthBuffer: true,
@@ -19,4 +20,9 @@ export function frameTarget(options: FrameTargetOptions): THREE.WebGLRenderTarge
     resolveStencilBuffer: false,
     ...(options.depthTexture ? { depthTexture: options.depthTexture } : {}),
   });
+  graphics().antialias.subscribe((antialias) => {
+    target.samples = frameSamples(antialias, FRAME_SAMPLES);
+    target.dispose();
+  });
+  return target;
 }

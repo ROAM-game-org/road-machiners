@@ -14,7 +14,8 @@ import { buyStockPart } from '../sim/economy';
 import { buyChart, chartsOnSale } from '../sim/charts';
 import { bareVehicle, makePart } from '../sim/factory';
 import { PARTS } from '../data/parts';
-import type { Faction, GridItem, World } from '../sim/types';
+import { advanceWeather, stormStrength } from '../sim/weather';
+import type { Faction, GridItem, WeatherEvent, World } from '../sim/types';
 import { advanceContracts, siteOf, type Contract } from '../sim/market';
 import { advanceJobs } from '../sim/jobs';
 import { CHASSIS, chassisDef } from '../data/chassis';
@@ -25,7 +26,7 @@ import { goodsCount } from '../sim/grid';
 import { dropHaul, looseCargo, lootableProps } from '../sim/salvage';
 import { wreckVehicle } from '../sim/combat';
 import { itemMass, vehicleMass } from '../sim/mass';
-import { clearGame, clearSlot, hasSave, loadWorld, packExplored, SaveError, unpackExplored, saveKey, saveInTown, isDayStart, saveOf, savedRunId, saveWorld, SaveHold, writeSave, SAVE_FORMAT, saveStore } from './save';
+import { clearSlot, loadWorld, resetForNewGame, packExplored, SaveError, unpackExplored, saveKey, saveInTown, isDayStart, saveOf, savedRunId, saveWorld, SaveHold, writeSave, SAVE_FORMAT, saveStore } from './save';
 import { memoryBackend, SaveSlots } from './save-db';
 import { REGION } from '../data/region';
 import { shelteredAt, sitePads } from '../sim/sites';
@@ -43,7 +44,7 @@ import { surveySites } from '../sim/survey';
 import { TIME } from '../data/time';
 import { RELEASE_STEPS, SAVE_MAJOR } from './save-migrations';
 import SAVED_SHAPE from './save-shape.json';
-import { allSlots, type SlotId } from './save-slots';
+import { autosaveSlot, listSaves, type SlotId } from './save-slots';
 import { lostQuestNames, newGameShape, questLinks, questNames } from '../test/save-shape';
 import { chooseQuestOption, QUESTS, questProblems, questView, startQuest } from '../sim/quests';
 import { defaultSetup, parseSetup } from '../sim/settings';
@@ -55,8 +56,10 @@ function standardWorld(): World {
   return reusedWorld('standard', () => newWorld(1337, startKit('standard'), TEST_MAP, defaultSetup('roaming')));
 }
 
-const SLOTS = allSlots(3);
 const RUN = 'run-1';
+const AUTO = autosaveSlot('auto', RUN);
+const DAY = autosaveSlot('day', RUN);
+const anySave = (slots: SaveSlots) => listSaves(slots, 3).length > 0;
 
 function makeSlots(): SaveSlots {
   return new SaveSlots(memoryBackend(), new Map());
@@ -87,14 +90,46 @@ function savedWorldOf(slots: SaveSlots, slot: SlotId): Saved {
 }
 
 describe('game save', () => {
+  it('drops ended weather and clamps a future-born storm on load, silently', () => {
+    const slots = makeSlots();
+    const world = standardWorld();
+    const storm = (id: string, turnsLeft: number, born: number): WeatherEvent => ({ id, kind: 'storm', pos: { x: 10, y: 10 }, radius: 8, vel: { x: 0, y: 0 }, turnsLeft, born });
+    const saved = {
+      ...world,
+      turn: 30,
+      events: [],
+      weather: [storm('wx1', 0, 20), storm('wx2', 5, 40), storm('wx3', 6, 25), { id: 'wx4', kind: 'overcast', turnsLeft: -1 } as WeatherEvent],
+    };
+    writeSave(slots, AUTO, saved, RUN, 1000);
+    const loaded = loadWorld(slots, AUTO, TEST_MAP)!;
+    expect(loaded.weather.map((e) => e.id)).toEqual(['wx2', 'wx3']);
+    expect((loaded.weather[0] as { born: number }).born).toBe(30);
+    for (const e of loaded.weather) if (e.kind === 'storm') expect(() => stormStrength(loaded, e)).not.toThrow();
+    expect(loaded.events).toEqual([]);
+    expect(loaded.player.money).toBe(saved.player.money);
+  });
+
+  it('keeps a storm with one turn left and ends it on the next turn', () => {
+    const slots = makeSlots();
+    const world = standardWorld();
+    const storm: WeatherEvent = { id: 'wx1', kind: 'storm', pos: { x: 10, y: 10 }, radius: 8, vel: { x: 0, y: 0 }, turnsLeft: 1, born: world.turn };
+    writeSave(slots, AUTO, { ...world, weather: [storm] }, RUN, 1000);
+    const loaded = loadWorld(slots, AUTO, TEST_MAP)!;
+    expect(loaded.weather).toEqual([storm]);
+    const ended = cloneWorld(loaded);
+    advanceWeather(ended);
+    expect(ended.weather.some((e) => e.id === 'wx1')).toBe(false);
+    expect(ended.events.filter((e) => e.t === 'weather' && e.outcome === 'ended')).toHaveLength(1);
+  });
+
   it('saves by hand on any turn and clears for a new game', () => {
     const slots = makeSlots();
     const world = { ...standardWorld(), turn: 7 };
-    writeSave(slots, 'auto', world, RUN, 1000);
-    expect(hasSave(slots, SLOTS)).toBe(true);
-    expect(comparableWorld(loadWorld(slots, 'auto', TEST_MAP)!)).toEqual(comparableWorld(world));
-    clearSlot(slots, 'auto');
-    expect(hasSave(slots, SLOTS)).toBe(false);
+    writeSave(slots, AUTO, world, RUN, 1000);
+    expect(anySave(slots)).toBe(true);
+    expect(comparableWorld(loadWorld(slots, AUTO, TEST_MAP)!)).toEqual(comparableWorld(world));
+    clearSlot(slots, AUTO);
+    expect(anySave(slots)).toBe(false);
   });
 
   it('gives the same lootable props after a save and load', () => {
@@ -117,40 +152,36 @@ describe('game save', () => {
     expect(lootableProps(loadWorld(slots, 'auto', TEST_MAP)!.salvage)).toEqual(before);
   }, budget(30_000));
 
-  it('clears the save and the seen tips for a new game, and keeps sound settings', () => {
+  it('resets the seen tips for a new game, keeps every save and keeps sound settings', () => {
     const slots = makeSlots();
     const storage = makeStorage();
-    writeSave(slots, 'auto', standardWorld(), RUN, 1000);
+    writeSave(slots, AUTO, standardWorld(), RUN, 1000);
     storage.setItem('roam.tips', JSON.stringify(['waypoint']));
     storage.setItem('roam.tipsOff', '1');
     storage.setItem('roam-sound', '{}');
-    clearGame(slots, storage);
-    expect(slots.has('auto')).toBe(false);
+    resetForNewGame(storage);
+    expect(slots.has(AUTO)).toBe(true);
     expect([storage.getItem('roam.tips'), storage.getItem('roam.tipsOff'), storage.getItem('roam-sound')]).toEqual([null, null, '{}']);
   });
 
-  it('guards a new game only while an autosave or day start save exists', () => {
+  it('writes the autosaves of two playthroughs to their own slots and never over each other', () => {
     const slots = makeSlots();
     const world = standardWorld();
-    const hasAutosave = () => saveStore(slots, null as never, makeStorage(), () => world, RUN, 3).newGame.hasAutosave();
-    expect(hasAutosave()).toBe(false);
-    writeSave(slots, 'slot1', world, RUN, 1000);
-    expect(hasAutosave()).toBe(false);
-    writeSave(slots, 'day', world, RUN, 1000);
-    expect(hasAutosave()).toBe(true);
-    clearGame(slots, makeStorage());
-    writeSave(slots, 'auto', world, RUN, 1000);
-    expect(hasAutosave()).toBe(true);
+    saveWorld(slots, { ...world, turn: 21 }, 'run-a', 20, 1000);
+    saveWorld(slots, { ...world, turn: 41 }, 'run-b', 20, 2000);
+    expect(listSaves(slots, 3).map((info) => [info.slot, info.run, info.turn])).toEqual([['auto-run-b', 'run-b', 41], ['auto-run-a', 'run-a', 21]]);
+    saveWorld(slots, { ...world, turn: 61 }, 'run-a', 20, 3000);
+    expect(listSaves(slots, 3).map((info) => [info.slot, info.turn])).toEqual([['auto-run-a', 61], ['auto-run-b', 41]]);
   });
 
   it('saves a command on a town pad at once, and not out in the open', () => {
     const slots = makeSlots();
     const open = emptyWorld({ x: 30, y: 30 });
     saveInTown(slots, open, RUN, 1000);
-    expect(hasSave(slots, SLOTS)).toBe(false);
+    expect(anySave(slots)).toBe(false);
     const inTown = emptyWorld(sitePads(REGION.towns[0])[0]);
     saveInTown(slots, inTown, RUN, 1000);
-    expect(hasSave(slots, SLOTS)).toBe(true);
+    expect(anySave(slots)).toBe(true);
   });
 
   it('loads a save that holds an aim at a missing part as a body shot', () => {
@@ -358,7 +389,7 @@ describe('game save', () => {
     world.turn = 300;
     const escort: Contract = priced(world, {
       id: 'ct-e', shop: 'bowl', kind: 'escort', client: trader.id, to: 'nose', reward: 48, deadline: Number.MAX_SAFE_INTEGER, window: 75, tier: 2, threat: 2,
-      span: 300, together: 210, seen: { x: pad.x + 5, y: pad.y, turn: 295 }, apart: 12, stuck: 0, holdUntil: 340,
+      span: 300, together: 210, seen: { x: pad.x + 5, y: pad.y, turn: 295 }, apart: 12, stuck: 0, holdUntil: 340, ended: null,
     } as Contract);
     world.player.contracts = [escort];
     hireEscort(world, playerVehicle(world), trader, 'nose', 0);
@@ -370,6 +401,19 @@ describe('game save', () => {
     expect(loaded.states).toEqual(world.states);
     expect(loaded.player.money).toBe(world.player.money);
     expect(loaded.events.filter((e) => ['money', 'contract', 'escortEnded', 'practice'].includes(e.t))).toEqual([]);
+  });
+
+  it('keeps a finished escort waiting for its report across a reload, and awards nothing', () => {
+    const slots = makeSlots();
+    const world = emptyWorld();
+    const escort: Contract = priced(world, { id: 'ct-m', shop: 'bowl', kind: 'escort', client: 'v-gone', to: 'nose', reward: 48, deadline: Number.MAX_SAFE_INTEGER, window: 75, tier: 2, threat: 2, span: 300, together: 150, seen: null, apart: 0, stuck: 0, holdUntil: null, ended: 'released' } as Contract);
+    world.player.contracts = [escort];
+    writeSave(slots, 'auto', world, RUN, 1000);
+
+    const loaded = loadWorld(slots, 'auto', TEST_MAP)!;
+
+    expect(loaded.player.contracts).toEqual([escort]);
+    expect({ money: loaded.player.money, xp: loaded.player.xp, events: loaded.events }).toEqual({ money: world.player.money, xp: world.player.xp, events: [] });
   });
 
   it('keeps the past contracts across a reload, and awards nothing', () => {
@@ -589,7 +633,7 @@ describe('game save', () => {
     }
     expect(truck.items.filter((i) => i.id.startsWith('fit-')).length).toBeGreaterThan(20);
     saveWorld(slots, { ...world, turn: 9 }, RUN, 8, 1000);
-    const loaded = loadWorld(slots, 'auto', TEST_MAP)!;
+    const loaded = loadWorld(slots, AUTO, TEST_MAP)!;
     expect(loaded.vehicles.find((v) => v.id === truck.id)!.items).toEqual(truck.items);
     expect(comparableWorld(loaded)).toEqual(comparableWorld({ ...world, turn: 9 }));
   });
@@ -1003,25 +1047,25 @@ describe('game save', () => {
     const slots = makeSlots();
     const world = standardWorld();
     saveWorld(slots, { ...world, turn: 20 }, RUN, 20, 1000);
-    expect(loadWorld(slots, 'auto', TEST_MAP)).toBeNull();
+    expect(loadWorld(slots, AUTO, TEST_MAP)).toBeNull();
     saveWorld(slots, { ...world, turn: 21 }, RUN, 20, 1000);
-    expect(loadWorld(slots, 'auto', TEST_MAP)?.turn).toBe(21);
+    expect(loadWorld(slots, AUTO, TEST_MAP)?.turn).toBe(21);
     saveWorld(slots, { ...world, turn: 22 }, RUN, 20, 1000);
-    expect(loadWorld(slots, 'auto', TEST_MAP)?.turn).toBe(21);
+    expect(loadWorld(slots, AUTO, TEST_MAP)?.turn).toBe(21);
     saveWorld(slots, { ...world, turn: 41 }, RUN, 20, 1000);
-    expect(loadWorld(slots, 'auto', TEST_MAP)?.turn).toBe(41);
+    expect(loadWorld(slots, AUTO, TEST_MAP)?.turn).toBe(41);
   });
 
   it('never saves a dead world', () => {
     const slots = makeSlots();
     const world = standardWorld();
     saveWorld(slots, { ...world, turn: 21 }, RUN, 20, 1000);
-    const previous = slots.get('auto');
+    const previous = slots.get(AUTO);
     const dead = { ...world, turn: 41, player: { ...world.player, health: 0, state: 'dead' as const } };
     saveWorld(slots, dead, RUN, 20, 1000);
-    expect(slots.get('auto')).toEqual(previous);
-    expect(() => writeSave(slots, 'auto', dead, RUN, 1000)).toThrow(/dead/);
-    expect(slots.get('auto')).toEqual(previous);
+    expect(slots.get(AUTO)).toEqual(previous);
+    expect(() => writeSave(slots, AUTO, dead, RUN, 1000)).toThrow(/dead/);
+    expect(slots.get(AUTO)).toEqual(previous);
   });
 
   it('rejects an invalid interval instead of skipping saves', () => {
@@ -1037,8 +1081,8 @@ describe('game save', () => {
     if (!npc?.brain) throw new Error('The start world needs an NPC');
     npc.brain.farRoute = { dest: { x: 300, y: 200 }, points: [{ x: 290, y: 205 }, { x: 300, y: 200 }], style: 'road' };
     saveWorld(slots, { ...world, turn: 21 }, RUN, 20, 1000);
-    expect(savedWorldOf(slots, 'auto')).not.toHaveProperty('terrain');
-    const loaded = loadWorld(slots, 'auto', TEST_MAP)!;
+    expect(savedWorldOf(slots, AUTO)).not.toHaveProperty('terrain');
+    const loaded = loadWorld(slots, AUTO, TEST_MAP)!;
     expect(comparableWorld(loaded)).toEqual(comparableWorld({ ...world, turn: 21 }));
     expect(loaded.terrain).toBe(world.terrain);
   });
@@ -1056,9 +1100,9 @@ describe('game save', () => {
     expect([day2 - 1, day2, day2 + 1, day3].map(isDayStart)).toEqual([false, true, false, true]);
     saveWorld(slots, { ...world, turn: day2 - 1 }, RUN, 20, 1000);
     saveWorld(slots, { ...world, turn: day2 + 1 }, RUN, 20, 1000);
-    expect(slots.has('day')).toBe(false);
+    expect(slots.has(DAY)).toBe(false);
     saveWorld(slots, { ...world, turn: day2 }, RUN, 20, 1000);
-    expect(loadWorld(slots, 'day', TEST_MAP)?.turn).toBe(day2);
+    expect(loadWorld(slots, DAY, TEST_MAP)?.turn).toBe(day2);
   });
 
   it('writes only the autosave on the interval and in town, and never a manual slot', () => {
@@ -1066,8 +1110,7 @@ describe('game save', () => {
     const world = standardWorld();
     saveWorld(slots, { ...world, turn: 21 }, RUN, 20, 1000);
     saveInTown(slots, emptyWorld(sitePads(REGION.towns[0])[0]), RUN, 1000);
-    const written = SLOTS.filter((slot: SlotId) => hasSave(slots, [slot]));
-    expect(written).toEqual(['auto']);
+    expect(listSaves(slots, 3).map((info) => info.slot)).toEqual([AUTO]);
   });
 
   it('writes no slot for a dead world', () => {
@@ -1075,18 +1118,7 @@ describe('game save', () => {
     const world = standardWorld();
     const dead = { ...world, turn: 320, player: { ...world.player, health: 0, state: 'dead' as const } };
     saveWorld(slots, dead, RUN, 20, 1000);
-    expect(hasSave(slots, SLOTS)).toBe(false);
-  });
-
-  it('keeps the manual slots and the sound settings when a new game clears the autosaves', () => {
-    const slots = makeSlots();
-    const storage = makeStorage();
-    const world = standardWorld();
-    for (const slot of SLOTS) writeSave(slots, slot, world, RUN, 1000);
-    storage.setItem('roam-sound', '{}');
-    clearGame(slots, storage);
-    expect(SLOTS.filter((slot) => hasSave(slots, [slot]))).toEqual(['slot1', 'slot2', 'slot3']);
-    expect(storage.getItem('roam-sound')).toBe('{}');
+    expect(anySave(slots)).toBe(false);
   });
 
   it('loads a save from before slots, with no savedAt, as the autosave', () => {
