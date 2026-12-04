@@ -184,8 +184,19 @@ Approach: Task 1 runs now as three parallel phases with disjoint files. Task 2 r
 - `factory-layout.sh:52-55` and `factory-update.sh:102-103` run the build after `npm ci`.
 - The pre-commit browser check runs in Docker with no network and a read-only mount, so `quality/quality.mjs:194-200` builds the dashboard on the host first. `quality/quality.test.mjs` covers the new step.
 
-### PH5 — Home page, after PH1 and PH4
-- Snapshot gains `desktop` per channel from `desktopPublished`, `desktopWaiting`, `devUrl`, and `build` on public cards in `AWAITING_RELEASE`. Page at `/` as a second Vite entry. Caddy `handle /` proxies to the dashboard socket.
+### PH5 — Home page
+- 5.1 Data and serving, implementer A.
+  - `factory/src/dashboard/snapshot.ts` `buildOperations` adds `site` per IF2. `PublicCard` gains `build` per IF2, set only for cards in `AWAITING_RELEASE`, which moves from `factory/src/tick.ts:486` to `factory/src/types.ts` and is imported by both. Respects: IV8, PC1.
+  - `factory/src/dashboard/server.ts` serves `dist/home.html` at `/` with the same headers. `server.test.ts` covers it.
+  - `factory/infra/stacks/caddy/Caddyfile` replaces `redir / {$ITCH_URL} temporary` with a `handle /` that proxies to the dashboard socket. `compose.yaml` drops `ITCH_URL`. `factory/infra/deploy/deploy.py` drops `FACTORY_ITCH_URL` and `itch_url` if nothing else reads them.
+  - Docs: the Caddyfile comment, `factory/infra/README.md` with the dashboard build step too, `game/docs/publishing.md`, `factory/hermes/release-post.md`, a Home page paragraph in `factory/dashboard/README.md`, and `factory/docs/state.md` if it lists snapshot fields.
+- 5.2 Page, implementer B.
+  - `factory/dashboard/home.html` and `factory/dashboard/app/home/*.tsx` as a second entry in `factory/vite.config.dashboard.ts`. It reads `/factory/api/snapshot` once. Shared header, tokens and fonts with the dashboard. Rules go in `dashboard.css`.
+  - Three groups. Release has Play in browser with `playUrl`, and Mac and Windows downloads. Dev has Play in browser with `site.devUrl` and its downloads. In testing has `candidateUrl` and each card with a `build`. A channel with `building` true says a new build is on its way. A channel with no installer says none is published yet.
+  - One line per OS on opening an unsigned app. Mac: try to open it, then click Open Anyway under Privacy and Security in System Settings. Windows: click More info, then Run anyway. Dev installs update by hand.
+  - `browser.test.mjs` serves `/` from `dist/home.html` and checks the links, a missing snapshot, no installer yet, a building channel, and a card title with markup rendered as text. Respects: IV9, IV10.
+- Commit A: The dashboard snapshot carries the site links, and Caddy serves the home page at the bare domain
+- Commit B: Home page lets players pick web or desktop builds
 
 ### Test strategy
 - PH1, TDD: `archiveBundle` writes the archive without maps and records the channel. `desktopJob` picks a waiting channel and skips a failed sha. `runDesktop` with GitHub fakes: a passing run records links and deletes the previous release, a failing run records `desktopFailed` and throws, a missing asset throws.
@@ -201,12 +212,15 @@ Approach: Task 1 runs now as three parallel phases with disjoint files. Task 2 r
 - RK3 — The version string may break Mac or Windows version fields, see UK3. The first CI run shows it.
 
 ### Interfaces
+- IF2 — `Operations.site: { devUrl: string | null; desktop: Record<DesktopChannel, { sha: string; mac: string; windows: string; at: string } | null>; building: Record<DesktopChannel, boolean> }`, where `building` is true when `desktopWaiting` has the channel and its sha is not in `desktopFailed`. `PublicCard.build: string | null`, the full URL `<publicUrl>/<build name>/`. Non-blocking: the page codes against this shape while A builds it.
 - IF1 — The draft release `desktop-<channel>-<short sha>` holds `game-dist.tar.gz` from PH1. PH2 uploads `ROAM-mac.dmg` and `ROAM-windows.exe` to it. Workflow inputs are `sha`, `channel` and `tag`.
 
 ### Interface graph
 - PH1 -> IF1 @ factory/src, factory/settings.env, factory/docs
 - PH2 IF1 -> @ desktop/, .github/workflows/desktop.yml, CLAUDE.md, game/docs/publishing.md
 - PH3 -> @ factory/src/error-reports, game/src/three/error-report.ts, game/src/ui/feedback-form.ts
+- PH5A -> IF2 @ factory/src/dashboard/snapshot.ts, factory/src/dashboard/server.ts, factory/src/dashboard/server.test.ts, factory/src/dashboard/*snapshot*.test.ts, factory/src/types.ts, factory/src/tick.ts, factory/infra/stacks, factory/infra/deploy, factory/infra/README.md, game/docs/publishing.md, factory/hermes/release-post.md, factory/dashboard/README.md, factory/docs/state.md
+- PH5B IF2 -> @ factory/dashboard/home.html, factory/dashboard/app/home, factory/vite.config.dashboard.ts, factory/dashboard/dashboard.css, factory/dashboard/browser.test.mjs
 - PH4 -> @ factory/dashboard, factory/src/dashboard/server.ts, factory/src/dashboard/server.test.ts, factory/src/dashboard/main.ts, factory/src/dashboard/style-guard.test.ts, factory/package.json, factory/package-lock.json, factory/vite.config.dashboard.ts, factory/infra/files, quality/quality.mjs, quality/quality.test.mjs
 
 ## Conclusion
