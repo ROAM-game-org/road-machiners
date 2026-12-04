@@ -89,6 +89,7 @@ const UPSTREAM_DOWN = /HTTP 50[234]\b/;
 const CONNECTION_LOST = /stream error|connection reset|unexpected EOF|TLS handshake timeout|i\/o timeout|dial tcp|error connecting to api\.github\.com|Something went wrong while executing your query/i;
 const READ_COMMANDS = new Set(['view', 'list', 'download']);
 const FIELD_FLAGS = new Set(['-f', '-F', '--field', '--raw-field', '--input']);
+const RELEASE_NOT_FOUND = /release not found/i;
 const TAG_EXISTS = /a release with the same tag name already exists/;
 
 export class GithubError extends Error {}
@@ -113,6 +114,51 @@ type RawJob = { status: string; steps: { name: string; conclusion: string | null
 type RawComment ={ login: string; body: string; createdAt: string; appId: number | null };
 
 type ClientConfig = Pick<FactoryConfig, 'githubAppId' | 'repo' | 'projectOwner' | 'projectNumber' | 'githubRetries' | 'githubRetryBaseSeconds' | 'githubTimeoutSeconds'>;
+
+type Gh = (args: string[]) => Promise<string>;
+type Call = (args: string[]) => Promise<RunResult>;
+type WorkflowMethods = Pick<GitHub, 'dispatchWorkflow' | 'workflowRun' | 'createDraftRelease' | 'uploadReleaseAsset' | 'publishPrerelease' | 'releaseAssetUrls' | 'deleteRelease' | 'releaseExists'>;
+
+async function dispatchWorkflow(gh: Gh, repo: string, workflow: string, inputs: Record<string, string>): Promise<number> {
+  const fields = Object.entries(inputs).flatMap(([name, value]) => ['-f', `inputs[${name}]=${value}`]);
+  const out = await gh(['api', '-X', 'POST', `repos/${repo}/actions/workflows/${workflow}/dispatches`, '-f', 'ref=main', ...fields, '-F', 'return_run_details=true']);
+  const id = out.trim() === '' ? undefined : (JSON.parse(out) as { workflow_run_id?: number }).workflow_run_id;
+  if (typeof id !== 'number') throw new Error(`The dispatch of ${workflow} returned no run id: ${out.trim()}`);
+  return id;
+}
+
+function workflowMethods(repo: string, gh: Gh, call: Call): WorkflowMethods {
+  return {
+    dispatchWorkflow: (workflow, inputs) => dispatchWorkflow(gh, repo, workflow, inputs),
+    async workflowRun(id) {
+      const run = JSON.parse(await gh(['api', `repos/${repo}/actions/runs/${id}`])) as RawRun;
+      return { done: run.status === 'completed', passed: run.status === 'completed' && run.conclusion === 'success', url: run.html_url };
+    },
+    async createDraftRelease(tag, target, title) {
+      await gh(['release', 'create', tag, '-R', repo, '--draft', '--target', target, '--title', title, '--notes', '']);
+    },
+    async uploadReleaseAsset(tag, path) {
+      await gh(['release', 'upload', tag, path, '-R', repo, '--clobber']);
+    },
+    async publishPrerelease(tag) {
+      await gh(['release', 'edit', tag, '-R', repo, '--draft=false', '--prerelease']);
+    },
+    async releaseAssetUrls(tag) {
+      const { assets } = JSON.parse(await gh(['release', 'view', tag, '-R', repo, '--json', 'assets'])) as { assets: { name: string; url: string }[] };
+      return Object.fromEntries(assets.map((asset) => [asset.name, asset.url]));
+    },
+    async deleteRelease(tag) {
+      await gh(['release', 'delete', tag, '-R', repo, '--yes', '--cleanup-tag']);
+    },
+    async releaseExists(tag) {
+      const result = await call(['release', 'view', tag, '-R', repo, '--json', 'tagName']);
+      if (result.code === 0) return true;
+      if (RELEASE_NOT_FOUND.test(result.stderr)) return false;
+      must(result, 'gh release view');
+      return false;
+    },
+  };
+}
 
 export function ghClient(run: Run, cfg: ClientConfig, wait: Wait = sleep): GitHub {
   const repo = cfg.repo;
@@ -378,12 +424,12 @@ export function ghClient(run: Run, cfg: ClientConfig, wait: Wait = sleep): GitHu
     },
     async dispatchSuite(sha, scope) {
       if (!FULL_SHA.test(sha)) throw new Error(`The dispatch of ${SUITE_WORKFLOW} needs a full 40 character commit sha, not ${sha}`);
-      const inputs = scope === undefined ? [] : ['-f', `inputs[files]=${scope.files.join(' ')}`, ...(scope.workers === null ? [] : ['-f', `inputs[workers]=${scope.workers}`])];
-      const out = await gh(['api', '-X', 'POST', `repos/${repo}/actions/workflows/${SUITE_WORKFLOW}/dispatches`, '-f', 'ref=main', '-f', `inputs[sha]=${sha}`, ...inputs, '-F', 'return_run_details=true']);
-      const id = out.trim() === '' ? undefined : (JSON.parse(out) as { workflow_run_id?: number }).workflow_run_id;
-      if (typeof id !== 'number') throw new Error(`The dispatch of ${SUITE_WORKFLOW} for ${sha} returned no run id: ${out.trim()}`);
-      return id;
+      const inputs: Record<string, string> = { sha };
+      if (scope !== undefined) inputs.files = scope.files.join(' ');
+      if (scope?.workers != null) inputs.workers = String(scope.workers);
+      return dispatchWorkflow(gh, repo, SUITE_WORKFLOW, inputs);
     },
+    ...workflowMethods(repo, gh, call),
     async suiteRun(id) {
       const run = JSON.parse(await gh(['api', `repos/${repo}/actions/runs/${id}`])) as RawRun;
       const { jobs } = JSON.parse(await gh(['api', `repos/${repo}/actions/runs/${id}/jobs`])) as { jobs: RawJob[] };

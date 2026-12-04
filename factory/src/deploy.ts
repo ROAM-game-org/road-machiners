@@ -1,6 +1,7 @@
 import { stepScript } from './activity';
 import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { archiveBundle } from './desktop-bundle';
 import { summarizeError } from './fail';
 import { reportEnv, takeMaps, type ReportBuild } from './sourcemaps';
 import { readState, updateState } from './state';
@@ -43,6 +44,7 @@ async function buildDev(ctx: Ctx, log: string): Promise<string> {
   const head = await ctx.repo.headHash('dev');
   try {
     const url = await buildAndDeploy(ctx, dir, 'dev', log, 'dev');
+    archiveBundle(ctx, join(dir, GAME_DIR, 'dist'), 'dev', await ctx.repo.fullHash(head));
     updateState(ctx.statePath, (state) => ({ ...state, devBuild: head, devFailed: null, devError: null }));
     return url;
   } catch (error) {

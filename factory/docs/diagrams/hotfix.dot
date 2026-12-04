@@ -8,7 +8,7 @@ digraph hotfix {
   AP [label="Member presses\nApprove once", fillcolor="#fde68a", color="#b45309"];
   KA [label="Kept approval\nmember, approved build,\nchecked builds"];
   GU [label="Guard: main is an\nancestor of the\nchecked build"];
-  SH [label="main and dev in one push,\nitch.io, release,\nshipped message"];
+  SH [label="main and dev in one push,\nitch.io, release,\nshipped message,\ndesktop build"];
   PO -> AP -> KA -> GU -> SH [weight=100];
   subgraph cluster_testing {
     label="Testing job, approval kept"; fontname="Helvetica"; fontsize=12; color="#c7d2fe"; style=rounded;

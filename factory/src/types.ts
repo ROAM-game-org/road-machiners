@@ -6,7 +6,7 @@ export type Column = typeof COLUMNS[number];
 
 export type CardStage = 'triage' | 'design' | 'implement' | 'verify' | 'harden';
 export type ReleaseStage = 'release' | 'playtest' | 'candidate' | 'ship' | 'remove';
-export type Stage = CardStage | ReleaseStage | 'checks' | 'approve' | 'merge' | 'catch-up' | 'feedback' | 'adhoc' | 'incident' | 'answer' | 'dev' | 'waste' | 'intake' | 'tick' | 'control' | 'public';
+export type Stage = CardStage | ReleaseStage | 'checks' | 'approve' | 'merge' | 'catch-up' | 'feedback' | 'adhoc' | 'incident' | 'answer' | 'dev' | 'waste' | 'desktop' | 'intake' | 'tick' | 'control' | 'public';
 
 export type FactoryConfig = {
   observationHeartbeatMs: number;
@@ -139,7 +139,7 @@ export type Issue = {
 
 export type Card = { itemId: string; issue: number; column: Column; labels: string[]; title?: string };
 
-export type JobStage = CardStage | ReleaseStage | 'checks' | 'approve' | 'merge' | 'catch-up' | 'adhoc' | 'incident' | 'answer' | 'dev' | 'waste';
+export type JobStage = CardStage | ReleaseStage | 'checks' | 'approve' | 'merge' | 'catch-up' | 'adhoc' | 'incident' | 'answer' | 'dev' | 'waste' | 'desktop';
 export const RETIRED_JOB_STAGES = ['change'] as const;
 export type RetiredJobStage = typeof RETIRED_JOB_STAGES[number];
 export type LedgerJobStage = JobStage | RetiredJobStage;
@@ -151,14 +151,17 @@ export const AGENT_QUEUES: Queue[] = ['triage', 'design', 'implement', 'verify']
 export const QUEUE_OF: Record<JobStage, Queue> = {
   triage: 'triage', waste: 'triage', design: 'design', implement: 'implement', adhoc: 'implement', verify: 'verify', harden: 'verify',
   checks: 'test',
-  approve: 'branch', merge: 'branch', 'catch-up': 'branch', remove: 'branch', ship: 'branch', release: 'branch', candidate: 'branch', dev: 'branch', incident: 'branch', answer: 'branch',
+  approve: 'branch', merge: 'branch', 'catch-up': 'branch', remove: 'branch', ship: 'branch', release: 'branch', candidate: 'branch', dev: 'branch', incident: 'branch', answer: 'branch', desktop: 'branch',
   playtest: 'verify',
 };
 export const JOB_ISSUE: Record<JobStage, 'github-issue' | 'none'> = {
   triage: 'github-issue', design: 'github-issue', implement: 'github-issue', verify: 'github-issue', harden: 'github-issue', checks: 'github-issue', adhoc: 'github-issue',
   approve: 'github-issue', 'catch-up': 'github-issue', remove: 'github-issue', ship: 'github-issue', playtest: 'github-issue', candidate: 'github-issue', incident: 'github-issue',
-  release: 'none', merge: 'none', dev: 'none', waste: 'none', answer: 'none',
+  release: 'none', merge: 'none', dev: 'none', waste: 'none', answer: 'none', desktop: 'none',
 };
+export type DesktopChannel = 'main' | 'dev';
+export type DesktopBundle = { sha: string; archive: string };
+export type DesktopRelease = { sha: string; tag: string; mac: string; windows: string; at: string };
 export type Route = 'answer' | 'patch' | 'redesign';
 export type FailureCause = 'timeout' | 'died' | 'github' | 'disk' | 'decision' | 'baseline' | 'error';
 export type RejectedControl = { action: string; issue: number | null };
@@ -249,6 +252,9 @@ export type FactoryState = {
   pendingFeedback: Record<string, PendingFeedback>;
   routed: number[];
   landings: Partial<Record<LandingStage, LandingWork>>;
+  desktopWaiting: Partial<Record<DesktopChannel, DesktopBundle>>;
+  desktopPublished: Partial<Record<DesktopChannel, DesktopRelease>>;
+  desktopFailed: Partial<Record<DesktopChannel, string>>;
 };
 
 export type FeedbackSource = 'committee' | 'player';
@@ -291,7 +297,17 @@ export interface GitHub {
   suiteFailures(id: number): Promise<SuiteFailures | null>;
   suitePassed(sha: string): Promise<boolean>;
   suitesRunning(): Promise<number>;
+  dispatchWorkflow(workflow: string, inputs: Record<string, string>): Promise<number>;
+  workflowRun(id: number): Promise<WorkflowRun>;
+  createDraftRelease(tag: string, target: string, title: string): Promise<void>;
+  uploadReleaseAsset(tag: string, path: string): Promise<void>;
+  publishPrerelease(tag: string): Promise<void>;
+  releaseAssetUrls(tag: string): Promise<Record<string, string>>;
+  deleteRelease(tag: string): Promise<void>;
+  releaseExists(tag: string): Promise<boolean>;
 }
+
+export type WorkflowRun = { done: boolean; passed: boolean; url: string };
 
 export type SuiteRun = { done: boolean; started: boolean; passed: boolean; testsFailed: boolean; conclusion: string | null; url: string };
 export type SuiteScope = { files: string[]; workers: number | null };
