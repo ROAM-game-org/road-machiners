@@ -692,7 +692,6 @@ const BLOCKER_SHADOWS_KEPT = 4096;
 const blockerShadows = new Map<number, FireSpan[]>();
 
 function blockerShadow(blocker: GridItem, ox: number, oy: number): FireSpan[] {
-  if (!memoEnabled()) return buildBlockerShadow(blocker, ox, oy);
   const key = (poseKey(idOf(blocker), blocker.x, blocker.y, blocker.rot) * 2 * POSE_RANGE + 2 * ox) * 2 * POSE_RANGE + 2 * oy;
   let pieces = blockerShadows.get(key);
   if (!pieces) {
@@ -776,7 +775,6 @@ const TOP = 1;
 
 function cachedHeight(what: typeof FLOOR | typeof TOP, chassisId: string, item: GridItem, measure: () => number): number {
   const key = (poseKey(idOf(item), item.x, item.y, item.rot) * 2 + what) * CHASSIS_RANGE + internId(chassisId);
-  if (!memoEnabled()) return measure();
   let height = heightCache.get(key);
   if (height === undefined) {
     height = measure();
