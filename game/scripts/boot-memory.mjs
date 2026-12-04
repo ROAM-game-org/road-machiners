@@ -1,17 +1,19 @@
 import { chromium, webkit } from 'playwright';
-import { readdirSync, readFileSync } from 'node:fs';
 import { launchChromium } from './gpu.mjs';
+import { pagePeak, PROCESS, processMemory, readBudget } from './tab-memory.mjs';
 
-const url = process.argv[2];
-if (!url) throw new Error('Usage: node scripts/boot-memory.mjs <url> [runs] [width] [height] [menuWaitMs]');
-const runs = Number(process.argv[3] ?? 3);
-const width = Number(process.argv[4] ?? 1280);
-const height = Number(process.argv[5] ?? 720);
-const MENU_WAIT_MS = Number(process.argv[6] ?? process.env.BOOT_MEMORY_MENU_WAIT_MS ?? 20000);
-const BUDGET = JSON.parse(readFileSync(new URL('./boot-memory-budget.json', import.meta.url), 'utf8'));
+const checkOnly = process.argv.includes('--check');
+const args = process.argv.slice(2).filter((arg) => arg !== '--check');
+const url = args[0] ?? (checkOnly ? 'http://localhost:4173/' : undefined);
+if (!url) throw new Error('Usage: node scripts/boot-memory.mjs <url> [runs] [width] [height] [menuWaitMs], or --check');
+const runs = Number(args[1] ?? 3);
+const width = Number(args[2] ?? 1280);
+const height = Number(args[3] ?? 720);
+const MENU_WAIT_MS = Number(args[4] ?? process.env.BOOT_MEMORY_MENU_WAIT_MS ?? 20000);
+const BUDGET = readBudget();
 const RUN_BUDGET_MB = Number(process.env.BOOT_MEMORY_WEBKIT_MB ?? BUDGET.runMb);
-const ENGINES = (process.env.BOOT_MEMORY_ENGINES ?? 'webkit,chromium').split(',').filter((engine) => engine in PROCESS_NAMES);
-const CHROMIUM_BUDGET_MB = Number(process.env.BOOT_MEMORY_CHROMIUM_MB ?? 2000);
+const ENGINES = (process.env.BOOT_MEMORY_ENGINES ?? 'webkit,chromium').split(',').filter((engine) => engine in PROCESS);
+const CHROMIUM_BUDGET_MB = Number(process.env.BOOT_MEMORY_CHROMIUM_MB ?? BUDGET.chromiumRunMb);
 const TURNS = 3;
 const IDLE_S = Number(process.env.BOOT_MEMORY_IDLE_S ?? 60);
 const SAMPLE_MS = 200;
@@ -19,29 +21,11 @@ const BOOT_TIMEOUT_MS = 400000;
 const TURN_TIMEOUT_MS = 120000;
 const GONE_WAIT_MS = 8000;
 
-const PROCESS_NAMES = { webkit: true, chromium: true };
-const PROCESS = {
-  webkit: /(WebKit|WPE)(Web|GPU|Network)Process/,
-  chromium: /chrom/i,
-};
-
-function processes(engine) {
-  const found = [];
-  for (const pid of readdirSync('/proc').filter((dir) => /^\d+$/.test(dir))) {
-    try {
-      const command = readFileSync(`/proc/${pid}/cmdline`, 'utf8');
-      if (!PROCESS[engine].test(command)) continue;
-      const rss = Number(readFileSync(`/proc/${pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)[1]) / 1024;
-      const kind = engine === 'webkit' ? /WebProcess/.test(command) : /--type=renderer/.test(command);
-      found.push({ pid, rss, page: kind });
-    } catch {}
-  }
-  return found;
+for (const [name, mb] of Object.entries({ bootMb: BUDGET.bootMb, runMb: RUN_BUDGET_MB, chromiumRunMb: CHROMIUM_BUDGET_MB, tabMb: BUDGET.tabMb })) {
+  if (!(mb > 0)) throw new Error(`boot-memory-budget.json has no positive ${name}`);
 }
-
-function pagePeak(engine) {
-  return Math.max(0, ...processes(engine).filter((p) => p.page).map((p) => p.rss));
-}
+if (![runs, width, height, MENU_WAIT_MS].every((n) => Number.isFinite(n) && n >= 0)) throw new Error(`boot-memory got a bad number in ${args.slice(1).join(' ')}`);
+if (checkOnly) process.exit(0);
 
 async function launch(engine) {
   if (engine === 'webkit') return { browser: await webkit.launch() };
@@ -130,11 +114,11 @@ function stepPeaksOf(samples, marks) {
 async function gone(engine, before) {
   const deadline = Date.now() + GONE_WAIT_MS;
   while (Date.now() < deadline) {
-    const left = processes(engine).filter((p) => !before.has(p.pid));
+    const left = processMemory(engine).filter((p) => !before.has(p.pid));
     if (left.length === 0) return [];
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  return processes(engine).filter((p) => !before.has(p.pid));
+  return processMemory(engine).filter((p) => !before.has(p.pid));
 }
 
 function median(values) {
@@ -145,7 +129,7 @@ function median(values) {
 const problems = [];
 if (ENGINES.length === 0) throw new Error(`BOOT_MEMORY_ENGINES ${process.env.BOOT_MEMORY_ENGINES} names no engine`);
 for (const engine of ENGINES) {
-  const before = new Set(processes(engine).map((p) => p.pid));
+  const before = new Set(processMemory(engine).map((p) => p.pid));
   const results = [];
   for (let run = 0; run < runs; run++) {
     const result = await oneRun(engine);

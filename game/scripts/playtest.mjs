@@ -7,6 +7,7 @@ import { checkHighwayNightInSoftware, checkNightGround, collectGarbage, NIGHT_TU
 import { checkHardenedFirefox } from './firefox-floor.mjs';
 import { playUrl } from './game-url.mjs';
 import { watchStalls } from './stall-watch.mjs';
+import { readBudget, tabVerdict, threadMemory } from './tab-memory.mjs';
 
 const stallWatch = watchStalls('The playtest', process.env);
 
@@ -80,6 +81,7 @@ if (!bootGone) {
 await afterCrashRetry(() => page.screenshot({ path: '.playtest/start.png', timeout: BOOT_LIMIT_MS }));
 
 progress('the game booted');
+const memorySamples = [{ when: 'after the first frame', threads: await afterCrashRetry(() => threadMemory(page)) }];
 const hitProblems = [];
 const findDeadCorners = () => {
   const isOneControl = (panel, controls) => controls.length === 1 && controls[0].innerText.trim() === panel.innerText.trim();
@@ -205,6 +207,9 @@ for (let i = 0; i < turns; i++) {
   progress(`turn ${i + 1} of ${turns} played`);
 }
 await page.screenshot({ path: '.playtest/end.png' });
+memorySamples.push({ when: `after ${turns} turns`, threads: await afterCrashRetry(() => threadMemory(page)) });
+const memory = tabVerdict(memorySamples, readBudget().tabMb);
+console.log(memory.lines.join('\n'));
 
 const logLeaks = await page.evaluate(() => {
   const g = window.__ROAM__;
@@ -262,6 +267,7 @@ if (!process.argv.includes('--no-firefox')) {
 }
 
 const problems = [...errors, ...hitProblems, ...languageProblems, ...nightProblems];
+if (!memory.ok) problems.push(memory.lines.at(-1));
 if (state.crashed) problems.push('crash screen shown');
 if (state.turn !== turns + 1) problems.push(`expected turn ${turns + 1}, got ${state.turn}`);
 if (blank) problems.push('no WebGL canvas');
