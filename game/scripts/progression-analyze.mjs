@@ -549,7 +549,7 @@ function printLootBatch() {
 async function noteWage(name, path) {
   const run = parseRun(await readLines(path), path);
   const totals = ledgerTotals(run.rows);
-  if (!(totals.cargoSale > 0)) throw new Error(`${name} has no cargoSale money, so its salvage wage cannot be read`);
+  if (!(totals.goodsSold + totals.lootSales > 0)) throw new Error(`${name} sold nothing, so its salvage wage cannot be read`);
   const turns = run.rows.reduce((sum, row) => sum + row.turns, 0);
   const profit = LEDGER_KEYS.filter((key) => key !== 'gear').reduce((sum, key) => sum + totals[key], 0) / turns;
   wageBatch.push({ name, profit, turns });
