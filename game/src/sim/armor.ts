@@ -11,7 +11,7 @@ import { weaponArc } from './stats';
 import { wornDef } from './wear';
 import { damagePart } from './damage';
 import { baseGrid, belowDeck, cellKey, facingOf, hitGridOf, holdsItemFor, itemCells, isMounted, itemSize, mountedItems, shieldParts, sideOf, type Grid, type SideLetter } from './grid';
-import { loadoutFact, loadoutSlot, type Loadout } from './loadout-memo';
+import { loadoutFact, loadoutSlot, memoEnabled, type Loadout } from './loadout-memo';
 import type { GridItem, PartInstance, Vehicle, World } from './types';
 import { angleDiff, bearing, dist, type Vec } from './vec';
 
@@ -496,13 +496,13 @@ export type FireSpan = { from: number; to: number };
 const SIDE_CENTER: Record<Side, number> = { front: 0, right: 90, rear: 180, left: -90 };
 
 export function gunSpans(v: Loadout, item: GridItem): FireSpan[] {
-  return spansIn(v, blockersOf(v, item), item);
+  return gunSpanFacts(v, item).spans.map((span) => ({ ...span }));
 }
 
 export function gunBlockers(v: Vehicle, item: GridItem): GridItem[] {
-  const arc = arcPieces(v, item);
+  const arc = arcPieces(v.chassisId, item);
   const out = new Set<GridItem>();
-  for (const s of shadowsOf(blockersOf(v, item), item)) if (overlaps(s.pieces, arc)) out.add(s.blocker);
+  for (const s of shadowsOf(blockersOf(v.chassisId, loadoutFact(v, TALL_LAYOUT), item), item)) if (overlaps(s.pieces, arc)) out.add(s.blocker);
   return [...out];
 }
 
@@ -532,44 +532,147 @@ function isGunOrTall(it: Extract<GridItem, { kind: 'part' }>): boolean {
   return def.kind === 'weapon' || Boolean(def.tall);
 }
 
-const OPEN_ARCS_KEPT = 512;
-const openArcCache = new Map<string, number[]>();
+type PartItem = Extract<GridItem, { kind: 'part' }>;
 
-export function openArcShares(v: Vehicle): number[] {
-  const key = gunLayoutKey(v);
-  const known = openArcCache.get(key);
-  if (known) return known;
-  const shares = mountedItems(v, 'weapon').map((item) => shareOpen(v, item));
-  if (openArcCache.size >= OPEN_ARCS_KEPT) openArcCache.clear();
-  openArcCache.set(key, shares);
-  return shares;
+export type GunSpanFacts = { readonly spans: readonly Readonly<FireSpan>[]; readonly sides: readonly Side[]; readonly degrees: number; readonly share: number };
+
+type TallLayout = { readonly key: string; readonly tall: readonly GridItem[] };
+
+const TALL_LAYOUT = loadoutSlot((loadout): TallLayout => {
+  const tall = loadout.items.filter((it) => it.kind === 'part' && Boolean(partDef(it.part.defId).tall) && standsOnModel(loadout.chassisId, it));
+  const placed = tall.map((it) => (it.kind === 'part' ? `${it.part.defId},${it.x},${it.y},${it.rot}` : ''));
+  return { key: `${loadout.chassisId};${placed.join(';')}`, tall };
+});
+
+const CORE_LAYOUT = loadoutSlot((loadout): string => {
+  const placed = loadout.items.flatMap((it) => (it.kind === 'part' && isCoreOrTall(it) ? [`${it.part.defId},${it.x},${it.y},${it.rot}`] : []));
+  return `${loadout.chassisId};${placed.join(';')}`;
+});
+
+function isCoreOrTall(it: PartItem): boolean {
+  const def = partDef(it.part.defId);
+  return def.kind === 'core' || Boolean(def.tall);
 }
 
-function shareOpen(v: Vehicle, item: GridItem): number {
-  return spanDegrees(spansIn(v, blockersOf(v, item), item)) / spanDegrees(arcPieces(v, item));
+export function coreLayoutKey(v: Loadout): string {
+  return loadoutFact(v, CORE_LAYOUT);
 }
 
-export function gunLayoutScore(v: Vehicle): number {
-  const guns = mountedItems(v, 'weapon');
+const GUN_FACTS_LAYOUTS_KEPT = 2048;
+const gunFactsByLayout = new Map<string, Map<number, GunSpanFacts>>();
+const interned = new Map<string, number>();
+const POSE_RANGE = 128;
+const POSE_SHIFT = 64;
+const CHASSIS_RANGE = 4096;
+
+function internId(id: string): number {
+  let at = interned.get(id);
+  if (at === undefined) {
+    if (interned.size >= CHASSIS_RANGE) throw new Error('Too many ids for the layout caches');
+    interned.set(id, (at = interned.size));
+  }
+  return at;
+}
+
+function poseKey(defId: string, x: number, y: number, rot: number): number {
+  return ((internId(defId) * POSE_RANGE + x + POSE_SHIFT) * POSE_RANGE + y + POSE_SHIFT) * 8 + rot;
+}
+
+export function gunSpanFacts(v: Loadout, gun: GridItem): GunSpanFacts {
+  return gunFactsOn(v.chassisId, loadoutFact(v, TALL_LAYOUT), gun);
+}
+
+function gunFactsOn(chassisId: string, layout: TallLayout, gun: GridItem): GunSpanFacts {
+  if (!memoEnabled()) return buildGunSpanFacts(chassisId, layout, gun);
+  if (gun.kind !== 'part') throw new Error(`${gun.id} is not a part`);
+  let byGun = gunFactsByLayout.get(layout.key);
+  if (!byGun) {
+    if (gunFactsByLayout.size >= GUN_FACTS_LAYOUTS_KEPT) gunFactsByLayout.clear();
+    gunFactsByLayout.set(layout.key, (byGun = new Map()));
+  }
+  const key = poseKey(gun.part.defId, gun.x, gun.y, gun.rot);
+  let facts = byGun.get(key);
+  if (!facts) byGun.set(key, (facts = shadedFacts(chassisId, layout, gun)));
+  return facts;
+}
+
+const SHADED_FACTS_KEPT = 8192;
+const shadedFactsByBlockers = new Map<string, GunSpanFacts>();
+
+function shadedFacts(chassisId: string, layout: TallLayout, gun: PartItem): GunSpanFacts {
+  const blockers = blockersOf(chassisId, layout, gun);
+  const shading = blockers.filter((blocker) => blocker.id !== gun.id).map((blocker) => (blocker.kind === 'part' ? `${blocker.part.defId},${blocker.x},${blocker.y},${blocker.rot}` : blocker.id));
+  const key = `${chassisId}|${gun.part.defId},${gun.x},${gun.y},${gun.rot}|${shading.join(';')}`;
+  let facts = shadedFactsByBlockers.get(key);
+  if (!facts) {
+    if (shadedFactsByBlockers.size >= SHADED_FACTS_KEPT) shadedFactsByBlockers.clear();
+    shadedFactsByBlockers.set(key, (facts = factsFrom(chassisId, blockers, gun)));
+  }
+  return facts;
+}
+
+function buildGunSpanFacts(chassisId: string, layout: TallLayout, gun: GridItem): GunSpanFacts {
+  return factsFrom(chassisId, blockersOf(chassisId, layout, gun), gun);
+}
+
+function factsFrom(chassisId: string, blockers: readonly GridItem[], gun: GridItem): GunSpanFacts {
+  const spans = spansIn(chassisId, blockers, gun);
+  const degrees = spanDegrees(spans);
+  const frozen = Object.freeze(spans.map((span) => Object.freeze(span)));
+  return Object.freeze({ spans: frozen, sides: Object.freeze(spanSides(spans)), degrees, share: degrees / spanDegrees(arcPieces(chassisId, gun)) });
+}
+
+export function openArcShares(v: Loadout): number[] {
+  const layout = loadoutFact(v, TALL_LAYOUT);
+  return mountedItems(v, 'weapon').map((item) => gunFactsOn(v.chassisId, layout, item).share);
+}
+
+export function gunLayoutScore(v: Loadout): number {
+  const layout = loadoutFact(v, TALL_LAYOUT);
+  return layoutScoreOf(mountedItems(v, 'weapon').map((item) => gunFactsOn(v.chassisId, layout, item)));
+}
+
+export type PlacedGunFacts = { readonly own: GunSpanFacts; readonly all: readonly GunSpanFacts[] };
+
+export function factsWithGun(v: Loadout, gun: GridItem): PlacedGunFacts {
+  if (gun.kind !== 'part') throw new Error(`${gun.id} is not a part`);
+  const def = partDef(gun.part.defId);
+  const placed = def.tall ? { ...v, items: [...v.items, gun] } : v;
+  const guns: PartItem[] = [...mountedItems(placed, 'weapon')];
+  if (!def.tall && def.kind === 'weapon' && isMounted(v.chassisId, gun)) guns.splice(afterEqualOrEarlier(guns, gun), 0, gun);
+  const layout = loadoutFact(placed, TALL_LAYOUT);
+  return { own: gunFactsOn(v.chassisId, layout, gun), all: guns.map((item) => gunFactsOn(v.chassisId, layout, item)) };
+}
+
+export function gunLayoutScoreWith(v: Loadout, gun: GridItem): number {
+  return layoutScoreOf(factsWithGun(v, gun).all);
+}
+
+function afterEqualOrEarlier(guns: readonly PartItem[], gun: PartItem): number {
+  let at = guns.length;
+  while (at > 0 && (guns[at - 1].y > gun.y || (guns[at - 1].y === gun.y && guns[at - 1].x > gun.x))) at--;
+  return at;
+}
+
+function layoutScoreOf(guns: readonly GunSpanFacts[]): number {
   const covered = new Set<Side>();
   let sum = 0;
-  for (const item of guns) {
-    const spans = spansIn(v, blockersOf(v, item), item);
-    for (const side of spanSides(spans)) covered.add(side);
-    sum += spanDegrees(spans);
+  for (const facts of guns) {
+    for (const side of facts.sides) covered.add(side);
+    sum += facts.degrees;
   }
   return covered.size * (360 * guns.length + 1) + sum;
 }
 
-function spansIn(v: Loadout, blockers: readonly GridItem[], item: GridItem): FireSpan[] {
+function spansIn(chassisId: string, blockers: readonly GridItem[], item: GridItem): FireSpan[] {
   const shadows = mergeSpans(shadowsOf(blockers, item).flatMap((s) => s.pieces));
-  const open = arcPieces(v, item).flatMap((piece) => shadows.reduce((left, cut) => left.flatMap((p) => subtract(p, cut)), [piece]));
+  const open = arcPieces(chassisId, item).flatMap((piece) => shadows.reduce((left, cut) => left.flatMap((p) => subtract(p, cut)), [piece]));
   return joinAcrossBack(mergeSpans(open));
 }
 
-function arcPieces(v: Loadout, item: GridItem): FireSpan[] {
+function arcPieces(chassisId: string, item: GridItem): FireSpan[] {
   if (item.kind !== 'part') throw new Error(`${item.id} is not a part`);
-  const arc = weaponArc(v.chassisId, item.part.defId);
+  const arc = weaponArc(chassisId, item.part.defId);
   if (arc >= 360) return [{ from: -180, to: 180 }];
   const from = wrapFrom(facingOf(item) - arc / 2);
   return splitAtBack(from, from + arc);
@@ -586,17 +689,25 @@ function shadowsOf(tall: readonly GridItem[], item: GridItem): { blocker: GridIt
 }
 
 const BLOCKER_SHADOWS_KEPT = 4096;
-const blockerShadows = new Map<string, FireSpan[]>();
+const blockerShadows = new Map<number, FireSpan[]>();
 
 function blockerShadow(blocker: GridItem, ox: number, oy: number): FireSpan[] {
-  const key = `${blocker.kind === 'part' ? blocker.part.defId : blocker.id},${blocker.x},${blocker.y},${blocker.rot},${ox},${oy}`;
+  const key = (poseKey(idOf(blocker), blocker.x, blocker.y, blocker.rot) * 2 * POSE_RANGE + 2 * ox) * 2 * POSE_RANGE + 2 * oy;
   let pieces = blockerShadows.get(key);
   if (!pieces) {
-    pieces = mergeSpans(itemCells(blocker).flatMap(({ x, y }) => cellShadow(x, y, ox, oy)));
+    pieces = buildBlockerShadow(blocker, ox, oy);
     if (blockerShadows.size >= BLOCKER_SHADOWS_KEPT) blockerShadows.clear();
     blockerShadows.set(key, pieces);
   }
   return pieces;
+}
+
+function buildBlockerShadow(blocker: GridItem, ox: number, oy: number): FireSpan[] {
+  return mergeSpans(itemCells(blocker).flatMap(({ x, y }) => cellShadow(x, y, ox, oy)));
+}
+
+function idOf(item: GridItem): string {
+  return item.kind === 'part' ? item.part.defId : item.id;
 }
 
 const cellShadows = new Map<string, readonly FireSpan[]>();
@@ -649,19 +760,21 @@ function cellsOnGrid(chassisId: string, item: GridItem): { x: number; y: number 
   return itemCells(item).filter((c) => c.x >= 0 && c.x < w && c.y >= 0 && c.y < h);
 }
 
-function blockersOf(v: Loadout, gun: GridItem): GridItem[] {
-  const tall = v.items.filter((it) => it.kind === 'part' && Boolean(partDef(it.part.defId).tall) && standsOnModel(v.chassisId, it));
-  if (tall.length === 0) return tall;
-  const floor = surfaceUnder(v.chassisId, gun);
+function blockersOf(chassisId: string, layout: TallLayout, gun: GridItem): GridItem[] {
+  const tall = layout.tall;
+  if (tall.length === 0) return [];
+  const floor = surfaceUnder(chassisId, gun);
   if (!Number.isFinite(floor)) return [];
   const reach = floor + GUN_CLEARANCE;
-  return tall.filter((it) => topOf(v.chassisId, it) > reach);
+  return tall.filter((it) => topOf(chassisId, it) > reach);
 }
 
-const heightCache = new Map<string, number>();
+const heightCache = new Map<number, number>();
+const FLOOR = 0;
+const TOP = 1;
 
-function cachedHeight(what: 'floor' | 'top', chassisId: string, item: GridItem, measure: () => number): number {
-  const key = `${what},${chassisId},${item.kind === 'part' ? item.part.defId : item.id},${item.x},${item.y},${item.rot}`;
+function cachedHeight(what: typeof FLOOR | typeof TOP, chassisId: string, item: GridItem, measure: () => number): number {
+  const key = (poseKey(idOf(item), item.x, item.y, item.rot) * 2 + what) * CHASSIS_RANGE + internId(chassisId);
   let height = heightCache.get(key);
   if (height === undefined) {
     height = measure();
@@ -671,7 +784,7 @@ function cachedHeight(what: 'floor' | 'top', chassisId: string, item: GridItem, 
 }
 
 function surfaceUnder(chassisId: string, item: GridItem): number {
-  return cachedHeight('floor', chassisId, item, () => {
+  return cachedHeight(FLOOR, chassisId, item, () => {
     const cells = cellsOnGrid(chassisId, item);
     return cells.length === 0 ? -Infinity : highestUnder(chassisId, cellRect(chassisId, cells));
   });
@@ -693,7 +806,7 @@ function topOf(chassisId: string, item: GridItem): number {
   if (isCab(def)) return floorUnder(chassisId, item);
   const rise = TALL_RISE[def.id];
   if (rise === undefined) throw new Error(`Tall part ${def.id} on ${chassisId} has no rise in TALL_RISE`);
-  return cachedHeight('top', chassisId, item, () => floorUnder(chassisId, item) + rise);
+  return cachedHeight(TOP, chassisId, item, () => floorUnder(chassisId, item) + rise);
 }
 
 export function aimWithin(spans: readonly FireSpan[], rel: number): number {

@@ -498,8 +498,22 @@ function isWeapon(item: GridItem): boolean {
   return item.kind === 'part' && partDef(item.part.defId).kind === 'weapon';
 }
 
+type MountField = { readonly occupied: Occupied; readonly barrels: BarrelField; readonly ids: ReadonlySet<string> };
+
+const MOUNT_FIELD = loadoutSlot((loadout): MountField => {
+  const g = baseGrid(loadout.chassisId);
+  return { occupied: occupiedCells(g, loadout.items, null), barrels: barrelField(loadout.chassisId, loadout.items, null), ids: new Set(loadout.items.map((it) => it.id)) };
+});
+
+function mountField(g: Grid, items: GridItem[], item: GridItem): { occupied: Occupied; barrels: BarrelField } {
+  const shared = loadoutFact({ chassisId: g.chassisId, items }, MOUNT_FIELD);
+  if (!shared.ids.has(item.id)) return shared;
+  return { occupied: occupiedCells(g, items, item.id), barrels: barrelField(g.chassisId, items, item.id) };
+}
+
 export function mountSpots(g: Grid, items: GridItem[], item: GridItem, mount: Cell[]): Spot[] {
-  const taken = occupiedCells(g, items, item.id)[mountLayer(g, item)];
+  const field = mountField(g, items, item);
+  const taken = field.occupied[mountLayer(g, item)];
   const turns = turnsOf(item).length as 2 | 8;
   const sizes = turnsOf(item).map((rot) => itemSize({ ...item, rot }));
   const free = (s: Spot) => {
@@ -507,7 +521,7 @@ export function mountSpots(g: Grid, items: GridItem[], item: GridItem, mount: Ce
     for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) if (taken.has(cellKey(s.x + dx, s.y + dy))) return false;
     return true;
   };
-  const barrels = isWeapon(item) ? barrelField(g.chassisId, items, item.id) : null;
+  const barrels = isWeapon(item) ? field.barrels : null;
   const clear = (s: Spot) => !barrels || !barrels.clashes({ ...item, ...s });
   return mount.flatMap((letter) => spotsOnLetter(g, letter, turns, sizes).filter((s) => free(s) && clear(s)));
 }

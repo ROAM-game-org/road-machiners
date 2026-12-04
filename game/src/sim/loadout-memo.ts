@@ -13,6 +13,10 @@ export function setLoadoutMemo(on: boolean): void {
   enabled = on;
 }
 
+export function memoEnabled(): boolean {
+  return enabled;
+}
+
 export function loadoutSlot<T>(build: (loadout: Loadout) => T): LoadoutSlot<T> {
   return { build };
 }

@@ -664,7 +664,6 @@ function withPooledSkillsAndHeadlights_9_13(world: SavedJson): SavedJson {
   return { ...world, player: { ...player, ...pooledSkills_9_10(skills as Record<string, number>), headlights: false } };
 }
 
-
 const release_6_25 = inOrder([
   (world) => ({ ...world, vehicles: (world.vehicles as SavedJson[]).map(withGaveUp_6_7) }),
   (world) => withoutRetiredStock(world, RETIRED_STOCK_6_25),
