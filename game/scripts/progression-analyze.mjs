@@ -5,6 +5,10 @@ import { HUNT } from '../src/data/npc-behavior.ts';
 import { moneyText } from '../src/ui/units.ts';
 import { ECONOMY } from '../src/data/goods.ts';
 import { TIME } from '../src/data/time.ts';
+import { EFFORT } from '../src/data/market.ts';
+import { parseRun } from '../src/sim/progression/replay.ts';
+import { LEDGER_KEYS } from '../src/sim/progression/orders.ts';
+import { ledgerTotals } from '../src/sim/progression/record.ts';
 
 const LOSS_SHARE = 0.1;
 const LOSS_TURNS = 30;
@@ -25,6 +29,7 @@ const LOOT_KINDS = ['road', 'territory', 'offRoad', 'old'];
 const mixBatch = new Map();
 const lootBatch = new Map();
 const aimBatch = new Map();
+const wageBatch = [];
 const raiderBatch = { runs: 0, counts: Object.fromEntries(RAIDER_COUNTS.map((k) => [k, 0])), asks: new Map(), passes: new Map(), crewSizes: new Map() };
 
 const BROKE_BELOW = Math.min(ECONOMY.supplyPrice.fuel, ECONOMY.supplyPrice.supplies);
@@ -41,9 +46,11 @@ for (const file of files) {
   const name = file.replace('.turns.jsonl', '');
   analyze(name, await readLines(`${dir}/${file}`));
   await analyzeWorld(name, `${dir}/${name}.world.jsonl`);
+  if (name.startsWith('scavenger-')) await noteWage(name, `${dir}/${name}.jsonl`);
 }
 printRaiderBatch();
 printLootBatch();
+printWageBatch();
 
 async function readLines(path) {
   const lines = [];
@@ -537,4 +544,22 @@ function printLootBatch() {
     const text = LOOT_KINDS.map((k) => `${k} ${(d.kinds[k].stocks / d.samples).toFixed(1)} / ${Math.round(d.kinds[k].value / d.samples)}`).join('; ');
     console.log(`day ${day}: ${text}`);
   }
+}
+
+async function noteWage(name, path) {
+  const run = parseRun(await readLines(path), path);
+  const totals = ledgerTotals(run.rows);
+  if (!(totals.cargoSale > 0)) throw new Error(`${name} has no cargoSale money, so its salvage wage cannot be read`);
+  const turns = run.rows.reduce((sum, row) => sum + row.turns, 0);
+  const profit = LEDGER_KEYS.filter((key) => key !== 'gear').reduce((sum, key) => sum + totals[key], 0) / turns;
+  wageBatch.push({ name, profit, turns });
+}
+
+function printWageBatch() {
+  if (wageBatch.length === 0) return;
+  const wage = EFFORT.wage[1];
+  console.log('\n=== Salvage wage (scavenger bot profit per turn against the tier 1 wage, batch)');
+  for (const w of wageBatch) console.log(`${w.name}: ${w.turns} turns, ${w.profit.toFixed(4)} M a turn, ${(w.profit / wage).toFixed(2)} x tier 1 wage`);
+  const mean = wageBatch.reduce((sum, w) => sum + w.profit, 0) / wageBatch.length;
+  console.log(`mean: ${mean.toFixed(4)} M a turn, ${(mean / wage).toFixed(2)} x tier 1 wage (${wage} M a turn)`);
 }
