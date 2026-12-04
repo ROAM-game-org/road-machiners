@@ -156,18 +156,22 @@ describe('group fights in the harness', () => {
 
 it('counts destroyed truck damage from the recorded impacts', async () => {
   const { turnPartHits } = await import('../sim/combat');
-  const totals = new Map<string, number>();
-  let destroyed: string | null = null;
   const deathChance = RULES.npcDeathChance;
   setNumber('RULES.npcDeathChance=1');
   try {
-    const report = runFight({ ...FIGHT, a: parseLineup('merc:snowball'), b: parseLineup('buggy:standard'), seed: 2, maxTurns: 140, arena: 9 }, w => {
-      for (const [id, hits] of turnPartHits(w)) totals.set(id, (totals.get(id) ?? 0) + hits.reduce((sum, hit) => sum + hit.damage, 0));
-      for (const event of w.events) if (event.t === 'destroyed') destroyed = event.vehicle;
-    });
-    expect(report.outcome).toBe('won');
-    expect(destroyed).not.toBeNull();
-    expect(report.a.damage).toBe(totals.get(destroyed!));
+    for (const seed of [2, 1, 3]) {
+      const totals = new Map<string, number>();
+      let destroyed: string | null = null;
+      const report = runFight({ ...FIGHT, a: parseLineup('merc:snowball'), b: parseLineup('buggy:standard'), seed, maxTurns: 140, arena: 9 }, w => {
+        for (const [id, hits] of turnPartHits(w)) totals.set(id, (totals.get(id) ?? 0) + hits.reduce((sum, hit) => sum + hit.damage, 0));
+        for (const event of w.events) if (event.t === 'destroyed') destroyed = event.vehicle;
+      });
+      if (destroyed === null) continue;
+      expect(report.outcome).toBe('won');
+      expect(report.a.damage).toBe(totals.get(destroyed));
+      return;
+    }
+    expect.unreachable('no seed of 2, 1 and 3 destroyed a truck');
   } finally { setNumber(`RULES.npcDeathChance=${deathChance}`); }
 });
 

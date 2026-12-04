@@ -401,11 +401,14 @@ function clearanceProblems(id: string, accessory: PartItem, plate: PartItem, ite
   return problems;
 }
 
-export function accessoriesClearPlates(id: string): void {
+export const ACCESSORY_HALVES = [0, 1] as const;
+
+export function accessoriesClearPlates(id: string, half: number): void {
   const items = mountedArmor(id);
   const samples = plateSamples();
-  const accessories = items.filter(isAccessory);
-  expect(accessories.length).toBeGreaterThan(0);
+  const allAccessories = items.filter(isAccessory);
+  expect(allAccessories.length).toBeGreaterThan(0);
+  const accessories = allAccessories.filter((_, at) => at % ACCESSORY_HALVES.length === half);
   const problems = accessories.flatMap((accessory) =>
     items.filter((plate) => !isAccessory(plate) && samples.includes(plate.part.defId) && plateSide(id, plate) === plateSide(id, accessory) && sharesFirstCell(accessory, plate)).flatMap((plate) => clearanceProblems(id, accessory, plate)),
   );
