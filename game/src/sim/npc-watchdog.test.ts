@@ -68,12 +68,12 @@ describe('the stall watchdog and a truck inside a site', () => {
     enterSite(w, v, town);
     const pos = { ...v.pos };
     const goals = JSON.stringify(v.brain!.goals);
-    const rng = JSON.stringify(w.rng);
+    const rng = w.rngState;
     watchTurns(w, NPC_BEHAVIOR.stallTurns * 3);
     expect(isSheltered(w, v.id)).toBe(true);
     expect(v.pos).toEqual(pos);
     expect(JSON.stringify(v.brain!.goals)).toBe(goals);
-    expect(JSON.stringify(w.rng)).toBe(rng);
+    expect(w.rngState).toBe(rng);
     expect(topGoal(v)).not.toBeNull();
   });
 });
