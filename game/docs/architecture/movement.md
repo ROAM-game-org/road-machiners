@@ -34,7 +34,7 @@ Every truck that `followsTraffic()` in `src/sim/ai.ts` obeys these rules on a ro
 - A stop order in either movement layer arrives at the route's end, which is the closest point the planner reaches. A goal to a point ends when its move arrives.
 - `noteStuck()` is the catch-all. An NPC that stays put for `RULES.unstick.turns` turns with its goal point out of reach drives to a random free spot nearby.
 - Recovery backing goes through `backsToDestination()`. It holds the player's cone and reach for recovering NPCs, so the driver goes nose first to a spot outside the cone.
-- `watchStalls()` in `src/sim/npc-watchdog.ts` counts progress as a new goal or job, or a move of more than `NPC_BEHAVIOR.progressReach` tiles from the last progress point. A truck that swings back and forth against a wall raises a `stall` and takes a fresh goal.
+- `watchStalls()` in `src/sim/npc-watchdog.ts` counts progress as a new goal or job, or a move of more than `NPC_BEHAVIOR.progressReach` tiles from the last progress point. A truck that swings back and forth against a wall raises a `stall` and takes a fresh goal. A truck inside a site counts as waiting: `watchStalls()` re-anchors every sheltered truck each turn and never gives one up, so its stall clock starts when it leaves.
 
 ## Physics turns
 

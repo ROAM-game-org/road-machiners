@@ -9,7 +9,7 @@ import { makePart } from './factory';
 import { mountPart } from './inventory';
 import { advanceJobs } from './jobs';
 import { fitToHunt } from './npc-decisions';
-import { resolveNpcActivities, thinkNpc, topGoal } from './npc-activities';
+import { createSiteActivity, pushGoal, resolveNpcActivities, thinkNpc, topGoal } from './npc-activities';
 import { watchStalls } from './npc-watchdog';
 import { entersHome, liesUp, releaseRearmed } from './npc-service';
 import { getResources } from './resources';
@@ -310,6 +310,26 @@ describe('the lie-up for fresh gear', () => {
     expect(isSheltered(w, trader.id)).toBe(false);
     expect(itemIds(trader)).not.toEqual(items);
     expect(goalKinds(trader)).not.toContain('rearm');
+  });
+
+  it('comes out of a lie-up after a tow with no stale resupply and no stall', () => {
+    const w = emptyWorld({ x: 30, y: 30 });
+    const pad = sitePads(REGION.towns[0])[0];
+    const trader = addVehicle(w, 'independent', 'hauler', ['mg', 'stockEngine'], pad);
+    trader.brain = npcBrain('trader', pad, NPCS.trader.traits);
+    for (const engine of mountedParts(trader, 'engine')) { engine.wear = 5; engine.hp = 0; }
+    getResources(w, trader).money = 0;
+    pushGoal(w, trader, createSiteActivity('resupply', REGION.towns[0].id, 'needsRepairs'));
+    watchStalls(w);
+    expect(NPCS.trader.cap * NPCS.trader.interval).toBeGreaterThan(NPC_BEHAVIOR.stallTurns);
+    thinkNpc(w, trader);
+    expect(goalKinds(trader)).toEqual(['rearm']);
+    expect(w.events).toContainEqual(expect.objectContaining({ t: 'activity', reason: 'finishedService' }));
+    npcTurn(w, trader);
+    lieUpUntil(w, trader, topGoal(trader)!.until!);
+    npcTurn(w, trader);
+    expect(isSheltered(w, trader.id)).toBe(false);
+    expect(goalKinds(trader)).not.toContain('resupply');
   });
 });
 
