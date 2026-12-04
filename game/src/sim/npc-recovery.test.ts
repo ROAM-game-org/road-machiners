@@ -9,11 +9,11 @@ import { corePart, coreParts, mountedParts } from './grid';
 import { addGoods, stowPart } from './inventory';
 import { ledPoint, resolveNpcActivities, thinkNpc, topGoal } from './npc-activities';
 import { chooseOn } from './tracks';
-import { fightOddsAgainst, judgeDanger, perceiveDanger, usefulContacts } from './npc-decisions';
+import { fightOddsAgainst, getsAway, judgeDanger, perceiveDanger, usefulContacts } from './npc-decisions';
 import { siteGates } from './sites';
 import { makePart, makeVehicle } from './factory';
 import { addVehicle, emptyWorld, npcBrain } from './testkit';
-import type { NpcActivity, Vehicle, World } from './types';
+import type { Faction, NpcActivity, Vehicle, World } from './types';
 import { cloneWorld } from './world';
 import { canVehicleSee, sightRadius } from './vision';
 import { addState, stateOf } from './states';
@@ -373,6 +373,107 @@ describe('NPC gameplay recovery', () => {
     it('holds while the target keeps wearing down', () => {
       const { npc, target } = stalled(1 + NPC_BEHAVIOR.fightWearShare);
       expect(topGoal(npc)).toMatchObject({ kind: 'fight', targetId: target.id });
+    });
+
+    const stalledAgainst = (foeFaction: Faction, foeFires: boolean) => {
+      const { world, npc } = createScenario('scavenger');
+      const foe = addVehicle(world, foeFaction, 'hauler', ['mg', 'stockEngine'], { x: 40, y: 30 });
+      addState(world, 'feud', npc.id, foe.id, { kind: 'feud', robbery: false });
+      const fight: NpcActivity = { kind: 'fight', targetId: foe.id, destination: { ...foe.pos }, phase: 'travel', reason: 'fightHostile', worn: { turn: world.turn, condition: 1 } };
+      npc.brain!.goals = [workGoal('scavenger'), fight];
+      chooseOn(world, npc, foe.id, foe.pos, 'fight', true);
+      if (foeFires) fireAt(world, foe, npc);
+      world.turn += NPC_BEHAVIOR.fightStallTurns + 1;
+      return { world, npc, foe };
+    };
+
+    it('drives away from a target that still fights it when it gets away', () => {
+      const { world, npc, foe } = stalledAgainst('scrapjaw', true);
+      expect(getsAway(world, npc, foe)).toBe(true);
+      thinkNpc(world, npc);
+      expect(topGoal(npc)).toMatchObject({ kind: 'flee', targetId: foe.id, reason: 'cannotWearDown' });
+      expect(npc.brain!.goals.filter((g) => g.kind === 'fight')).toHaveLength(0);
+      expect(stateOf(world, 'feud', npc.id, foe.id)).toBeNull();
+      expect(stateOf(world, 'backedOff', npc.id, foe.id)).not.toBeNull();
+    });
+
+    it('drives away from the player truck that still fights it', () => {
+      const { world, npc, foe } = stalledAgainst('player', true);
+      world.player.vehicleId = foe.id;
+      expect(foe.brain).toBeNull();
+      expect(getsAway(world, npc, foe)).toBe(true);
+      thinkNpc(world, npc);
+      expect(topGoal(npc)).toMatchObject({ kind: 'flee', targetId: foe.id, reason: 'cannotWearDown' });
+    });
+
+    it('only keeps its place when the target is not fighting it', () => {
+      const { world, npc, foe } = stalledAgainst('scrapjaw', false);
+      thinkNpc(world, npc);
+      expect(topGoal(npc)?.kind).not.toBe('fight');
+      expect(npc.brain!.goals.some((g) => g.kind === 'flee' && g.targetId === foe.id)).toBe(false);
+    });
+
+    it('keeps its place when it cannot drive away', () => {
+      const { world, npc, foe } = stalledAgainst('scrapjaw', true);
+      corePart(npc, 'transmission').hp = 0;
+      expect(getsAway(world, npc, foe)).toBe(false);
+      thinkNpc(world, npc);
+      expect(npc.brain!.goals.some((g) => g.kind === 'flee' && g.reason === 'cannotWearDown')).toBe(false);
+      expect(stateOf(world, 'backedOff', npc.id, foe.id)).not.toBeNull();
+    });
+  });
+
+  describe('a runner shot by the truck it runs from', () => {
+    const running = (hurtAbility: boolean, foeFaction: Faction = 'scrapjaw') => {
+      const { world, npc } = createScenario('scavenger');
+      const foe = addVehicle(world, foeFaction, 'hauler', ['mg', 'stockEngine'], { x: 40, y: 30 });
+      npc.brain!.goals = [workGoal('scavenger'), { kind: 'flee', targetId: foe.id, destination: { x: 10, y: 30 }, phase: 'travel', reason: 'escapeAttacker', perceived: world.turn }];
+      chooseOn(world, npc, foe.id, foe.pos, 'flee', true);
+      if (!hurtAbility) corePart(npc, 'transmission').hp = 0;
+      return { world, npc, foe };
+    };
+
+    it('keeps running while it gets away', () => {
+      const { world, npc, foe } = running(true);
+      fireAt(world, foe, npc);
+      expect(getsAway(world, npc, foe)).toBe(true);
+      expect(shareOfSeeds(world, npc.id, (x, me) => {
+        thinkNpc(x, me);
+        return topGoal(me)?.kind === 'flee' && topGoal(me)?.targetId === foe.id;
+      })).toBe(1);
+    });
+
+    it('decides again when it cannot get away', () => {
+      const { world, npc, foe } = running(false);
+      fireAt(world, foe, npc);
+      expect(getsAway(world, npc, foe)).toBe(false);
+      expect(shareOfSeeds(world, npc.id, (x, me) => {
+        thinkNpc(x, me);
+        return topGoal(me)?.kind === 'fight';
+      })).toBeGreaterThan(0.3);
+    });
+
+    it('decides on a second truck that shoots it', () => {
+      const { world, npc, foe } = running(true);
+      const other = addVehicle(world, 'scrapjaw', 'hauler', ['mg', 'stockEngine'], { x: 30, y: 40 });
+      fireAt(world, foe, npc);
+      fireAt(world, other, npc);
+      npc.brain!.attackers[foe.id] = true;
+      const turned = shareOfSeeds(world, npc.id, (x, me) => {
+        thinkNpc(x, me);
+        return topGoal(me)?.targetId === other.id;
+      });
+      expect(turned).toBeGreaterThan(0.5);
+    });
+
+    it('runs from the player truck the same way', () => {
+      const { world, npc, foe } = running(true, 'player');
+      fireAt(world, foe, npc);
+      world.player.vehicleId = foe.id;
+      expect(shareOfSeeds(world, npc.id, (x, me) => {
+        thinkNpc(x, me);
+        return topGoal(me)?.kind === 'flee' && topGoal(me)?.targetId === foe.id;
+      })).toBe(1);
     });
   });
 });

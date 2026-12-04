@@ -6,7 +6,7 @@ import { EXPLORE, NPC_BEHAVIOR, NPC_UPKEEP, SPAWN, type DecisionOptions, type We
 import { SHOPS } from '../data/market';
 import { REGION } from '../data/region';
 import { RULES } from '../data/rules';
-import { inCombat, inCombatWith, isHostile, turnPartHits } from './combat';
+import { fightsAgainst, inCombat, inCombatWith, isHostile, turnPartHits } from './combat';
 import { abandonHopelessSizing, abandonLostSizing, joinSideFight, lookOverPrey, onHoldUp, onPreySeen, onSizingUp, reactToLookOvers, sizesUpFirst, sizeUpGoal, sizeUpInvalid, steerSizeUp } from './look-over';
 import { reportIncident } from './relations';
 import { fileReports, openCasesOn } from './crime';
@@ -21,7 +21,7 @@ import { huntsOffRoad } from './hunt-style';
 import {
   tradeOffers, supplyOffers, beatGates, onBeat, decide, keepsWord, offersChoice, perceiveDanger, getKnownSite, patrolStopsOf, patrolSite, travelSitesAway,
   huntingGroundsAway, raiderGroundsAway, isHostileContact, isWeak, huntsPrey, npcProfile, npcSenses, usefulContacts, visibleHostiles, type NpcProfile, type TradePlan,
-  passReason, canStartFight, lootTaken, stockLootInvalid, truckLootInvalid, worksOnLoot, holdsOffRobbery, giveUpStrandedRobberies, forgetFullHold, noteCannotHold, noteStripped, hasSaleCargo, lootPassedUp, robbedFor, bodyCondition, givesUpUnarmed, yields, canFlee,
+  passReason, canStartFight, lootTaken, stockLootInvalid, truckLootInvalid, worksOnLoot, holdsOffRobbery, giveUpStrandedRobberies, forgetFullHold, noteCannotHold, noteStripped, hasSaleCargo, lootPassedUp, robbedFor, bodyCondition, givesUpUnarmed, yields, canFlee, getsAway,
 } from './npc-decisions';
 import { chooseNpcRepair, continueNpcRepair, repairsHere, resolveNpcRepair } from './npc-repair';
 import { getResources } from './resources';
@@ -311,12 +311,17 @@ export function fightGoal(world: World, vehicle: Vehicle, target: Vehicle, reaso
   return goal;
 }
 
-function giveUpStalledFight(world: World, vehicle: Vehicle): void {
+function giveUpStalledFight(world: World, vehicle: Vehicle, profile: NpcProfile): void {
   const goal = topGoal(vehicle);
   const target = goal?.kind === 'fight' ? world.vehicles.find((v) => v.id === goal.targetId) : undefined;
   if (!target || !stalls(world, goal!, target)) return;
   for (const s of statesHeld(world, vehicle.id).filter((x) => x.kind === 'feud' && x.other === target.id)) endState(world, s, 'broken');
   addState(world, 'backedOff', vehicle.id, target.id, { kind: 'none' });
+  if (fightsAgainst(world, target, vehicle) && getsAway(world, vehicle, target)) {
+    finishGoal(world, vehicle, 'cannotWearDown');
+    interrupt(world, vehicle, fleeFrom(world, vehicle, profile, target.id, target.pos, 'cannotWearDown'));
+    return;
+  }
   chooseOn(world, vehicle, target.id, target.pos, 'keep', true);
   finishGoal(world, vehicle, 'cannotWearDown');
 }
@@ -663,11 +668,16 @@ function isFighting(vehicle: Vehicle, id: string): boolean {
   return top?.kind === 'fight' && top.targetId === id;
 }
 
+function runsFrom(world: World, vehicle: Vehicle, shooter: Vehicle): boolean {
+  const top = topGoal(vehicle);
+  return top?.kind === 'flee' && top.targetId === shooter.id && getsAway(world, vehicle, shooter);
+}
+
 function onAttacked(world: World, vehicle: Vehicle, profile: NpcProfile): void {
   const brain = vehicle.brain!;
   for (const shooter of newAttackers(world, vehicle)) {
     brain.attackers[shooter.id] = true;
-    if (isFighting(vehicle, shooter.id)) continue;
+    if (isFighting(vehicle, shooter.id) || runsFrom(world, vehicle, shooter)) continue;
     const option = decide(world, vehicle, 'attacked', shooter.id, perceiveDanger(world, vehicle, shooter));
     if (keepsOn(vehicle, option)) {
       letBe(world, vehicle, shooter);
@@ -859,7 +869,7 @@ export function thinkNpc(world: World, vehicle: Vehicle): NpcActivity {
   forgetFullHold(world, vehicle);
   breakOffDeals(world, vehicle);
   giveUpStrandedRobberies(world, vehicle);
-  giveUpStalledFight(world, vehicle);
+  giveUpStalledFight(world, vehicle, profile);
   abandonLostSizing(world, vehicle, contacts);
   joinSideFight(world, vehicle);
   giveUpHopelessChase(world, vehicle);
