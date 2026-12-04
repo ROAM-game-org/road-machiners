@@ -240,6 +240,8 @@ Approach: Task 1 runs now as three parallel phases with disjoint files. Task 2 r
 - PH1 records `desktopFailed` for any job error, like `devFailed`, so a failed upload also skips that commit until a newer bundle arrives.
 - PH2 `pack:mac` drops `--mac dmg` and `CSC_IDENTITY_AUTO_DISCOVERY=false`, which overrode the universal target and the ad-hoc identity.
 - PH2 dev packs also set `extraMetadata.name=roam-desktop-dev`. Electron takes the save folder from the package name, so the app id alone did not keep IV4.
+- PH4 `role="tabpanel"` on `<main>` goes through a spread, since Preact's types allow only `role="main"` there.
+- PH4 the page unmounts its views after a render error until the next valid snapshot, where the old page kept its last DOM.
 - PH2 deletes `game-dist.tar.gz` only after both packs pass. A failed run leaves it, and the next job recreates the draft anyway.
 
 ### Code smells
@@ -247,7 +249,9 @@ Approach: Task 1 runs now as three parallel phases with disjoint files. Task 2 r
 - `factory/src/deploy.test.ts:107` and `:116` are two tests with the same name and body.
 - `factory/src/stages/remote-suite.ts` `throughOutage` throws `SuiteMachineError`, whose text names the full suite, also for desktop run reads.
 - `factory/src/github.ts:362` `createRelease` ignores an existing tag.
+- `factory/dashboard/app/workers.tsx` `readSchedulerStatus` has no label for `memory-low` and shows undefined. The old `dashboard.js` had the same gap.
 
 ### Deferred (needs user input)
+- PH4 screenshot `analytics-hourly` differs from the old page by 19 to 21 pixels on the dotted underline of the Design label in Time by stage. The old page differs from itself by the same pixels after a repaint. Crops are `tmp/crops/old-hourly-1440-design-label.png` and `tmp/crops/new-hourly-1440-design-label.png` in the worktree. Confirm they match.
 - Land `.github/workflows/desktop.yml` on `main` — the factory dispatches workflows on `main` — push it there.
 - First real desktop run and the Mac and Windows open test — needs the workflow on `main` and real machines — run once and check.
