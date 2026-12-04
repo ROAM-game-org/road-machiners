@@ -45,6 +45,11 @@ describe('combat harness', () => {
 
   it('counts the rounds both sides fire', () => {
     const r = firstFight(SEEDS, (seed) => ({ ...FIGHT, seed }), (x) => x.a.rounds > 0 && x.b.rounds > 0, 'a fight where both sides fire');
+    let disabled = 0;
+    const again = runFight(r.fight, (w) => {
+      disabled += w.events.filter((e) => e.t === 'partDisabled').length;
+    });
+    expect(again.a.broken + again.b.broken).toBe(disabled);
     expect(r.a.rounds).toBeGreaterThan(0);
     expect(r.b.rounds).toBeGreaterThan(0);
     expect(r.a.hits).toBeLessThanOrEqual(r.a.rounds);
