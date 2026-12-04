@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BootUnfinished, clearMark, markPlaying, markStep, markWaiting, startUnfinished, takeUnfinished, unfinishedReport, watchBootEnd } from './boot-marker';
+import { beat, BootUnfinished, clearMark, markPlaying, markStep, markWaiting, pageMemory, startUnfinished, takeUnfinished, unfinishedReport, watchBootEnd } from './boot-marker';
 
 const later = () => undefined;
 
@@ -22,7 +22,7 @@ describe('the boot marker', () => {
     const storage = session();
     markStep(storage, 'roam', 'building the ground', 'new', '2.1.0', 5_000, later);
 
-    expect(takeUnfinished(storage, 'roam')).toEqual({ step: 'building the ground', request: 'new', version: '2.1.0', startedAt: 5_000, settled: false });
+    expect(takeUnfinished(storage, 'roam')).toEqual({ step: 'building the ground', request: 'new', version: '2.1.0', startedAt: 5_000, beatAt: 5_000, settled: false });
     expect(takeUnfinished(storage, 'roam')).toBeNull();
   });
 
@@ -97,7 +97,7 @@ describe('how an unfinished start ended', () => {
     boot.hide();
     boot.leave();
 
-    expect(boot.message(90_000)).toBe('The last start of 2.1.0 did not finish. It died in the step: building the first cells, started from: new. The page was closed or reloaded 6 s into the step.');
+    expect(boot.message(90_000)).toBe('The last start of 2.1.0 did not finish. It died in the step: building the first cells, started from: new. The page was closed or reloaded 6 s into the step. The page last answered 6 s before it stopped.');
   });
 
   it('says the page stopped with no unload when nothing fired', () => {
@@ -132,7 +132,7 @@ describe('how an unfinished start ended', () => {
     boot.hide();
     markStep(boot.storage, 'roam', 'running', 'new', '2.1.0', 11_000, later);
 
-    expect(takeUnfinished(boot.storage, 'roam')).toEqual({ step: 'running', request: 'new', version: '2.1.0', startedAt: 11_000, settled: false });
+    expect(takeUnfinished(boot.storage, 'roam')).toEqual({ step: 'running', request: 'new', version: '2.1.0', startedAt: 11_000, beatAt: 11_000, settled: false });
   });
 
   it('leaves a menu wait, a cleared mark and a fresh visit alone', () => {
@@ -184,7 +184,7 @@ describe('how an unfinished start ended', () => {
       const { boot } = twoSteps();
       boot.leave();
 
-      expect(boot.message(90_000)).toBe(`The last start of 2.1.0 did not finish. It died in the step: shaping the land, started from: menu. The page was closed or reloaded 3 s into the step. ${lateSentence}`);
+      expect(boot.message(90_000)).toBe(`The last start of 2.1.0 did not finish. It died in the step: shaping the land, started from: menu. The page was closed or reloaded 3 s into the step. ${lateSentence} The page last answered 0 s before it stopped.`);
     });
 
     it('files a hide the same way', () => {
@@ -200,7 +200,7 @@ describe('how an unfinished start ended', () => {
       boot.at(3_000);
       boot.leave();
 
-      expect(boot.message(90_000)).toBe('The last start of 2.1.0 did not finish. It died in the step: building the crest, started from: menu. The page was closed or reloaded 0 s into the step.');
+      expect(boot.message(90_000)).toBe('The last start of 2.1.0 did not finish. It died in the step: building the crest, started from: menu. The page was closed or reloaded 0 s into the step. The page last answered 0 s before it stopped.');
     });
 
     it('keeps the blame through a hide and a return', () => {
@@ -317,14 +317,14 @@ describe('how an unfinished start ended', () => {
 
       expect(startUnfinished(unfinished)).toBe(false);
       expect(report.name).toBe('AfterBootDied');
-      expect(report.message).toBe('The game of 2.1.0 died after its start finished, in the step: starting the turn worker, started from: new. The page stopped with no unload; the next start came 28 s after the step began.');
+      expect(report.message).toBe('The game of 2.1.0 died after its start finished, in the step: starting the turn worker, started from: new. The page stopped with no unload; the next start came 28 s after the step began. The page last answered 28 s before it stopped.');
     });
 
     it('keeps the play phase on every later step', () => {
       const boot = playing();
-      markStep(boot.storage, 'roam', 'warming the plans', 'new', '2.1.0', 30_000, later);
+      markStep(boot.storage, 'roam', 'filling the ground tiles', 'new', '2.1.0', 30_000, later);
 
-      expect(takeUnfinished(boot.storage, 'roam')).toMatchObject({ step: 'warming the plans', phase: 'play' });
+      expect(takeUnfinished(boot.storage, 'roam')).toMatchObject({ step: 'filling the ground tiles', phase: 'play' });
     });
 
     it('still reports a start that never reached play, with the start notice', () => {
@@ -343,6 +343,76 @@ describe('how an unfinished start ended', () => {
       boot.storage.setItem('roam.boot-mark', JSON.stringify({ step: 'running', request: 'new', version: '2.0.0', phase: 'later' }));
 
       expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
+    });
+  });
+
+  describe('when the page last answered and how much memory it held', () => {
+    const memory = { memory: { usedMb: 1840, limitMb: 4096 }, deviceGb: 8 };
+
+    it('says how long before the next start a page with no unload last answered', () => {
+      const boot = watched();
+      markStep(boot.storage, 'roam', 'building the crest', 'new', '2.1.0', 10_000, later);
+      beat(boot.storage, 'roam', 20_000, {});
+
+      expect(boot.message(60_000)).toBe('The last start of 2.1.0 did not finish. It died in the step: building the crest, started from: new. The page stopped with no unload; the next start came 50 s after the step began. The page last answered 40 s before it stopped.');
+    });
+
+    it('measures a leave from the last answer to the leave', () => {
+      const boot = watched();
+      markStep(boot.storage, 'roam', 'building the crest', 'new', '2.1.0', 10_000, later);
+      beat(boot.storage, 'roam', 15_000, {});
+      boot.at(27_000);
+      boot.leave();
+
+      expect(boot.message(90_000)).toContain('The page was closed or reloaded 17 s into the step. The page last answered 12 s before it stopped.');
+    });
+
+    it('names the memory the page held at its last answer, and keeps it across a new step', () => {
+      const boot = watched();
+      markStep(boot.storage, 'roam', 'running', 'new', '2.1.0', 10_000, later);
+      markPlaying(boot.storage, 'roam');
+      beat(boot.storage, 'roam', 14_000, memory);
+      markStep(boot.storage, 'roam', 'starting the turn worker', 'new', '2.1.0', 15_000, later);
+
+      expect(unfinishedReport(takeUnfinished(boot.storage, 'roam')!, 45_000).message).toBe('The game of 2.1.0 died after its start finished, in the step: starting the turn worker, started from: new. The page stopped with no unload; the next start came 30 s after the step began. The page last answered 30 s before it stopped. Memory: 1840 of 4096 MB, device 8 GB.');
+    });
+
+    it('leaves out the memory the browser does not give', () => {
+      const boot = watched();
+      markStep(boot.storage, 'roam', 'building the crest', 'new', '2.1.0', 10_000, later);
+      beat(boot.storage, 'roam', 12_000, { deviceGb: 4 });
+
+      expect(boot.message(20_000)).toMatch(/before it stopped\. Memory: device 4 GB\.$/);
+    });
+
+    it('gives a mark from an older build the same message as before', () => {
+      const old = { step: 'building the HUD', request: 'new', version: '2.0.0', startedAt: 10_000, settled: true };
+
+      expect(new BootUnfinished(old, 41_000).message).toBe('The last start of 2.0.0 did not finish. It died in the step: building the HUD, started from: new. The page stopped with no unload; the next start came 31 s after the step began.');
+    });
+
+    it('writes no beat when no start is marked', () => {
+      const storage = session();
+      beat(storage, 'roam', 1_000, memory);
+      markWaiting(storage, 'roam');
+      beat(storage, 'roam', 2_000, memory);
+
+      expect(storage.getItem('roam.boot-mark')).toBe('"waiting"');
+      expect(takeUnfinished(storage, 'roam')).toBeNull();
+    });
+
+    it('ignores a mark with a beat or memory it cannot read', () => {
+      const boot = watched();
+      boot.storage.setItem('roam.boot-mark', JSON.stringify({ step: 'running', request: 'new', version: '2.1.0', memory: { usedMb: 'lots' } }));
+
+      expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
+    });
+
+    it('reads the memory from the browser where it gives it', () => {
+      const mb = 1024 * 1024;
+
+      expect(pageMemory({ memory: { usedJSHeapSize: 1840 * mb, jsHeapSizeLimit: 4096 * mb } }, { deviceMemory: 8 })).toEqual(memory);
+      expect(pageMemory({}, {})).toEqual({});
     });
   });
 });

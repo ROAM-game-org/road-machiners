@@ -47,7 +47,7 @@ import { mountLookMenu } from './render/inkMenu';
 import { SoundSettings } from '../ui/sound';
 import { RadioPanel, RadioStation } from '../ui/radio';
 import { bootStep, installCrashScreen, keepRunningOnErrors, noteError, onBootStopped, onEveryError, onReport, reloadPage, reportError } from './crash';
-import { clearMark, markPlaying, markStep, markWaiting, startUnfinished, takeUnfinished, unfinishedReport, watchBootEnd } from './boot-marker';
+import { beat, BEAT_MS, clearMark, type DeviceReader, type HeapReader, markPlaying, markStep, markWaiting, pageMemory, startUnfinished, takeUnfinished, unfinishedReport, watchBootEnd } from './boot-marker';
 import { AssetUnreachable } from '../fetch-asset';
 import { ErrorReporter, gameContext } from './error-report';
 import { Game } from './game';
@@ -243,6 +243,7 @@ const questJump = import.meta.env.DEV ? questJumpOf(window.location.search) : nu
 const saveKey = questJump ? `${SAVE_KEY}-quest-view` : SAVE_KEY;
 const unfinishedBoot = takeUnfinished(window.sessionStorage, saveKey);
 watchBootEnd(window, document, window.sessionStorage, saveKey, Date.now);
+const heartbeat = setInterval(() => beat(window.sessionStorage, saveKey, Date.now(), pageMemory(performance as HeapReader, navigator as DeviceReader)), BEAT_MS);
 let bootRequestKind = 'menu';
 let movedSlots = new Map<LegacyAutosave, SlotId>();
 let bootStopped = false;
@@ -255,6 +256,7 @@ function waitOnPlayer(): void {
 }
 function endMark(): void {
   bootStopped = true;
+  clearInterval(heartbeat);
   clearMark(window.sessionStorage, saveKey);
 }
 onBootStopped(endMark);

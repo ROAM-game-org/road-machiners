@@ -18,7 +18,22 @@ export interface UnfinishedBoot {
   endedUnsettled?: boolean;
   previous?: StepStart;
   phase?: BootPhase;
+  beatAt?: number;
+  memory?: HeapMemory;
+  deviceGb?: number;
 }
+
+export interface HeapMemory {
+  usedMb: number;
+  limitMb: number;
+}
+
+export interface PageMemory {
+  memory?: HeapMemory;
+  deviceGb?: number;
+}
+
+export const BEAT_MS = 5000;
 
 interface Blame {
   step: string;
@@ -36,7 +51,7 @@ export class BootUnfinished extends Error {
   constructor(readonly unfinished: UnfinishedBoot, now: number) {
     const blame = blamed(unfinished);
     const message = [`The last start of ${unfinished.version} did not finish. It died in the step: ${blame.step}, started from: ${unfinished.request}`, endingOf(unfinished, blame, now)].filter(Boolean).join('. ');
-    super([message, lateMark(blame)].filter(Boolean).join(' '));
+    super([message, lateMark(blame), answeredLine(unfinished, now), memoryLine(unfinished)].filter(Boolean).join(' '));
     this.name = 'BootUnfinished';
   }
 }
@@ -45,9 +60,20 @@ export class AfterBootDied extends Error {
   constructor(readonly mark: UnfinishedBoot, now: number) {
     const died = `The game of ${mark.version} died after its start finished, in the step: ${mark.step}, started from: ${mark.request}.`;
     const gap = mark.startedAt === undefined ? null : `The page stopped with no unload; the next start came ${secondsBetween(mark.startedAt, now)} s after the step began.`;
-    super([died, gap].filter(Boolean).join(' '));
+    super([died, gap, answeredLine(mark, now), memoryLine(mark)].filter(Boolean).join(' '));
     this.name = 'AfterBootDied';
   }
+}
+
+function answeredLine(mark: UnfinishedBoot, now: number): string | null {
+  if (mark.beatAt === undefined) return null;
+  const stoppedAt = mark.ended ? (mark.endedAt ?? now) : now;
+  return `The page last answered ${secondsBetween(mark.beatAt, stoppedAt)} s before it stopped.`;
+}
+
+function memoryLine({ memory, deviceGb }: UnfinishedBoot): string | null {
+  const parts = [memory && `${memory.usedMb} of ${memory.limitMb} MB`, deviceGb !== undefined && `device ${deviceGb} GB`].filter(Boolean);
+  return parts.length ? `Memory: ${parts.join(', ')}.` : null;
 }
 
 function lateMark(blame: Blame): string | null {
@@ -103,7 +129,16 @@ const MARK_FIELDS: Record<string, (value: unknown) => boolean> = {
   previous: (value) => value === undefined || isStepStart(value),
   ended: (value) => value === undefined || value === 'left' || value === 'hidden',
   phase: (value) => value === undefined || value === 'play',
+  beatAt: (value) => optional(value, 'number'),
+  memory: (value) => value === undefined || isHeapMemory(value),
+  deviceGb: (value) => optional(value, 'number'),
 };
+
+function isHeapMemory(value: unknown): value is HeapMemory {
+  if (typeof value !== 'object' || value === null) return false;
+  const memory = value as Record<string, unknown>;
+  return typeof memory.usedMb === 'number' && typeof memory.limitMb === 'number';
+}
 
 function isMark(value: unknown): value is Mark {
   if (value === 'waiting') return true;
@@ -134,16 +169,37 @@ function settle(session: Storage, base: string, step: string, startedAt: number)
   store(session, base, { ...mark, settled: true });
 }
 
-function phaseOf(mark: Mark | null): BootPhase | undefined {
-  return typeof mark === 'object' && mark !== null ? mark.phase : undefined;
+function carried(mark: Mark | null): Pick<UnfinishedBoot, 'phase' | 'memory' | 'deviceGb'> {
+  if (typeof mark !== 'object' || mark === null) return {};
+  const { phase, memory, deviceGb } = mark;
+  return { ...(phase && { phase }), ...(memory && { memory }), ...(deviceGb !== undefined && { deviceGb }) };
 }
 
 export function markStep(session: Storage, base: string, step: string, request: string, version: string, now: number, nextTask: (run: () => void) => void): void {
   const stored = read(session, base);
   const previous = previousOf(stored);
-  const phase = phaseOf(stored);
-  store(session, base, { step, request, version, startedAt: now, settled: false, ...(previous && { previous }), ...(phase && { phase }) });
+  store(session, base, { step, request, version, startedAt: now, beatAt: now, settled: false, ...(previous && { previous }), ...carried(stored) });
   nextTask(() => settle(session, base, step, now));
+}
+
+export function beat(session: Storage, base: string, now: number, memory: PageMemory): void {
+  const mark = read(session, base);
+  if (typeof mark !== 'object' || mark === null || mark.ended) return;
+  store(session, base, { ...mark, beatAt: now, ...memory });
+}
+
+export type HeapReader = { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } };
+
+const MB = 1024 * 1024;
+
+export type DeviceReader = { deviceMemory?: number };
+
+export function pageMemory(perf: HeapReader, nav: DeviceReader): PageMemory {
+  const heap = perf.memory;
+  return {
+    ...(heap && { memory: { usedMb: Math.round(heap.usedJSHeapSize / MB), limitMb: Math.round(heap.jsHeapSizeLimit / MB) } }),
+    ...(nav.deviceMemory !== undefined && { deviceGb: nav.deviceMemory }),
+  };
 }
 
 export function markPlaying(session: Storage, base: string): void {
