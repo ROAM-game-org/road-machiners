@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
 import { readFile, mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,7 +9,8 @@ import { LABELS } from '../src/dashboard/labels.ts';
 if (!process.argv[2] || !process.argv[3]) throw new Error('Usage: node browser.test.mjs <playwright-module> <evidence-directory>');
 const { chromium } = await import(pathToFileURL(resolve(process.argv[2])).href);
 const evidence = resolve(process.argv[3]);
-const root = new URL('./', import.meta.url);
+const root = new URL('./dist/', import.meta.url);
+if (!existsSync(new URL('index.html', root))) throw new Error('Build the dashboard first: npm run build:dashboard in factory/');
 const now = new Date().toISOString();
 function createSource(value) { return { status: 'ok', at: now, value }; }
 const jobs = Array.from({ length: 45 }, (_, i) => ({ key: `job-${i}`, issue: i + 1, stage: ['design', 'implement', 'verify'][i % 3], startedAt: new Date(Date.now() - 900000).toISOString() }));
@@ -121,7 +123,7 @@ const server = createServer(async (request, response) => {
   try {
     const path = request.url === '/factory/' ? 'index.html' : request.url.replace('/factory/', '');
     if (path.includes('..')) throw new Error('Invalid path');
-    const bytes = await readFile(path === 'chart.js' ? new URL('../node_modules/chart.js/dist/chart.umd.min.js', root) : new URL(path, root));
+    const bytes = await readFile(path === 'chart.js' ? new URL('../../node_modules/chart.js/dist/chart.umd.min.js', root) : new URL(path, root));
     response.setHeader('Content-Type', readContentType(path));
     response.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     response.end(bytes);

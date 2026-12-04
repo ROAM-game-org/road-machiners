@@ -1,6 +1,6 @@
-@font-face { font-family: Barlow; src: url('/factory/fonts/barlow.woff2'); }
-@font-face { font-family: Barlow; src: url('/factory/fonts/barlow-bold.woff2'); font-weight: 700; }
-@font-face { font-family: Plex; src: url('/factory/fonts/plex.woff2'); }
+@font-face { font-family: Barlow; src: url('./fonts/barlow.woff2'); }
+@font-face { font-family: Barlow; src: url('./fonts/barlow-bold.woff2'); font-weight: 700; }
+@font-face { font-family: Plex; src: url('./fonts/plex.woff2'); }
 
 :root {
   color-scheme: dark;
