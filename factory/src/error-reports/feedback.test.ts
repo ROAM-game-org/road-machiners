@@ -368,6 +368,21 @@ describe('feedback route', () => {
     for (const language of ['en', 'ru', 'pt-BR']) expect((await send(url, request({ context: { ...CONTEXT, language } }))).status).toBe(200);
   });
 
+  it('takes the host of the player, names it in the issue and refuses an unknown host', async () => {
+    const desktop = await start();
+    expect((await send(desktop.url, request({ context: { ...CONTEXT, host: 'desktop' } }))).status).toBe(200);
+    expect(desktop.created[0]).toContain('- Host: desktop');
+    const web = await start();
+    expect((await send(web.url, request({ context: { ...CONTEXT, host: 'web' } }))).status).toBe(200);
+    expect(web.created[0]).toContain('- Host: web');
+    const old = await start();
+    expect((await send(old.url, request())).status).toBe(200);
+    expect(old.created[0]).not.toContain('- Host:');
+    const bad = await start();
+    expect((await send(bad.url, request({ context: { ...CONTEXT, host: 'phone' } }))).status).toBe(400);
+    expect(bad.created).toEqual([]);
+  });
+
   it('answers the preflight like the error route', async () => {
     const { url } = await start();
     const preflight = await fetch(url, { method: 'OPTIONS', headers: { origin: 'https://html.itch.zone' } });

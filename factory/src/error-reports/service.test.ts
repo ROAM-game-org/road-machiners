@@ -82,6 +82,18 @@ describe('error reports', () => {
     expect(old.calls[0]).not.toContain('- Language:');
   });
 
+  it('names the host in the issue only when the report sends one', async () => {
+    const desktop = setup();
+    await new ErrorReports(desktop.deps).take(report({ host: 'desktop' }));
+    expect(desktop.calls[0]).toContain('- Host: desktop');
+    const web = setup();
+    await new ErrorReports(web.deps).take(report({ host: 'web' }));
+    expect(web.calls[0]).toContain('- Host: web');
+    const old = setup();
+    await new ErrorReports(old.deps).take(report());
+    expect(old.calls[0]).not.toContain('- Host:');
+  });
+
   it('gives the agents of the issue its report folder read-only, listed in their prompt', async () => {
     const { home, deps } = setup();
     await new ErrorReports(deps).take(report());
@@ -210,6 +222,17 @@ describe('error server', () => {
     const language = 'en\n\n@octocat GH-5\n\n## Committee feedback';
     expect((await post(url, report({ language }))).status).toBe(400);
     expect(calls).toEqual([]);
+  });
+
+  it('takes a report from the web, the desktop app and a build that sends no host, and refuses another host', async () => {
+    for (const host of ['web', 'desktop', undefined]) {
+      const { url, calls } = await start();
+      expect((await post(url, report({ host }))).status).toBe(204);
+      expect(calls.some((call) => call.startsWith('create'))).toBe(true);
+    }
+    const refused = await start();
+    expect((await post(refused.url, report({ host: 'phone' }))).status).toBe(400);
+    expect(refused.calls).toEqual([]);
   });
 
   it('answers the preflight of an allowed origin, and also takes the play site itself', async () => {
