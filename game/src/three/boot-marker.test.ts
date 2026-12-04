@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { BootUnfinished, clearMark, markStep, markWaiting, takeUnfinished, watchBootEnd } from './boot-marker';
 
+const later = () => undefined;
+
+function tasks() {
+  const queue: (() => void)[] = [];
+  return { later: (run: () => void) => void queue.push(run), runAll: () => queue.splice(0).forEach((run) => run()) };
+}
+
 function session(): Storage {
   const items = new Map<string, string>();
   return {
@@ -13,9 +20,9 @@ function session(): Storage {
 describe('the boot marker', () => {
   it('hands back a boot left at a step, once', () => {
     const storage = session();
-    markStep(storage, 'roam', 'building the ground', 'new', '2.1.0', 5_000);
+    markStep(storage, 'roam', 'building the ground', 'new', '2.1.0', 5_000, later);
 
-    expect(takeUnfinished(storage, 'roam')).toEqual({ step: 'building the ground', request: 'new', version: '2.1.0', startedAt: 5_000 });
+    expect(takeUnfinished(storage, 'roam')).toEqual({ step: 'building the ground', request: 'new', version: '2.1.0', startedAt: 5_000, settled: false });
     expect(takeUnfinished(storage, 'roam')).toBeNull();
   });
 
@@ -23,11 +30,11 @@ describe('the boot marker', () => {
     const storage = session();
     expect(takeUnfinished(storage, 'roam')).toBeNull();
 
-    markStep(storage, 'roam', 'loading the save', 'menu', '2.1.0', 0);
+    markStep(storage, 'roam', 'loading the save', 'menu', '2.1.0', 0, later);
     markWaiting(storage, 'roam');
     expect(takeUnfinished(storage, 'roam')).toBeNull();
 
-    markStep(storage, 'roam', 'running', 'menu', '2.1.0', 0);
+    markStep(storage, 'roam', 'running', 'menu', '2.1.0', 0, later);
     clearMark(storage, 'roam');
     expect(takeUnfinished(storage, 'roam')).toBeNull();
   });
@@ -41,7 +48,7 @@ describe('the boot marker', () => {
 
   it('keeps the quest view and the main game apart', () => {
     const storage = session();
-    markStep(storage, 'roam-quest-view', 'running', 'menu', '2.1.0', 0);
+    markStep(storage, 'roam-quest-view', 'running', 'menu', '2.1.0', 0, later);
 
     expect(takeUnfinished(storage, 'roam')).toBeNull();
   });
@@ -85,7 +92,7 @@ describe('how an unfinished start ended', () => {
 
   it('says the page was closed or reloaded, and how long into the step', () => {
     const boot = watched();
-    markStep(boot.storage, 'roam', 'building the first cells', 'new', '2.1.0', 10_000);
+    markStep(boot.storage, 'roam', 'building the first cells', 'new', '2.1.0', 10_000, later);
     boot.at(16_400);
     boot.hide();
     boot.leave();
@@ -95,14 +102,14 @@ describe('how an unfinished start ended', () => {
 
   it('says the page stopped with no unload when nothing fired', () => {
     const boot = watched();
-    markStep(boot.storage, 'roam', 'building the HUD', 'new', '2.1.0', 10_000);
+    markStep(boot.storage, 'roam', 'building the HUD', 'new', '2.1.0', 10_000, later);
 
     expect(boot.message(41_000)).toContain('The page stopped with no unload; the next start came 31 s after the step began.');
   });
 
   it('says the page was hidden when it went hidden and never unloaded', () => {
     const boot = watched();
-    markStep(boot.storage, 'roam', 'building the HUD', 'new', '2.1.0', 10_000);
+    markStep(boot.storage, 'roam', 'building the HUD', 'new', '2.1.0', 10_000, later);
     boot.at(12_000);
     boot.hide();
 
@@ -111,7 +118,7 @@ describe('how an unfinished start ended', () => {
 
   it('forgets a hide when the page came back before it stopped', () => {
     const boot = watched();
-    markStep(boot.storage, 'roam', 'building the HUD', 'new', '2.1.0', 10_000);
+    markStep(boot.storage, 'roam', 'building the HUD', 'new', '2.1.0', 10_000, later);
     boot.at(12_000);
     boot.hide();
     boot.show();
@@ -121,11 +128,11 @@ describe('how an unfinished start ended', () => {
 
   it('starts a new step with no ending', () => {
     const boot = watched();
-    markStep(boot.storage, 'roam', 'building the HUD', 'new', '2.1.0', 10_000);
+    markStep(boot.storage, 'roam', 'building the HUD', 'new', '2.1.0', 10_000, later);
     boot.hide();
-    markStep(boot.storage, 'roam', 'running', 'new', '2.1.0', 11_000);
+    markStep(boot.storage, 'roam', 'running', 'new', '2.1.0', 11_000, later);
 
-    expect(takeUnfinished(boot.storage, 'roam')).toEqual({ step: 'running', request: 'new', version: '2.1.0', startedAt: 11_000 });
+    expect(takeUnfinished(boot.storage, 'roam')).toEqual({ step: 'running', request: 'new', version: '2.1.0', startedAt: 11_000, settled: false });
   });
 
   it('leaves a menu wait, a cleared mark and a fresh visit alone', () => {
@@ -137,7 +144,7 @@ describe('how an unfinished start ended', () => {
     boot.leave();
     expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
 
-    markStep(boot.storage, 'roam', 'running', 'menu', '2.1.0', 0);
+    markStep(boot.storage, 'roam', 'running', 'menu', '2.1.0', 0, later);
     clearMark(boot.storage, 'roam');
     boot.hide();
     boot.leave();
@@ -149,6 +156,107 @@ describe('how an unfinished start ended', () => {
     boot.storage.setItem('roam.boot-mark', JSON.stringify({ step: 'starting the game', request: 'new', version: '2.0.0' }));
 
     expect(boot.message(1_000)).toBe('The last start of 2.0.0 did not finish. It died in the step: starting the game, started from: new');
+  });
+
+  it('ignores a mark with a previous step or settled flag it cannot read', () => {
+    const boot = watched();
+    boot.storage.setItem('roam.boot-mark', JSON.stringify({ step: 'running', request: 'new', version: '2.0.0', previous: { step: 3 } }));
+    expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
+
+    boot.storage.setItem('roam.boot-mark', JSON.stringify({ step: 'running', request: 'new', version: '2.0.0', settled: 'yes' }));
+    expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
+  });
+
+  describe('a leave queued while a step held the page', () => {
+    const lateSentence = 'The page took the leave only after the next step, building the crest, was marked.';
+
+    function twoSteps() {
+      const boot = watched();
+      const queue = tasks();
+      markStep(boot.storage, 'roam', 'shaping the land', 'menu', '2.1.0', 0, queue.later);
+      queue.runAll();
+      markStep(boot.storage, 'roam', 'building the crest', 'menu', '2.1.0', 3_000, queue.later);
+      boot.at(3_000);
+      return { boot, queue };
+    }
+
+    it('files it under the step marked before, timed from that step', () => {
+      const { boot } = twoSteps();
+      boot.leave();
+
+      expect(boot.message(90_000)).toBe(`The last start of 2.1.0 did not finish. It died in the step: shaping the land, started from: menu. The page was closed or reloaded 3 s into the step. ${lateSentence}`);
+    });
+
+    it('files a hide the same way', () => {
+      const { boot } = twoSteps();
+      boot.hide();
+
+      expect(boot.message(90_000)).toContain('It died in the step: shaping the land');
+    });
+
+    it('files a leave after the settle task under the newest step', () => {
+      const { boot, queue } = twoSteps();
+      queue.runAll();
+      boot.at(3_000);
+      boot.leave();
+
+      expect(boot.message(90_000)).toBe('The last start of 2.1.0 did not finish. It died in the step: building the crest, started from: menu. The page was closed or reloaded 0 s into the step.');
+    });
+
+    it('keeps the blame through a hide and a return', () => {
+      const { boot } = twoSteps();
+      boot.hide();
+      boot.show();
+      boot.leave();
+
+      expect(boot.message(90_000)).toContain('It died in the step: shaping the land');
+    });
+
+    it('points back to the last settled step across a chain of marks in one task', () => {
+      const boot = watched();
+      const queue = tasks();
+      markStep(boot.storage, 'roam', 'a', 'menu', '2.1.0', 0, queue.later);
+      queue.runAll();
+      markStep(boot.storage, 'roam', 'b', 'menu', '2.1.0', 1_000, queue.later);
+      markStep(boot.storage, 'roam', 'c', 'menu', '2.1.0', 1_000, queue.later);
+      boot.at(2_000);
+      boot.leave();
+
+      const unfinished = takeUnfinished(boot.storage, 'roam');
+      expect(unfinished?.previous).toEqual({ step: 'a', startedAt: 0 });
+      expect(new BootUnfinished(unfinished!, 3_000).message).toContain('It died in the step: a');
+    });
+
+    it('names its own step when the page stopped with no unload', () => {
+      const { boot } = twoSteps();
+
+      expect(boot.message(9_000)).toContain('It died in the step: building the crest');
+    });
+
+    it('gives a mark after a menu wait no previous step, and ignores a settle after a clear', () => {
+      const boot = watched();
+      const queue = tasks();
+      markStep(boot.storage, 'roam', 'a', 'menu', '2.1.0', 0, queue.later);
+      markWaiting(boot.storage, 'roam');
+      markStep(boot.storage, 'roam', 'b', 'menu', '2.1.0', 1_000, queue.later);
+      clearMark(boot.storage, 'roam');
+      queue.runAll();
+
+      expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
+      markWaiting(boot.storage, 'roam');
+      markStep(boot.storage, 'roam', 'c', 'menu', '2.1.0', 2_000, queue.later);
+      expect(takeUnfinished(boot.storage, 'roam')?.previous).toBeUndefined();
+    });
+
+    it('leaves a newer mark alone when an older settle runs', () => {
+      const boot = watched();
+      const queue = tasks();
+      markStep(boot.storage, 'roam', 'a', 'menu', '2.1.0', 0, queue.later);
+      markStep(boot.storage, 'roam', 'b', 'menu', '2.1.0', 5, queue.later);
+      queue.runAll();
+
+      expect(takeUnfinished(boot.storage, 'roam')).toMatchObject({ step: 'b', settled: true });
+    });
   });
 
   it('ignores a mark with an ending it does not know', () => {

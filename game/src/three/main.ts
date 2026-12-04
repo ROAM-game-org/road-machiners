@@ -248,7 +248,7 @@ let movedSlots = new Map<LegacyAutosave, SlotId>();
 let bootStopped = false;
 function stepBoot(name: string): void {
   bootStep(name);
-  if (!bootStopped) markStep(window.sessionStorage, saveKey, name, bootRequestKind, GAME_VERSION, Date.now());
+  if (!bootStopped) markStep(window.sessionStorage, saveKey, name, bootRequestKind, GAME_VERSION, Date.now(), (run) => void setTimeout(run));
 }
 function waitOnPlayer(): void {
   markWaiting(window.sessionStorage, saveKey);
