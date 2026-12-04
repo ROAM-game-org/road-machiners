@@ -13,6 +13,7 @@ const context: ReportContext = {
   version: "1.2.3+abc1234",
   userAgent: "test",
   language: "en",
+  host: "web",
   graphics: null,
   screen: { width: 1280, height: 720, pixelRatio: 1, uiSize: 1 },
   turn: 12,
@@ -104,16 +105,21 @@ describe("sendFeedback", () => {
 
 describe("feedbackBuild", () => {
   it("is release on the release build", () => {
-    expect(feedbackBuild("release", "/index.html")).toBe("release");
+    expect(feedbackBuild("release", "/index.html", false)).toBe("release");
   });
 
   it("is the first folder of the path on other builds", () => {
-    expect(feedbackBuild("", "/dev/")).toBe("dev");
-    expect(feedbackBuild("", "/rc/index.html")).toBe("rc");
-    expect(feedbackBuild("dev", "/3fa9c1e/play/")).toBe("3fa9c1e");
+    expect(feedbackBuild("", "/dev/", false)).toBe("dev");
+    expect(feedbackBuild("", "/rc/index.html", false)).toBe("rc");
+    expect(feedbackBuild("dev", "/3fa9c1e/play/", false)).toBe("3fa9c1e");
+  });
+
+  it("is the build flag on the desktop, whatever the path", () => {
+    expect(feedbackBuild("dev", "/index.html", true)).toBe("dev");
+    expect(feedbackBuild("release", "/index.html", true)).toBe("release");
   });
 
   it("is empty with no folder", () => {
-    expect(feedbackBuild("", "/")).toBe("");
+    expect(feedbackBuild("", "/", false)).toBe("");
   });
 });

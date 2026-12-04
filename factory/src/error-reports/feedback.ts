@@ -175,6 +175,7 @@ function issueBody(request: FeedbackRequest, decision: Decision, release: number
       `- Turn: ${context.turn ?? 'none, the game had not booted'}`,
       `- Language: ${context.language}`,
       `- Screen: ${context.screen.width} by ${context.screen.height} at pixel ratio ${context.screen.pixelRatio}`,
+      ...(context.host === undefined ? [] : [`- Host: ${context.host}`]),
       `- Browser: \`${plainText(context.userAgent, BROWSER_CHARS)}\``,
     ].join('\n'),
     'The report, with the world in memory when the player sent it, the autosave and the log, is on the factory host. Agent stages of this issue get it read-only.',

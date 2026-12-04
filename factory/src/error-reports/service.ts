@@ -180,6 +180,7 @@ function issueBody(report: ErrorReport, frames: readonly Frame[], fingerprint: s
     `- Turn: ${report.turn ?? 'none, the game had not booted'}`,
     ...(report.language === undefined ? [] : [`- Language: ${report.language}`]),
     ...(report.screen === undefined ? [] : [`- Screen: ${report.screen.width} by ${report.screen.height} at pixel ratio ${report.screen.pixelRatio}`]),
+    ...(report.host === undefined ? [] : [`- Host: ${report.host}`]),
     '- Browser:', '```text', plain(report.userAgent, MESSAGE_CHARS), '```',
     'The report, with the saves, is on the factory host. Agent stages of this issue get it read-only.',
     fingerprintLine(fingerprint),
