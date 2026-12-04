@@ -47,8 +47,8 @@ export function runnerOrders(world: World, style: RoadStyle): BotTurn {
 function run(o: Orders, style: RoadStyle): void {
   keepSwitches(o, style);
   if (o.me.job) return;
-  const post = reachedOutpostAt(o.world);
-  if (post) restock(o, post, style);
+  if (style === 'escort') visitOutpost(o);
+  else restockSprinter(o);
   if (canDriveOn(o.world)) o.run(driveOn);
   if (!handleStranded(o)) drive(o, style);
 }
@@ -197,22 +197,32 @@ function parkedTrucks(world: World): Vehicle[] {
   return playerTrucks(world).filter((truck) => reachedOutpostAt(world, truck) !== null);
 }
 
-function restock(o: Orders, post: Outpost, style: RoadStyle): void {
-  const haulerShare = haulerBillShare(o.world);
+function restockSprinter(o: Orders): void {
+  const post = reachedOutpostAt(o.world);
+  if (!post) return;
   for (const truck of parkedTrucks(o.world)) {
     repair(o, truck);
     for (const kind of SUPPLIES) topUp(o, kind, truck);
   }
-  if (!inCombat(o.world, o.me)) restockGear(o, post, style, haulerShare);
+  if (!inCombat(o.world, o.me)) {
+    refitGear(o, (v) => outpacesHauler(o.world, v) && addsNoGun(o.me, v));
+    buyTruck(o, post, (id) => keepsItsPace(o, id));
+  }
   buyPatchGoods(o);
 }
 
-function restockGear(o: Orders, post: Outpost, style: RoadStyle, haulerShare: number): void {
-  if (style === 'sprinter') {
-    refitGear(o, (v) => outpacesHauler(o.world, v) && addsNoGun(o.me, v));
-    return buyTruck(o, post, (id) => keepsItsPace(o, id));
+function visitOutpost(o: Orders): void {
+  if (!canDriveOn(o.world)) return;
+  const haulerShare = haulerBillShare(o.world);
+  for (const truck of playerTrucks(o.world)) {
+    repair(o, truck);
+    for (const kind of SUPPLIES) topUp(o, kind, truck);
   }
-  restockEscort(o, post, haulerShare);
+  buyPatchGoods(o);
+  if (inCombat(o.world, o.me)) return;
+  armorHauler(o, haulerShare);
+  refitGear(o);
+  buyTruck(o, reachedOutpostAt(o.world)!);
 }
 
 function runBudget(world: World): number {
@@ -223,12 +233,6 @@ function haulerBillShare(world: World): number {
   const hauler = repairCost(world, haulerOf(world));
   const total = hauler + repairCost(world, playerVehicle(world));
   return total > 0 ? hauler / total : 0;
-}
-
-function restockEscort(o: Orders, post: Outpost, haulerShare: number): void {
-  refitGear(o);
-  armorHauler(o, haulerShare);
-  buyTruck(o, post);
 }
 
 function refitGear(o: Orders, fits: (v: Vehicle) => boolean = () => true): void {

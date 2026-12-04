@@ -4,6 +4,8 @@ import { advanceChaosHighway, endRun } from '../chaos-highway';
 import { chaosHighwayWorld } from '../testkit';
 import type { GameEvent, World } from '../types';
 import { cloneWorld } from '../world';
+import { mountedParts } from '../grid';
+import { maxHp } from '../wear';
 import { kitOf, RunLog } from './run-log';
 
 function spawnFirst(w: World): World {
@@ -90,6 +92,29 @@ describe('the Chaos Highway run log per stretch', () => {
     expect(line.stats.enemies).toHaveLength(spawned.chaosHighway!.groups[0].templates.length);
     expect(line.stats.firstHit).toBe(spawned.turn);
     expect(line.choice.useful).toBeGreaterThanOrEqual(line.choice.affordable);
+  });
+
+  it('takes the stretch start condition of the hauler when the road opens, after the outpost visit', () => {
+    const start = chaosHighwayWorld();
+    const log = new RunLog();
+    const reached = cloneWorld(start);
+    for (const part of mountedParts(haulerOf(reached))) part.hp = Math.ceil(maxHp(part) * 0.3);
+    reached.events = [{ t: 'outpostReached', milestone: 1, pay: 30000, wrecks: 0 }];
+    reached.chaosHighway!.outposts[1].paid = true;
+    reached.chaosHighway!.waitingAt = 1;
+    log.note(start, reached, reached.events);
+    const opened = cloneWorld(reached);
+    for (const part of mountedParts(haulerOf(opened))) part.hp = maxHp(part);
+    opened.events = [{ t: 'roadOpened', stretch: 2 }];
+    log.note(reached, opened, opened.events);
+    const next = cloneWorld(opened);
+    next.events = [{ t: 'outpostReached', milestone: 2, pay: 30000, wrecks: 0 }];
+    next.chaosHighway!.waitingAt = 2;
+
+    const line = log.note(opened, next, next.events).find((l) => l.t === 'stretch');
+
+    if (line?.t !== 'stretch') throw new Error('no stretch line');
+    expect(line.stats.haulerStart).toBe(1);
   });
 
   it('writes the turns from the first hauler hit to its loss on the lost line', () => {

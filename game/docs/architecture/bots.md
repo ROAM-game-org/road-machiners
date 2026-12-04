@@ -53,12 +53,14 @@ The escort plays as an NPC guard would.
 - It backs out like an NPC. After `RULES.npcStuckTurns` turns held in place away from its order point, it reverses behind itself for `RULES.npcRecoveryTurns` turns.
 - Once the hauler heads in to the yard, it parks at its own spot in the yard, across the road from the hauler. It keeps fighting while a foe is on it, and backs out of a stall on the way in as on the road.
 
-At each outpost the escort does this in order.
+At each outpost the escort waits until both trucks are parked inside the yard with the gates shut, which is the rule `canDriveOn()` gives. It buys nothing before that. Then it does this in one turn, in order.
 
-- It repairs both trucks. It tops up fuel and supplies and buys parts until it holds 4 for patching.
-- It refits its own truck by the merc loadout.
+- It repairs both trucks. It tops up fuel and supplies for both.
+- It buys parts until it holds `NPC_UPKEEP.repairParts` for patching, 2, as an NPC guard does.
 - It spends a share of the money left on hauler armor. The share is the hauler's part of the two trucks' repair bills on arrival, so it armors the truck that took the fire.
+- It refits its own truck by the merc loadout with what remains.
 - It buys the most valuable truck on offer that it can afford and that keeps its parts count. Money it cannot spend on gear builds up toward that truck.
+- It drives on.
 
 The sprinter turns auto fire off, drives ahead to the next yard through road points a sight radius apart without braking at them, and never fires. At an outpost it repairs, refits without adding a gun and buys a truck, but only so far that its top speed stays above the hauler's, and never trades its truck for a slower one, so it keeps driving ahead. It measures whether the run can be sprinted. The hauler must lose it, since it waits only for a gun truck behind it.
 
