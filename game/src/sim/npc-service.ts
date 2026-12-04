@@ -6,7 +6,7 @@ import { REGION } from '../data/region';
 import { RULES } from '../data/rules';
 import { isDefeated, refitAtHome } from './defeat';
 import { fuelRoomAt, scrapFuel, serviceAtCamp, serviceAtStall, serviceVehicle } from './economy';
-import { chooseNearestSite, createSiteActivity, dropGoal, finishGoal, noteShop, popGoal, pushGoal, reachSite, saleGoal, topGoal } from './npc-activities';
+import { chooseNearestSite, createSiteActivity, dropGoal, finishGoal, goalsOf, noteShop, popGoal, pushGoal, reachSite, saleGoal, topGoal } from './npc-activities';
 import { dealDue } from './npc-business';
 import { vehicleById } from './damage';
 import { fitToHunt, getKnownSite, hasSaleCargo, huntsPrey, npcProfile, yields, type NpcProfile } from './npc-decisions';
@@ -34,7 +34,13 @@ export function serveStranded(world: World, vehicle: Vehicle, profile: NpcProfil
   if (!site) return;
   serviceAt(world, vehicle, site);
   scrapFuelIfBroke(world, vehicle, profile, site.id);
-  if (isStranded(world, vehicle)) beginRearm(world, vehicle, site);
+  if (!isStranded(world, vehicle)) return;
+  settleServed(world, vehicle);
+  beginRearm(world, vehicle, site);
+}
+
+function settleServed(world: World, vehicle: Vehicle): void {
+  for (const goal of goalsOf(vehicle).filter((g) => g.kind === 'resupply')) dropGoal(world, vehicle, goal, 'finishedService');
 }
 
 function parkedStranded(world: World, vehicle: Vehicle): boolean {

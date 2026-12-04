@@ -32,6 +32,11 @@ export function watchStalls(world: World): void {
     if (madeProgress(world, v, named)) v.brain.progress = progressHere(world, v);
     else if (world.turn - v.brain.progress!.since >= NPC_BEHAVIOR.stallTurns * thinkEvery(world, v)) giveUp(world, v);
   }
+  keepShelteredFresh(world);
+}
+
+function keepShelteredFresh(world: World): void {
+  for (const { vehicle } of world.sheltered) if (vehicle.brain) vehicle.brain.progress = progressHere(world, vehicle);
 }
 
 function madeProgress(world: World, v: Vehicle, named: ReadonlySet<string>): boolean {
