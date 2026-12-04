@@ -1,0 +1,72 @@
+name: desktop
+run-name: desktop ${{ inputs.channel }} ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Full commit sha that the bundle was built from
+        required: true
+        type: string
+      channel:
+        description: Channel to pack, main or dev
+        required: true
+        type: choice
+        options: [main, dev]
+      tag:
+        description: Draft release that holds game-dist.tar.gz
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ inputs.channel }}
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  pack:
+    name: pack ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: mac
+          - os: windows-latest
+            platform: windows
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: pack and upload
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          TAG: ${{ inputs.tag }}
+          PLATFORM: ${{ matrix.platform }}
+        run: desktop/scripts/ci-pack.sh "$CHANNEL" "$TAG" "$PLATFORM"
+
+  cleanup:
+    name: delete the bundle from the draft
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: delete game-dist.tar.gz
+        env:
+          TAG: ${{ inputs.tag }}
+        run: gh release delete-asset "$TAG" game-dist.tar.gz --yes
