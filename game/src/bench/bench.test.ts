@@ -4,7 +4,7 @@ import { callVehicle } from '../sim/dialogue';
 import { refreshVision } from '../sim/vision';
 import type { World } from '../sim/types';
 import { REGION } from '../data/region';
-import { closeBenchCall, finishBenchDrive, mountainTown } from './bench';
+import { closeBenchCall, finishBenchDrive, mountainTown, noseApproach } from './bench';
 
 function fixture() {
   const input = emptyWorld({ x: 30, y: 30 });
@@ -68,4 +68,14 @@ it('drives the Nose scene past the mountain town on the full map', () => {
 
 it('refuses the Nose scene on a map too small to hold the town', () => {
   expect(() => mountainTown({ terrain: { size: 64 } } as World)).toThrow(/lies off/);
+});
+
+it('starts the two Nose passes on opposite sides of the town, each on the map', () => {
+  const { def } = mountainTown({ terrain: { size: REGION.size } } as World);
+  const west = noseApproach(def, 1);
+  const east = noseApproach(def, -1);
+  expect(west.x).toBeLessThan(def.pos.x);
+  expect(east.x).toBeGreaterThan(def.pos.x);
+  expect(east.x).toBeLessThan(REGION.size);
+  expect(west.x).toBeGreaterThan(0);
 });
