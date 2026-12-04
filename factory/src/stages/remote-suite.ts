@@ -38,9 +38,9 @@ export async function remoteSuiteResult(ctx: Ctx, at: At, commit: string, scope?
   }
 }
 
-const pollPause = (ctx: Ctx): Promise<void> => new Promise((done) => setTimeout(done, ctx.cfg.suitePollSeconds * 1000));
+export const pollPause = (ctx: Ctx): Promise<void> => new Promise((done) => setTimeout(done, ctx.cfg.suitePollSeconds * 1000));
 
-async function throughOutage<T>(ctx: Ctx, at: At, what: string, read: () => Promise<T>): Promise<T> {
+export async function throughOutage<T>(ctx: Ctx, at: At, what: string, read: () => Promise<T>): Promise<T> {
   const since = ctx.now().getTime();
   for (;;) {
     try {

@@ -62,7 +62,7 @@ function fakeCtx(): Ctx {
     },
     container: { shell: record('shell') },
     repo: {
-      fetch: record('fetch'), headHash: async () => 'abc1234',
+      fetch: record('fetch'), headHash: async () => 'abc1234', fullHash: async (commit: string) => commit.padEnd(40, '0'),
       foreignCommits: async (head: string, base: string, other: string) => { calls.push(`foreign ${head} ${base} ${other}`); return foreign; },
       prepareWorkClone: async (...args: unknown[]) => {
         calls.push(`prepare ${args.join(' ')}`);
