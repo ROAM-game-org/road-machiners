@@ -5,7 +5,7 @@ import { EMPTY_STATE } from '../state';
 import type { DashboardConfig } from './config';
 import { COLUMNS, type FactoryState, type Run } from '../types';
 
-const config = { repo: 'owner/game', projectOwner: 'owner', projectNumber: 1, githubRetries: 0, githubRetryBaseSeconds: 0 } as DashboardConfig;
+const config = { publicUrl: 'https://example.org', repo: 'owner/game', projectOwner: 'owner', projectNumber: 1, githubRetries: 0, githubRetryBaseSeconds: 0 } as DashboardConfig;
 type BoardCard = { number: number; title: string; column: string; labels?: string[] };
 type Fixture = { board?: BoardCard[]; hidden?: number };
 
@@ -67,4 +67,15 @@ it('orders the merge queue by state and hides private cards', async () => {
     { issue: 21, title: 'Stuck merge', state: 'stuck' },
     { issue: 23, title: 'Held merge', state: 'held' },
   ]);
+});
+
+it('links the build folder only on cards in the columns the build cleaner keeps', async () => {
+  const board: BoardCard[] = [
+    { number: 30, title: 'Awaiting approval', column: 'Approval' },
+    { number: 31, title: 'Still implementing', column: 'Implementation' },
+    { number: 32, title: 'Approval without a build', column: 'Approval' },
+  ];
+  const state: FactoryState = { ...structuredClone(EMPTY_STATE), builds: { '30': 'abc123', '31': 'old456' } };
+  const result = await read({ board }, state);
+  expect(result.cards.value?.map((card) => [card.issue, card.build])).toEqual([[30, 'https://example.org/abc123/'], [31, null], [32, null]]);
 });

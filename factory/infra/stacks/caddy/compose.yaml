@@ -8,7 +8,6 @@ services:
     # Caddy publishes no ports. The tunnel reaches it at http://caddy:80 on this stack's network.
     environment:
       DOMAIN: ${FACTORY_DOMAIN:?set FACTORY_DOMAIN}
-      ITCH_URL: ${FACTORY_ITCH_URL:?set FACTORY_ITCH_URL}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - /opt/factory/www:/srv/www:ro

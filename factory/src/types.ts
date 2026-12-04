@@ -3,6 +3,7 @@ import type { Activity } from './observability';
 
 export const COLUMNS =['Triage', 'Design', 'Implementation', 'Testing', 'Approval', 'Hardening', 'Merging', 'Done'] as const;
 export type Column = typeof COLUMNS[number];
+export const AWAITING_RELEASE: Column[] = ['Approval', 'Hardening', 'Merging'];
 
 export type CardStage = 'triage' | 'design' | 'implement' | 'verify' | 'harden';
 export type ReleaseStage = 'release' | 'playtest' | 'candidate' | 'ship' | 'remove';
