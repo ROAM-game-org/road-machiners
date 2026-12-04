@@ -11,5 +11,11 @@ export default defineConfig({
     emptyOutDir: true,
     assetsInlineLimit: 0,
     sourcemap: false,
+    rollupOptions: {
+      input: {
+        index: fileURLToPath(new URL('./dashboard/index.html', import.meta.url)),
+        home: fileURLToPath(new URL('./dashboard/home.html', import.meta.url)),
+      },
+    },
   },
 });

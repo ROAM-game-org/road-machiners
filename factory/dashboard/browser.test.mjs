@@ -119,9 +119,16 @@ function readContentType(path) {
   const extension = path.split('.').at(-1);
   return { js: 'text/javascript', css: 'text/css', woff2: 'font/woff2', html: 'text/html' }[extension] ?? 'application/octet-stream';
 }
+let homeSnapshot = null;
 const server = createServer(async (request, response) => {
   try {
-    const path = request.url === '/factory/' ? 'index.html' : request.url.replace('/factory/', '');
+    if (request.url === '/factory/api/snapshot') {
+      if (homeSnapshot === null) { response.writeHead(503).end(); return; }
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify(homeSnapshot));
+      return;
+    }
+    const path = request.url === '/factory/' ? 'index.html' : request.url === '/' ? 'home.html' : request.url.replace('/factory/', '');
     if (path.includes('..')) throw new Error('Invalid path');
     const bytes = await readFile(path === 'chart.js' ? new URL('../../node_modules/chart.js/dist/chart.umd.min.js', root) : new URL(path, root));
     response.setHeader('Content-Type', readContentType(path));
@@ -521,6 +528,86 @@ async function checkUntrustedAndMissingData(page) {
   assert.equal(await page.locator('#merge-note').textContent(), 'Last read 22:30 UTC');
   assert.equal(await page.locator('#merge-items li').count(), fixture.github.value.mergeQueue.value.length);
 }
+const installer = (channel) => ({ sha: `abc${channel === 'dev' ? 'dev' : 'rel'}1`, mac: `https://example.com/${channel}/ROAM-mac.dmg`, windows: `https://example.com/${channel}/ROAM-windows.exe`, at: '2026-12-01T10:00:00.000Z' });
+function createHomeSnapshot() {
+  const value = structuredClone(fixture);
+  value.operations.value.candidateUrl = 'https://example.com/rc/';
+  value.operations.value.site = { devUrl: 'https://example.com/dev/', desktop: { main: installer('main'), dev: installer('dev') }, building: { main: false, dev: false } };
+  value.github.value.cards.value = [
+    { issue: 7, title: 'Faster trucks', column: 'Testing', blocked: false, build: 'https://example.com/builds/faster-trucks/' },
+    { issue: 8, title: 'Cheaper fuel', column: 'Approval', blocked: false, build: 'https://example.com/builds/cheaper-fuel/' },
+    { issue: 9, title: 'No build yet', column: 'Design', blocked: false, build: null },
+  ];
+  return value;
+}
+async function openHome(page, snapshot) {
+  homeSnapshot = snapshot;
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.evaluate(() => document.fonts.ready);
+  await page.locator('.home-groups, #home-status:not(:empty)').first().waitFor();
+  await waitForRender(page);
+}
+async function checkHomeFit(page, size) {
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  const spill = await page.evaluate(() => [...document.querySelectorAll('.panel')].filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => node.id));
+  assert.deepEqual(spill, []);
+  await mkdir(`${evidence}/home`, { recursive: true });
+  await page.screenshot({ path: `${evidence}/home/home-${size.width}.png`, fullPage: true });
+}
+async function checkHome(page, size) {
+  const snapshot = createHomeSnapshot();
+  await openHome(page, snapshot);
+  const href = (selector) => page.locator(selector).getAttribute('href');
+  assert.equal(await href('#release [data-key=release-play]'), 'https://example.com/');
+  assert.equal(await href('#release [data-key=release-mac]'), 'https://example.com/main/ROAM-mac.dmg');
+  assert.equal(await href('#release [data-key=release-windows]'), 'https://example.com/main/ROAM-windows.exe');
+  assert.equal(await href('#dev [data-key=dev-play]'), 'https://example.com/dev/');
+  assert.equal(await href('#dev [data-key=dev-mac]'), 'https://example.com/dev/ROAM-mac.dmg');
+  assert.equal(await href('#dev [data-key=dev-windows]'), 'https://example.com/dev/ROAM-windows.exe');
+  assert.equal(await href('#testing [data-key=candidate-link]'), 'https://example.com/rc/');
+  assert.deepEqual(await page.locator('#testing-builds a').evaluateAll((links) => links.map((link) => [link.textContent, link.href])), [['#7 Faster trucks', 'https://example.com/builds/faster-trucks/'], ['#8 Cheaper fuel', 'https://example.com/builds/cheaper-fuel/']]);
+  assert.match(await page.locator('#dev-manual').textContent(), /update by hand/);
+  assert.match(await page.locator('#open-notes').textContent(), /Open Anyway under Privacy and Security in System Settings/);
+  assert.match(await page.locator('#open-notes').textContent(), /More info, then Run anyway/);
+  assert.equal(await page.locator('#release-building, #dev-building, #release-none, #dev-none').count(), 0);
+  await checkHomeFit(page, size);
+  console.log(size, 'home links and fit');
+  const building = createHomeSnapshot();
+  building.operations.value.site.building.dev = true;
+  await openHome(page, building);
+  assert.equal(await page.locator('#dev-building').textContent(), 'A new build is on its way.');
+  assert.equal(await page.locator('#dev [data-key=dev-mac]').count(), 1);
+  assert.equal(await page.locator('#release-building').count(), 0);
+  const none = createHomeSnapshot();
+  none.operations.value.site.desktop.dev = null;
+  none.operations.value.site.building.dev = true;
+  await openHome(page, none);
+  assert.equal(await page.locator('#dev-none').textContent(), 'No installer is published yet.');
+  assert.equal(await page.locator('#dev-building').count(), 1);
+  assert.equal(await page.locator('#dev [data-key=dev-mac]').count(), 0);
+  assert.equal(await page.locator('#release [data-key=release-mac]').count(), 1);
+  const markup = createHomeSnapshot();
+  markup.github.value.cards.value[0].title = '<img src=x onerror="window.injected=true">';
+  await openHome(page, markup);
+  assert.equal(await page.locator('#testing img').count(), 0);
+  assert.ok((await page.locator('#testing-builds').textContent()).includes('<img src=x'));
+  assert.equal(await page.evaluate(() => window.injected), undefined);
+  const noDev = createHomeSnapshot();
+  noDev.operations.value.site.devUrl = null;
+  await openHome(page, noDev);
+  assert.equal(await page.locator('#dev-no-web').textContent(), 'No browser build yet.');
+  const unavailable = createHomeSnapshot();
+  unavailable.operations = { status: 'unavailable', value: null, at: null };
+  await openHome(page, unavailable);
+  assert.equal(await page.locator('#release [data-key=release-play]').count(), 1);
+  assert.match(await page.locator('#dev-unavailable').textContent(), /unavailable/);
+  assert.match(await page.locator('#testing-unavailable').textContent(), /unavailable/);
+  await openHome(page, null);
+  assert.match(await page.locator('#home-status').textContent(), /did not load/);
+  assert.equal(await page.locator('.home-groups').count(), 0);
+  await page.screenshot({ path: `${evidence}/home/home-failed-${size.width}.png` });
+  console.log(size, 'home states');
+}
 await new Promise((done) => server.listen(0, '127.0.0.1', done));
 await mkdir(evidence, { recursive: true });
 const browser = await chromium.launch({ headless: true });
@@ -553,6 +640,16 @@ try {
     await checkNarrow(page);
     assert.deepEqual(errors, []);
     await page.close();
+    const homePage = await browser.newPage({ viewport: size });
+    const homeErrors = [];
+    homePage.on('pageerror', (error) => homeErrors.push(error.message));
+    homePage.on('console', (message) => { if (message.type() === 'error' && message.text().includes('Content Security Policy')) homeErrors.push(message.text()); });
+    await checkHome(homePage, size);
+    await homePage.setViewportSize({ width: 390, height: 800 });
+    await openHome(homePage, createHomeSnapshot());
+    await checkHomeFit(homePage, { width: 390 });
+    assert.deepEqual(homeErrors.filter((text) => !text.includes('503')), []);
+    await homePage.close();
   }
   console.log('Browser layout, keyboard, pagination, missing-data and escaping checks passed');
 } finally { await browser.close(); await new Promise((done) => server.close(done)); }
