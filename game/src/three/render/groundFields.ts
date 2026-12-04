@@ -3,9 +3,9 @@ import { HIGHWAY } from "../../data/modes";
 import { PHYSICS } from "../../data/physics";
 import { REGION } from "../../data/region";
 import { glassOf,GROUND_MATERIAL_IDS, groundLooks, groundMaterialIndex, LOOK_DESERT, LOOK_NAMES, shownLooks, type PaintCanvas } from "../../render/groundPaint";
-import { sampleCorners, seamField, type CornerField, type SeamField } from "../../render/roadSeams";
+import { sampleCornerSteps, seamFieldSteps, type CornerField, type SeamField } from "../../render/roadSeams";
 import { RoadSurface } from "../../render/roadSurface";
-import { paintRoadWear } from "../../render/roadWear";
+import { paintRoadWearSteps } from "../../render/roadWear";
 import { paintRoadDetail, paintRoadMask, paintRoadTone, roadRuns, ROAD_DETAIL_SIDE, ROAD_TONE_PIXELS, ROAD_TONE_SIDE, type RoadHole, type RoadImage, type RoadRun } from "../../render/roadPaint";
 import { atlasOf, atlasSites } from "../../sim/atlas";
 import { dist, type Vec } from "../../sim/vec";
@@ -14,6 +14,8 @@ import { windowCraters } from "../../sim/road-hazards";
 import { sitePads, type Site } from "../../sim/sites";
 import type { Terrain } from "../../sim/terrain";
 import { fieldTurns } from "./groundFieldTurns";
+import { sliced } from "./stepped";
+import { finishSteps } from "../../perf";
 import { SURROUND_CELL_TILES, surroundTexture } from "./groundSurround";
 
 const S = PHYSICS.metersPerTile;
@@ -44,7 +46,9 @@ export function* groundFieldPieces(newMask: () => PaintCanvas, t: Terrain, shelt
   yield "blending the ground surround";
   const surround = surroundTexture(materials, t.size);
   yield "building the road field";
+  yield* sliced(roadBakeSteps(t));
   const roadField = roadFieldTexture(t);
+  const roadWear = yield* sliced(wearTextureSteps(mask, t));
   const uniforms = {
     roadMask: { value: roadMask },
     roadDetail: { value: imageTexture(paintRoadDetail(), THREE.NearestFilter, THREE.SRGBColorSpace) },
@@ -64,7 +68,7 @@ export function* groundFieldPieces(newMask: () => PaintCanvas, t: Terrain, shelt
     roadDetailMeters: { value: ROAD_DETAIL_SIDE * pixel },
     roadToneMeters: { value: ROAD_TONE_SIDE * ROAD_TONE_PIXELS * pixel },
     ...padUniforms([...atlasSites(atlasOf(t)), ...shelters], pixel),
-    roadWear: { value: wearTexture(mask, t) },
+    roadWear: { value: roadWear },
   };
   return { uniforms, tilesFilled: tiles.filled };
 }
@@ -198,12 +202,16 @@ type RoadBake = { runs: RoadRun[]; surface: RoadSurface; corners: CornerField; s
 const bakes = new WeakMap<Terrain, RoadBake>();
 
 export function roadBakeOf(t: Terrain): RoadBake {
+  return finishSteps(roadBakeSteps(t));
+}
+
+function* roadBakeSteps(t: Terrain): Generator<void, RoadBake> {
   const held = bakes.get(t);
   if (held) return held;
   const runs = roadRuns(atlasOf(t));
   const surface = new RoadSurface(runs);
-  const corners = sampleCorners(surface, t.size + 1, ROAD_FIELD_REACH);
-  const bake = { runs, surface, corners, seams: seamField(corners, SEAM_CAP) };
+  const corners = yield* sampleCornerSteps(surface, t.size + 1, ROAD_FIELD_REACH);
+  const bake = { runs, surface, corners, seams: yield* seamFieldSteps(corners, SEAM_CAP) };
   bakes.set(t, bake);
   return bake;
 }
@@ -245,10 +253,10 @@ function padUniforms(sites: readonly Site[], pixel: number) {
   };
 }
 
-function wearTexture(mask: PaintCanvas, t: Terrain): THREE.DataTexture {
+function* wearTextureSteps(mask: PaintCanvas, t: Terrain): Generator<void, THREE.DataTexture> {
   const seed = t.atlas.kind === "highway" ? t.atlas.seed : ICARUS_WEAR_SEED;
   const { runs, surface, seams } = roadBakeOf(t);
-  const pixels = paintRoadWear(mask, runs, surface, seams, seed);
+  const pixels = yield* paintRoadWearSteps(mask, runs, surface, seams, seed);
   bakes.delete(t);
   return linear(new THREE.DataTexture(pixels, mask.size, mask.size, THREE.RGBAFormat));
 }

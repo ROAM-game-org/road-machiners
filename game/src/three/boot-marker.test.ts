@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BootUnfinished, clearMark, markStep, markWaiting, takeUnfinished, watchBootEnd } from './boot-marker';
+import { BootUnfinished, clearMark, markPlaying, markStep, markWaiting, startUnfinished, takeUnfinished, unfinishedReport, watchBootEnd } from './boot-marker';
 
 const later = () => undefined;
 
@@ -283,5 +283,66 @@ describe('how an unfinished start ended', () => {
     boot.storage.setItem('roam.boot-mark', JSON.stringify({ step: 'running', request: 'new', version: '2.0.0', startedAt: 0, ended: 'crashed' }));
 
     expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
+  });
+
+  describe('after the start reached play', () => {
+    function playing() {
+      const boot = watched();
+      markStep(boot.storage, 'roam', 'running', 'new', '2.1.0', 10_000, later);
+      markPlaying(boot.storage, 'roam');
+      markStep(boot.storage, 'roam', 'starting the turn worker', 'new', '2.1.0', 12_000, later);
+      return boot;
+    }
+
+    it('does not count a close or reload as an unfinished start', () => {
+      const boot = playing();
+      boot.at(20_000);
+      boot.leave();
+
+      expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
+    });
+
+    it('does not count a hidden page as an unfinished start', () => {
+      const boot = playing();
+      boot.at(20_000);
+      boot.hide();
+
+      expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
+    });
+
+    it('reports a page that died with no unload as a death after the start, with no start notice', () => {
+      const boot = playing();
+      const unfinished = takeUnfinished(boot.storage, 'roam');
+      const report = unfinishedReport(unfinished!, 40_000);
+
+      expect(startUnfinished(unfinished)).toBe(false);
+      expect(report.name).toBe('AfterBootDied');
+      expect(report.message).toBe('The game of 2.1.0 died after its start finished, in the step: starting the turn worker, started from: new. The page stopped with no unload; the next start came 28 s after the step began.');
+    });
+
+    it('keeps the play phase on every later step', () => {
+      const boot = playing();
+      markStep(boot.storage, 'roam', 'warming the plans', 'new', '2.1.0', 30_000, later);
+
+      expect(takeUnfinished(boot.storage, 'roam')).toMatchObject({ step: 'warming the plans', phase: 'play' });
+    });
+
+    it('still reports a start that never reached play, with the start notice', () => {
+      const boot = watched();
+      markStep(boot.storage, 'roam', 'building the road field', 'new', '2.1.0', 10_000, later);
+      boot.at(15_000);
+      boot.leave();
+      const unfinished = takeUnfinished(boot.storage, 'roam');
+
+      expect(startUnfinished(unfinished)).toBe(true);
+      expect(unfinishedReport(unfinished!, 20_000).name).toBe('BootUnfinished');
+    });
+
+    it('ignores a mark with a phase it does not know', () => {
+      const boot = watched();
+      boot.storage.setItem('roam.boot-mark', JSON.stringify({ step: 'running', request: 'new', version: '2.0.0', phase: 'later' }));
+
+      expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
+    });
   });
 });

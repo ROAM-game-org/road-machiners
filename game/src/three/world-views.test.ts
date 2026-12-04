@@ -21,9 +21,15 @@ describe('the first frame boot pieces', () => {
     const events: string[] = [];
     const textures: [string, THREE.Texture][] = [['heights', fakeTexture('heights')], ['tints', fakeTexture('tints')]];
 
-    await runStepped(firstFramePieces(textures, recordingHost(events)), async (piece) => {
-      events.push(`mark ${piece}`);
-    });
+    await runStepped(
+      firstFramePieces(textures, recordingHost(events)),
+      async (piece) => {
+        events.push(`mark ${piece}`);
+      },
+      async () => {
+        events.push('slice');
+      },
+    );
 
     expect(events).toEqual([
       'mark uploading heights',

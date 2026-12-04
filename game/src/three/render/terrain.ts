@@ -18,7 +18,7 @@ import { MESH_STEPS, surfaceTriangles } from "../../sim/surface";
 import { deckHeight, deckSegments, groundAt, groundSurface, type DeckSegment, type Terrain } from "../../sim/terrain";
 import type { GroundSurface } from "../../sim/surface";
 import type { World } from "../../sim/types";
-import { runNow } from "./stepped";
+import { runNow, type Piece } from "./stepped";
 import { drawGround, drawnGroundPieces, landUniforms, readGroundCache, writeGroundCache, type DrawnGround, type GroundCacheUniforms } from "./groundShader";
 import { NIGHT_POOLS } from "./lightPools";
 import type { RenderScope } from "./scope";
@@ -170,7 +170,7 @@ export function cachedGround(w: World, writes: DrawnGround, cache: GroundCacheUn
   return { reader: litGround(reader), writer, writes };
 }
 
-export function drawnGroundSteps(w: World): Generator<string, DrawnGround> {
+export function drawnGroundSteps(w: World): Generator<Piece, DrawnGround> {
   return drawnGroundPieces(() => mapCanvas(w, TEXTURE_SIDE), w.terrain, hollowSitesFor(w), () => landformTexture(w), modeRules(w).roadEdgeLine);
 }
 

@@ -175,7 +175,7 @@ export type GroundCacheUniforms = {
   groundCacheReach: THREE.IUniform<number>;
 };
 
-export function* drawnGroundPieces(newMask: () => PaintCanvas, t: Terrain, shelters: readonly Site[], newLandforms: () => THREE.Texture | null, roadEdgeLine: boolean): Generator<string, DrawnGround> {
+export function* drawnGroundPieces(newMask: () => PaintCanvas, t: Terrain, shelters: readonly Site[], newLandforms: () => THREE.Texture | null, roadEdgeLine: boolean) {
   yield "reading the ground looks";
   groundLooks(t);
   const { uniforms: fields, tilesFilled } = yield* groundFieldPieces(newMask, t, shelters);

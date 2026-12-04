@@ -47,7 +47,7 @@ import { mountLookMenu } from './render/inkMenu';
 import { SoundSettings } from '../ui/sound';
 import { RadioPanel, RadioStation } from '../ui/radio';
 import { bootStep, installCrashScreen, keepRunningOnErrors, noteError, onBootStopped, onEveryError, onReport, reloadPage, reportError } from './crash';
-import { BootUnfinished, clearMark, markStep, markWaiting, takeUnfinished, watchBootEnd } from './boot-marker';
+import { clearMark, markPlaying, markStep, markWaiting, startUnfinished, takeUnfinished, unfinishedReport, watchBootEnd } from './boot-marker';
 import { AssetUnreachable } from '../fetch-asset';
 import { ErrorReporter, gameContext } from './error-report';
 import { Game } from './game';
@@ -100,7 +100,7 @@ async function startSlot(menu = false): Promise<SlotId | NewRequest | null> {
   const saves = listSaves(slots, CONFIG.saveSlots);
   if (urlPlay() && !menu) return saves[0]?.slot ?? null;
   waitOnPlayer();
-  const chosen = await boot.aside(() => chooseStart(saves, newGameActions, soundSettings, importer, unfinishedBoot !== null));
+  const chosen = await boot.aside(() => chooseStart(saves, newGameActions, soundSettings, importer, startUnfinished(unfinishedBoot)));
   stepBoot('loading the save');
   return chosen;
 }
@@ -315,7 +315,7 @@ const boot = BootScreen.adopt(() => void flushSaves().then(reloadPage, reportErr
 const uiFonts = fontsReady(language.current() === 'ru' ? 'ru' : 'en');
 const reporter = ERROR_REPORT_URL && !benchMode ? new ErrorReporter(ERROR_REPORT_URL, gameContext) : null;
 if (reporter) onReport((err) => void reporter.report(err));
-if (unfinishedBoot) noteError(new BootUnfinished(unfinishedBoot, Date.now()));
+if (unfinishedBoot) noteError(unfinishedReport(unfinishedBoot, Date.now()));
 const surface = openWebGL(document.createElement('canvas'), gameGl(contextAntialias() === 'on'));
 const gpu = new GpuContext(surface.canvas, surface.context, reportError);
 const mixer = new Mixer(MIX);
@@ -356,6 +356,7 @@ const { world, runId, loadedFrom, fresh } = await bootWorld();
 gameContext.watchRun(runId);
 const log = new RunLog(slots, runId, GAME_VERSION, (err) => slots.onError(err));
 log.begin(world, loadedFrom);
+const paintSlice = (): Promise<void> => boot.painted();
 const stepAndPaint = async (piece: string): Promise<void> => {
   stepBoot(piece);
   await boot.painted();
@@ -366,7 +367,7 @@ const drawn = await boot.track('ground', async () => {
   await baking.baked;
   await stepAndPaint('painting the ground texture');
   groundTexture(world);
-  return runStepped(drawnGroundSteps(world), stepAndPaint);
+  return runStepped(drawnGroundSteps(world), stepAndPaint, paintSlice);
 });
 stepBoot('starting the game');
 const radio = new RadioPanel(new RadioStation(Math.random), () => game.loops.nextTrack());
@@ -376,14 +377,14 @@ let building: Game;
 const game = await boot.track('scene', async () => {
   await stepAndPaint('building the renderer');
   const core = sceneCore(surface, gpu, element('game'));
-  const views = await runStepped(worldViewPieces(world, { core, drawn, pinOutpost: () => building.screens.pinOutpost() }), stepAndPaint);
+  const views = await runStepped(worldViewPieces(world, { core, drawn, pinOutpost: () => building.screens.pinOutpost() }), stepAndPaint, paintSlice);
   await stepAndPaint('building the HUD');
   const built = new Game(world, { slots, runId, log, mapHash: world.mapHash, importSave: importer, savedLog: (): SavedLog => building.hud.savedLog() }, element('game'), overlay, soundPlayer, music, soundSettings, radio, core, gpu, travel, musicShelf, views);
   building = built;
   await stepAndPaint('painting the minimap');
   built.paintMinimap();
   const textures = groundTextures({ ...drawn.uniforms, ...landUniforms(drawn.land) }, { map: views.groundMaterial.map, poolMap: NIGHT_POOLS.poolTexture() });
-  await runStepped(firstFramePieces(textures, built.firstFrame()), stepAndPaint);
+  await runStepped(firstFramePieces(textures, built.firstFrame()), stepAndPaint, paintSlice);
   return built;
 });
 if (questJump) game.screens.quest.jump(questJump.picks, questJump.page);
@@ -410,7 +411,7 @@ gameContext.watch({ world: () => game.state, log: () => game.logTexts() });
 performance.mark('roam:ready');
 startBank(mixer.ctx, BOOT_SOUNDS, soundOptions, sounds).loaded.then(soundsArrived).catch(reportError).finally(bankSettled);
 void afterBank.then(() => preloadPictures('Quest art', townArtKeys().map(questArtPath))).catch(reportError);
-afterBoot(boot.finish(), {
+afterBoot(boot.finish().then(() => markPlaying(window.sessionStorage, saveKey)), {
   mark: stepBoot,
   startTurns: () => startTurnWorker({ host: travel, bootFinished: Promise.resolve(), physicsReady: initPhysics(), terrain: map.terrain, opening: () => ({ world: game.state, drive: driveSnapshotOf(game.state) }), mark: stepBoot }),
   warmPlans: () => game.warmPlans(),
