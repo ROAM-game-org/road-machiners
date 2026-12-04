@@ -225,7 +225,41 @@ Approach: Task 1 runs now as three parallel phases with disjoint files. Task 2 r
 
 ## Conclusion
 
+Outcome: built and verified locally at `dfdb1cfb2`. The goal still needs the real GitHub run, the open test on a real Mac and Windows PC, one forced desktop error, and the server deploy, listed under Deferred.
+
+Invariants:
+- IV1 — the factory archives the bundle it published, and CI only unpacks it. Checked by the archive probe and `desktop-bundle.test.ts`.
+- IV2 — the desktop bundle is the factory's, so the maps `takeMaps` stored fit. Retention is unchanged.
+- IV3 — links come from `desktopPublished`, set after publish. The replaced release stays one more build in `desktopRetired`.
+- IV4 — the dev app packs as `com.roam.game.dev` with package name `roam-desktop-dev`.
+- IV5 — `ci-pack.sh` runs `codesign --verify --deep --strict` before upload. It passed on the local universal app.
+- IV6 — a failed desktop job records `desktopFailed` and throws into `failures`, covered by `desktop.test.ts`.
+- IV7 — `feedbackBuild` returns the build flag on desktop, covered by `feedback-form.test.ts`.
+- IV8 — `PublicCard.build` is set only in `AWAITING_RELEASE` columns, covered by `public-github.test.ts`.
+- IV9 — both pages are entries of one Vite build in `factory/dashboard/`, served by one server from one snapshot.
+- IV10 — a title with an `img onerror` tag rendered as text in the smoke and in `browser.test.mjs`.
+
+### Assumptions check
+- AS1 — held — the Electron probe saw `Origin: app://game` on preflight and POST, and got 204.
+- AS2 — unverifiable here — needs a browser download on a real Mac.
+- AS3 — unverifiable here — needs the server uplink.
+
+### Unknowns outcome
+- UK1 — still-open — the archive size is known only after the first server build.
+- UK2 — resolved — issue builds set no `ERROR_REPORT_BUILD`, so web feedback keeps the path rule and desktop uses the flag.
+- UK3 — resolved for Mac, `2.155.47+hash` is accepted. Windows is still open until the first CI run.
+
+Review findings:
+- Important: the split between `desktop.yml` on `main` and `ci-pack.sh` in the dispatched commit was undocumented. Fixed in `factory/CLAUDE.md` and `game/docs/publishing.md`.
+- Important: `stages.md` still said a pass deletes the previous release. Fixed.
+- Important: no retry path named for `desktopFailed`. `factory set-state desktopFailed.<channel> --delete` already clears it, and `stages.md` now names it.
+- Important: an archive failure could fail a live dev publish or Ship after itch.io. Ship now archives before the butler push, and the dev build archives after recording its commit, with a regression test.
+
+Verified by: the local server and Chromium smoke, the Electron origin probe, the local universal Mac pack with codesign verify, and the browser check in the pre-commit hook.
+
 ### Hands-off decisions
+- uverify: fixed links breaking for open pages after a new publish — keep one retired release per channel in `desktopRetired`.
+- ureview: fixed the four important findings above in `dfdb1cfb2`.
 - uplan: plan auto-approved.
 - uexecute: the user approved the `quality/quality.mjs` change for the dashboard build, so PH4 runs.
 - uplan: release and tag names use the short commit sha. Versions show the sha the game's Help menu also shows.
