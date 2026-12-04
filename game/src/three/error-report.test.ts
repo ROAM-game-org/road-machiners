@@ -58,6 +58,18 @@ describe('error reports', () => {
     expect((JSON.parse(report.autosave ?? '') as { world: { turn: number } }).world.turn).toBe(40);
   });
 
+  it('names the web host, and the desktop host when the window carries the desktop bridge', () => {
+    const { context } = reporter();
+    expect(context.capture().host).toBe('web');
+    const saves = { readAll: vi.fn(), put: vi.fn(), remove: vi.fn(), appendLog: vi.fn(), readLog: vi.fn() };
+    vi.stubGlobal('window', { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 2, roamDesktop: { kind: 'desktop', saves } });
+    try {
+      expect(context.capture().host).toBe('desktop');
+    } finally {
+      vi.stubGlobal('window', { innerWidth: 1280, innerHeight: 720, devicePixelRatio: 2 });
+    }
+  });
+
   it('marks an autosave of the same turn as the world in memory and does not send it twice', async () => {
     const slots = makeSlots();
     writeSave(slots, 'auto-run-1', { ...emptyWorld(), turn: 44 }, 'run-1', 1);

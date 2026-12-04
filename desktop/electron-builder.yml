@@ -9,13 +9,17 @@ extraResources:
   - from: ../game/dist
     to: game
 mac:
-  target: dmg
+  target:
+    - target: dmg
+      arch: universal
   category: public.app-category.games
-  identity: null
+  identity: "-"
+  artifactName: ROAM-mac.${ext}
 win:
   target:
     - target: nsis
       arch: x64
+  artifactName: ROAM-windows.${ext}
 linux:
   target:
     - target: AppImage

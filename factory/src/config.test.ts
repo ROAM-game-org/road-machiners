@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, readEnvFiles } from './config';
 
-const STAGE_MEMORY = 'triage=0.2 waste=0.4 design=0.3 implement=3.8 adhoc=3.2 verify=3.6 harden=2.2 checks=2.5 approve=2.5 merge=5.7 catch-up=1.8 remove=2.5 ship=5.8 release=1.7 candidate=5.7 playtest=14.2 dev=2.5 incident=0.2 answer=0.7';
+const STAGE_MEMORY = 'triage=0.2 waste=0.4 design=0.3 implement=3.8 adhoc=3.2 verify=3.6 harden=2.2 checks=2.5 approve=2.5 merge=5.7 catch-up=1.8 remove=2.5 ship=5.8 release=1.7 candidate=5.7 playtest=14.2 dev=2.5 incident=0.2 answer=0.7 desktop=0.4';
 
 const FULL = {
   FACTORY_OBSERVATION_HEARTBEAT_MS: '10000', FACTORY_OBSERVATION_MAX_EVENT_BYTES: '1048576',

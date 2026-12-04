@@ -135,7 +135,7 @@ it('keeps the last whole board marked stale with its read time when a later boar
     await collector.refreshGithub();
     const good = collector.getSnapshot().github;
     expect(good.status).toBe('ok');
-    expect(good.value?.cards.value).toEqual([{ issue: 7, title: 'Public feature', column: 'Testing', blocked: false }]);
+    expect(good.value?.cards.value).toEqual([{ issue: 7, title: 'Public feature', column: 'Testing', blocked: false, build: null }]);
     counted = 3;
     await collector.refreshGithub();
     expect(collector.getSnapshot().github).toEqual({ ...good, status: 'stale' });
@@ -249,4 +249,27 @@ it('refuses to collect a private repository before reading its issues', async ()
   const run: Run = async (_command, args) => { calls.push(args); return { code: 0, stdout: 'private', stderr: '' }; };
   await expect(new PublicGitHub(createConfig('/unused'), run).read(structuredClone(EMPTY_STATE))).rejects.toThrow('public repository');
   expect(calls).toHaveLength(1);
+});
+
+describe('site links for the home page', () => {
+  const config = { triageWorkers: 1, designWorkers: 2, implementWorkers: 2, verifyWorkers: 2, testWorkers: 2, publicUrl: 'https://example.org' };
+  const published = { sha: 'abc1234', tag: 'desktop-main-abc1234', mac: 'https://example.org/mac.dmg', windows: 'https://example.org/win.exe', at: '2026-01-01T00:00:00Z' };
+  const bundle = { sha: 'def5678', archive: 'x.tar.gz' };
+
+  it('has no dev link and no installers on a fresh state', () => {
+    expect(buildOperations(structuredClone(EMPTY_STATE), false, config).site).toEqual({ devUrl: null, desktop: { main: null, dev: null }, building: { main: false, dev: false } });
+  });
+  it('links the dev build once one is published', () => {
+    const state: FactoryState = { ...structuredClone(EMPTY_STATE), devBuild: 'dev0001' };
+    expect(buildOperations(state, false, config).site.devUrl).toBe('https://example.org/dev/');
+  });
+  it('mirrors each published installer', () => {
+    const state: FactoryState = { ...structuredClone(EMPTY_STATE), desktopPublished: { main: published } };
+    expect(buildOperations(state, false, config).site.desktop).toEqual({ main: { sha: 'abc1234', mac: published.mac, windows: published.windows, at: published.at }, dev: null });
+  });
+  it('is building only for a waiting channel whose sha has not failed', () => {
+    const state: FactoryState = { ...structuredClone(EMPTY_STATE), desktopWaiting: { main: bundle, dev: bundle }, desktopFailed: { dev: 'def5678' } };
+    expect(buildOperations(state, false, config).site.building).toEqual({ main: true, dev: false });
+    expect(buildOperations({ ...state, desktopWaiting: {} }, false, config).site.building).toEqual({ main: false, dev: false });
+  });
 });

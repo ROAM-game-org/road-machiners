@@ -11,6 +11,7 @@ export type ReportContext = {
   userAgent: string;
   language: string;
   screen: { width: number; height: number; pixelRatio: number };
+  host?: 'web' | 'desktop';
   turn: number | null;
   log: string[];
   world: object | null;
@@ -40,6 +41,7 @@ export class RateLimited extends Rejected {
 
 const BUILDS: readonly string[] = ['release', 'dev', 'candidate'];
 const VERSION = /^\d+\.\d+\.\d+\+([0-9a-f]{7,40})$/;
+const HOSTS: readonly string[] = ['web', 'desktop'];
 const LANGUAGE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -55,6 +57,7 @@ const CONTEXT_FIELDS: Record<keyof ReportContext, (value: unknown) => boolean> =
   userAgent: isString,
   language: (value) => isString(value) && LANGUAGE.test(value),
   screen: (value) => isObject(value) && isSize(value.width) && isSize(value.height) && isSize(value.pixelRatio),
+  host: orMissing((value) => isString(value) && HOSTS.includes(value)),
   turn: orNull((value) => Number.isInteger(value)),
   log: (value) => Array.isArray(value) && value.every(isString),
   world: orNull(isObject),

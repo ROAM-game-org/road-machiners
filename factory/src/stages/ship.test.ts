@@ -68,6 +68,7 @@ describe('ship', () => {
     expect(existsSync(join(ROOT, 'work', 'release-main', 'game', 'dist', 'assets', 'index.js.map'))).toBe(false);
     expect(existsSync(join(ROOT, 'sourcemaps', CLONE_SHA, 'assets', 'index.js.map'))).toBe(true);
     expect(readPublished(ROOT)).toEqual([{ sha: CLONE_SHA, kind: 'release', publishedAt: '2026-09-29T10:00:00.000Z' }]);
+    expect(readState(f.ctx.statePath).desktopWaiting).toEqual({ main: { sha: 'abc1234', archive: join(ROOT, 'desktop', 'main', 'abc1234.tar.gz') } });
     expect(f.calls.some((call) => / public/.test(call.split(' ').slice(0, 2).join(' ')))).toBe(false);
     const post = readState(f.ctx.statePath).releasePost;
     expect(post).toEqual({ issue: 11, day: '2026-09-29', changelog: '- [#3] Trucks are faster.', screenshot: join(ROOT, 'release-posts', '2026-09-29', 'screenshot.png'), postId: null, draft: null });

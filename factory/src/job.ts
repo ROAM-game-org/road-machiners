@@ -22,6 +22,7 @@ import { merge } from './stages/merge';
 import { catchUp } from './stages/catch-up';
 import { runStage as verify } from './stages/verify';
 import { runStage as harden } from './stages/harden';
+import { runDesktop } from './stages/desktop';
 import { runStage as waste } from './stages/waste';
 import { runStage as triage } from './stages/triage';
 import { chargeJobSpend } from './landing-work';
@@ -32,7 +33,7 @@ import { QUEUE_OF, type Ctx, type Job, type JobStage } from './types';
 
 type Handler = (ctx: Ctx, issue: number) => Promise<void>;
 
-const HANDLERS: Record<Exclude<JobStage, 'release' | 'dev' | 'waste' | 'merge' | 'answer'>, Handler> = {
+const HANDLERS: Record<Exclude<JobStage, 'release' | 'dev' | 'waste' | 'merge' | 'answer' | 'desktop'>, Handler> = {
   triage, design, implement, verify, harden, checks, adhoc, playtest, candidate, remove, incident,
   'catch-up': catchUp,
   ship: (ctx, issue) => ship(ctx, issue, readState(ctx.statePath).pendingShip),
@@ -164,10 +165,11 @@ function clearSessionsOf(ctx: Ctx, stage: JobStage, issue: number | null): void 
   if (issue !== null && QUEUE_OF[stage] !== 'branch') clearSessions(ctx.cfg.home, issue);
 }
 
-const ISSUELESS: Record<'release' | 'dev' | 'waste' | 'merge' | 'answer', (ctx: Ctx, job: Job | null) => Promise<unknown>> = {
+const ISSUELESS: Record<'release' | 'dev' | 'waste' | 'merge' | 'answer' | 'desktop', (ctx: Ctx, job: Job | null) => Promise<unknown>> = {
   release: (ctx) => openPendingRelease(ctx),
   waste: (ctx) => waste(ctx),
   answer: (ctx) => answer(ctx),
+  desktop: (ctx) => runDesktop(ctx),
   merge: (ctx) => merge(ctx),
   dev: (ctx, job) => rebuildDev(ctx, job?.log ?? `${ctx.cfg.home}/logs/dev-build.log`),
 };

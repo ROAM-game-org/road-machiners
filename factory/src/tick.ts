@@ -26,8 +26,9 @@ import { clearQueued, isQueued, orderKey, readState, updateState } from './state
 import { sweepTranscripts } from './transcript-archive';
 import { askedAt, clearAsked, isAnswered, recordAsked } from './questions';
 import { CARD_JOBS } from './position';
-import { ADHOC_LABEL, AGENT_QUEUES, HOTFIX_LABEL, NEEDS_INFO_LABEL, QUEUE_OF, RELEASE_LABEL, STUCK_LABEL, VOTING_LABEL } from './types';
-import type { Card, Column, Ctx, FactoryConfig, FactoryState, Job, JobStage, Queue, ReleaseState, Run } from './types';
+import { ADHOC_LABEL, AGENT_QUEUES, AWAITING_RELEASE, HOTFIX_LABEL, NEEDS_INFO_LABEL, QUEUE_OF, RELEASE_LABEL, STUCK_LABEL, VOTING_LABEL } from './types';
+import { nextDesktopChannel } from './desktop-bundle';
+import type { Card, Ctx, FactoryConfig, FactoryState, Job, JobStage, Queue, ReleaseState, Run } from './types';
 
 export type JobPick = { stage: JobStage; issue: number | null };
 type Candidate = JobPick & { pastCardLimit: boolean };
@@ -36,7 +37,7 @@ type Due = Pick<FactoryConfig, 'wasteReviewDays' | 'maxJobsPerCard' | 'triageWor
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const MINUTE_MS = 60_000;
-const NOT_CARD_LIMITED_STAGES: JobStage[] = ['approve', 'merge', 'catch-up', 'remove', 'ship', 'adhoc', 'incident', 'answer', 'dev', 'waste', 'checks'];
+const NOT_CARD_LIMITED_STAGES: JobStage[] = ['approve', 'merge', 'catch-up', 'remove', 'ship', 'adhoc', 'incident', 'answer', 'dev', 'waste', 'checks', 'desktop'];
 const CARD_ORDER: Card['column'][] = ['Hardening', 'Testing', 'Implementation', 'Design', 'Triage'];
 
 function isDue(last: string | null, now: Date, everyMs: number): boolean {
@@ -187,8 +188,12 @@ function devJob(state: FactoryState, devHead: string | null): JobPick | null {
   return { stage: 'dev', issue: null };
 }
 
+function desktopJob(state: FactoryState): JobPick | null {
+  return nextDesktopChannel(state) === null ? null : { stage: 'desktop', issue: null };
+}
+
 function branchCandidates(state: FactoryState, cards: Card[], now: Date, cfg: Due, heads: Heads): Candidate[] {
-  const picks = [...queued(state), mergeJob(state, cards), ...catchUpJobs(state, cards, heads),devJob(state, heads.dev), releaseJob(state, cards)];
+  const picks = [...queued(state), mergeJob(state, cards), ...catchUpJobs(state, cards, heads),devJob(state, heads.dev), desktopJob(state), releaseJob(state, cards)];
   return picks.filter((pick) => pick !== null).map((pick) => ({ ...pick, pastCardLimit: false }));
 }
 
@@ -477,8 +482,6 @@ export async function releaseAnswered(ctx: Ctx, cards: Card[]): Promise<Card[]> 
   }
   return released;
 }
-
-const AWAITING_RELEASE: Column[] = ['Approval', 'Hardening', 'Merging'];
 
 function unreleasedIssues(state: FactoryState, cards: Card[]): number[] {
   const onBoard = cards.filter((card) => AWAITING_RELEASE.includes(card.column)).map((card) => card.issue);

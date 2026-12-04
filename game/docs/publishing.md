@@ -17,6 +17,28 @@ The game is published on itch.io as a browser game. `npm run itch` runs from `ga
 
 Commit, then run `npm run itch`. Butler uploads only the changed files. Page settings stay as they are. itch.io checks an HTML5 upload only after butler exits, like its 1000 entry limit, so the script then waits up to 10 minutes. It ends only when `butler status` shows the new version completed and itch.io serves that build's page. Otherwise it fails and names what itch.io shows.
 
+## Desktop installers
+
+The factory builds each channel's game bundle once. It uploads the bundle as `game-dist.tar.gz` to a draft release named `desktop-<channel>-<short sha>`, then dispatches `.github/workflows/desktop.yml` on `main` with the inputs `sha`, `channel` and `tag`. The channel is `main` or `dev`.
+
+The workflow checks out the given commit and runs `desktop/scripts/ci-pack.sh <channel> <tag> <platform>` on a Mac runner and a Windows runner. The script unpacks the bundle into `game/dist`, builds `desktop/` and packs the installer. CI never builds the game, so the installer holds the same files as the web build and its error stacks map to game source. GitHub reads the workflow from `main`, while the script and the `desktop/` config come from the dispatched commit, so a change to either lands on `main` and `dev` together.
+
+The Mac installer is `ROAM-mac.dmg`. It is universal and ad-hoc signed. The script runs `codesign --verify --deep --strict` on the app and fails the run when it does not pass. Without the ad-hoc signature, Apple Silicon reports a downloaded app as damaged. The ad-hoc signature is not a Developer ID. A player still opens the app with right click and Open on first launch.
+
+The Windows installer is `ROAM-windows.exe`. It is not signed, so Windows SmartScreen warns on first launch.
+
+The app version is the game version, such as `2.155.47+f70e2f3d2`, so the installed app names its build. `npm run build` in `game/` and `node desktop/scripts/game-version.mjs` print the same value. It needs the full git history, so the checkout uses `fetch-depth: 0`. The Mac bundle version takes the string as it is. The Windows file version becomes `2.155.47.0`, since only the numbers before the first plus count.
+
+The dev channel packs as `ROAM Dev` with the app id `com.roam.game.dev` and its own app name. It installs next to the release app and keeps its own save folder.
+
+Both installers upload to the draft. When both pass, a last job deletes `game-dist.tar.gz` from the draft. The factory then publishes the draft. A failed run leaves the draft unpublished.
+
+To pack by hand on a Mac, build `game/` and run `npm run pack:mac` in `desktop/`. The result is `desktop/release/ROAM-mac.dmg`.
+
+## Home page
+
+The bare domain of `FACTORY_PUBLIC_URL` serves a home page that links the itch.io page first, then the dev build, the installers and the builds in testing. It reads only the factory's state. An old link to the domain lands there.
+
 ## Notes
 
 - Saves live in the browser storage of the itch.io game domain, so players keep them across versions. The Help entry of the Menu shows the version as `x.y.z+commit`, where the commit matches the upload name.

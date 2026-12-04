@@ -16,7 +16,8 @@ This repo holds ROAM, a turn-based wasteland truck RPG, and the AI coding agent-
 - Work on the factory from `factory/`. Read `factory/CLAUDE.md` first.
 - Game and factory never import each other.
 - Work on the desktop shell from `desktop/`. Build `game/` first, since the shell serves `game/dist`.
-- In `desktop/`, `npm run typecheck` runs tsc, `npm test` runs its Vitest files, `npm run smoke` plays 3 turns in the app, and `npm run pack:mac` builds the Mac dmg with signing off. The root gate does not cover `desktop/`.
+- In `desktop/`, `npm run typecheck` runs tsc, `npm test` runs its Vitest files, `npm run smoke` plays 3 turns in the app, and `npm run pack:mac` builds the universal Mac dmg with an ad-hoc signature. The root gate does not cover `desktop/`.
+- The public installers pack in GitHub Actions from the bundle the factory uploads, through `.github/workflows/desktop.yml` and `desktop/scripts/ci-pack.sh`. CI never builds the game. See `game/docs/publishing.md`.
 - Every Electron launch sets `ROAM_SMOKE=1` and passes `--mute-audio`, so the window stays hidden and silent. `npm start` opens a visible window with sound, so do not run it from an agent.
 
 ## Landing on dev

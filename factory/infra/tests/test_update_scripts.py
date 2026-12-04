@@ -21,6 +21,7 @@ SHIMS = {
 echo "npm $PWD $*" >> "$SHIM_LOG"
 [ "$1" != ci ] || [ -z "${NPM_FAIL:-}" ] || exit 1
 [ "$1" != ci ] || mkdir -p node_modules
+[ "$2" != build:dashboard ] || [ -z "${NPM_BUILD_FAIL:-}" ] || exit 1
 ''',
     # `docker inspect` pops the next line of the file HEALTH_SEQ and repeats the last line when the file runs out.
     "docker": '''#!/bin/bash
@@ -285,6 +286,28 @@ def test_failed_npm_ci_leaves_current_and_deployed_and_names_the_failure(laid_ou
     assert retry.returncode == 0, retry.stdout + retry.stderr
     assert factory.current() == second
     assert not (factory.root / "home" / "update-failed").exists()
+
+
+def test_update_builds_the_dashboard_after_npm_ci_in_the_new_release(laid_out):
+    factory, _ = laid_out
+    second = factory.push({"factory/package.json": '{"b":1}'}, "second")
+    factory.shim_log.write_text("")
+    assert factory.update().returncode == 0
+    calls = [call for call in factory.shim_calls() if call.startswith("npm ") and second[:7] in call]
+    install = next(i for i, call in enumerate(calls) if call.endswith(" ci"))
+    build = next(i for i, call in enumerate(calls) if call.endswith(" run build:dashboard"))
+    assert install < build
+
+
+def test_failed_dashboard_build_leaves_current_and_deployed_and_names_the_failure(laid_out):
+    factory, first = laid_out
+    second = factory.push({"factory/package.json": '{"c":1}'}, "second")
+    done = factory.update(NPM_BUILD_FAIL="1")
+    assert done.returncode == 1
+    assert factory.current() == first
+    assert factory.deployed() == first
+    assert "dashboard build failed" in (factory.root / "home" / "update-failed").read_text()
+    assert not factory.release(second).exists()
 
 
 def test_local_edits_in_the_current_release_stop_the_update(laid_out):
