@@ -168,12 +168,12 @@ describe('scavenger activity mix', () => {
     return { w, npc, chances: () => optionChances(optionWeights(w, npc, 'idle', null, null)) };
   }
 
-  it('loots about half of its free choices and keeps exploring and lingering in the mix', () => {
+  it('leans to loot in its free choices, since sell legs take its time, and keeps exploring and trading', () => {
     const { chances } = idleScavenger(false);
     const mix = chances();
-    expect(mix.scavenge).toBeGreaterThan(0.45);
-    expect(mix.scavenge).toBeLessThan(0.65);
-    expect(mix.explore).toBeGreaterThan(0.2);
+    expect(mix.scavenge).toBeGreaterThan(0.65);
+    expect(mix.scavenge).toBeLessThan(0.85);
+    expect(mix.explore).toBeGreaterThan(0.1);
     expect(mix.trade ?? MIN_CHANCE).toBeGreaterThan(0.05);
   });
 
@@ -187,7 +187,7 @@ describe('scavenger activity mix', () => {
   it('still leans to loot in sight, though not every roll', () => {
     const { chances } = idleScavenger(true);
     expect(chances().scavenge).toBeGreaterThan(0.6);
-    expect(chances().scavenge).toBeLessThan(0.9);
+    expect(chances().scavenge).toBeLessThan(0.92);
   });
 
   it('gives a trader beside salvage a small chance to scavenge', () => {

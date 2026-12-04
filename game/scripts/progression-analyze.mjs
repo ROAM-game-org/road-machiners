@@ -29,7 +29,7 @@ const LOOT_KINDS = ['road', 'territory', 'offRoad', 'old'];
 const mixBatch = new Map();
 const lootBatch = new Map();
 const aimBatch = new Map();
-const wageBatch = [];
+let wageBatch = [];
 const raiderBatch = { runs: 0, counts: Object.fromEntries(RAIDER_COUNTS.map((k) => [k, 0])), asks: new Map(), passes: new Map(), crewSizes: new Map() };
 
 const BROKE_BELOW = Math.min(ECONOMY.supplyPrice.fuel, ECONOMY.supplyPrice.supplies);
@@ -549,7 +549,7 @@ function printLootBatch() {
 async function noteWage(name, path) {
   const run = parseRun(await readLines(path), path);
   const totals = ledgerTotals(run.rows);
-  if (!(totals.goodsSold + totals.lootSales > 0)) throw new Error(`${name} sold nothing, so its salvage wage cannot be read`);
+  if (!(totals.goodsSold + totals.lootSales > 0)) return void wageBatch.push({ name, unread: true });
   const turns = run.rows.reduce((sum, row) => sum + row.turns, 0);
   const profit = LEDGER_KEYS.filter((key) => key !== 'gear').reduce((sum, key) => sum + totals[key], 0) / turns;
   wageBatch.push({ name, profit, turns });
@@ -559,6 +559,11 @@ function printWageBatch() {
   if (wageBatch.length === 0) return;
   const wage = EFFORT.wage[1];
   console.log('\n=== Salvage wage (scavenger bot profit per turn against the tier 1 wage, batch)');
+  const unread = wageBatch.filter((w) => w.unread);
+  for (const w of unread) console.log(`${w.name}: sold nothing, so its salvage wage cannot be read`);
+  if (unread.length > 0) process.exitCode = 1;
+  wageBatch = wageBatch.filter((w) => !w.unread);
+  if (wageBatch.length === 0) return;
   for (const w of wageBatch) console.log(`${w.name}: ${w.turns} turns, ${w.profit.toFixed(4)} M a turn, ${(w.profit / wage).toFixed(2)} x tier 1 wage`);
   const mean = wageBatch.reduce((sum, w) => sum + w.profit, 0) / wageBatch.length;
   console.log(`mean: ${mean.toFixed(4)} M a turn, ${(mean / wage).toFixed(2)} x tier 1 wage (${wage} M a turn)`);

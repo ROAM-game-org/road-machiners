@@ -22,7 +22,7 @@ const BASE_TRADE_STAKE = 200;
 export const TRAITS: Record<TraitId, Trait> = {
   scavenger: {
     towns: ['bowl', 'nose'], bases: [], markets: TOWN_MARKETS, salvageSites: ['fallen-sun', 'orchard', 'glass-flats'], travelSites: [], contactReactRadius: 15, boldness: 1, fuelMargin: 1, fixedLoot: 'take', robs: 'offDuty', tradeStake: BASE_TRADE_STAKE,
-    weights: { idle: { scavenge: { add: 4 }, explore: { add: 3 }, trade: { add: 1 }, linger: { add: 3 } }, spotWork: { work: { add: 2 } }, salvageSeen: { loot: { add: 1 } }, strandedSeen: { tow: { add: 9 } }, hostileSeen: { fight: { add: 2 } }, aidAsked: { give: { mul: 2 } }, needySeen: { aid: { add: 0.02 } }, strangerSeen: { tale: { add: 0.1 }, tip: { add: 0.08 } } },
+    weights: { idle: { scavenge: { add: 18 }, explore: { add: 3 }, trade: { add: 1 }, linger: { add: 3 } }, spotWork: { work: { add: 2 } }, salvageSeen: { loot: { add: 1 } }, strandedSeen: { tow: { add: 9 } }, hostileSeen: { fight: { add: 2 } }, aidAsked: { give: { mul: 2 } }, needySeen: { aid: { add: 0.02 } }, strangerSeen: { tale: { add: 0.1 }, tip: { add: 0.08 } } },
   },
   trader: {
     towns: ['bowl', 'nose'], bases: [], markets: TOWN_MARKETS, salvageSites: [], travelSites: [], contactReactRadius: 15, boldness: 1, fuelMargin: 0.75, fixedLoot: 'take', robs: 'offDuty', tradeStake: 833,
