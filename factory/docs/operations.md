@@ -217,6 +217,7 @@ A Hermes plugin that cannot write a player vote or comment to `$FACTORY_HOME/pub
 The bot reads the player chat only as far as Telegram delivers to it, so the chat needs this setup. The factory cannot check it, so check it by hand after a change to the chat or the bot.
 
 - The bot is an admin of the channel's discussion group, and of `FACTORY_PROPOSAL_CHAT` when that is another group. An admin bot gets every message and every reaction, whatever its privacy mode.
+- Hermes ignores every post in the channel itself, an automatic forward of one into any chat, and any message sent as a channel. Release posts reach the channel only through the factory, when a member presses Publish.
 - If the bot is not an admin, Telegram's privacy mode decides. With privacy on, the default, the bot gets only commands, @mentions of it and replies to its own messages, so a plain bug report or idea never arrives. Only the bot's owner can turn privacy off, with `/setprivacy` in BotFather, and the bot must then leave and rejoin each group. Making the bot an admin is the simpler fix.
 - The bot needs the right to send messages in the group, since it replies there.
 - To check, post a plain message with no mention in the discussion group and see that `factory public` lists it within two ticks.

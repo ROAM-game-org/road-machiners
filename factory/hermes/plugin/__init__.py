@@ -6,6 +6,7 @@ Hermes alone handles it, with its whole tool list. A tool hook runs every tool o
 It answers /committee commands from members in any chat.
 It takes committee messages in the factory chat and writes them to the factory inbox as JSON files.
 A plain reply to an approval post goes to the inbox and to Hermes too, who routes it with a tool.
+A Telegram handler ahead of every other one stops a public channel post, an edit of one, an automatic forward of one and a message sent as a channel, in every chat but the player chats, where the public handler stops them. The channel carries the release posts the factory publishes, so Hermes never reads or acts on them.
 A Telegram handler keeps a member's own image on a reply to an approval or questions post for the tick, since the hook misses a message Hermes queues while busy.
 The host tick reads the inbox. Every other member message goes to Hermes as normal chat.
 """
@@ -24,6 +25,7 @@ from pathlib import Path
 from typing import Optional
 
 from .allowlist import write_allowlist
+from .channel import make_channel_factory
 from .committee import Committee, CommitteeError
 from .idle_reset import idle_limit, make_idle_reset
 from .observability import register_observation
@@ -763,6 +765,7 @@ def register(ctx) -> None:
     ctx.register_hook("pre_gateway_dispatch", make_idle_reset(idle_limit(os.environ["FACTORY_HERMES_IDLE_RESET_MINUTES"])))
     ctx.register_hook("pre_gateway_dispatch", make_hook(cfg, readiness, addressed))
     watch_polling_conflicts(cfg, _schedule_restart)
+    ctx.register_telegram_handler(make_channel_factory(lambda: public_chats(cfg)))
     ctx.register_telegram_handler(make_public_factory(cfg, addressed))
     chat_id = lambda: _session_env("HERMES_SESSION_CHAT_ID").strip()
     ctx.register_middleware("llm_request", make_public_prompt(cfg, chat_id))
