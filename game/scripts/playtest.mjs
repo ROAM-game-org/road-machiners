@@ -6,7 +6,8 @@ import { checkHighwayNightInSoftware, checkNightGround, collectGarbage, NIGHT_TU
 import { checkHardenedFirefox } from './firefox-floor.mjs';
 import { playUrl } from './game-url.mjs';
 import { watchStalls } from './stall-watch.mjs';
-import { DEATH, healthVerdict, hostFreeMb, noteStop, playOneRun, readBudget, tabVerdict, threadMemory, watchPage } from './page-health.mjs';
+import { DEATH, healthVerdict, hostFreeMb, noteStop, readBudget, tabVerdict, threadMemory, watchPage } from './page-health.mjs';
+import { phonePass } from './phone-pass.mjs';
 
 const stallWatch = watchStalls('The playtest', process.env);
 
@@ -255,12 +256,9 @@ await browser.close();
 if (!chromiumHealth.ok) await fail(chromiumHealth.lines);
 process.off('uncaughtException', failOnStop);
 process.off('unhandledRejection', failOnStop);
-progress('the WebKit pass starts');
-const webkitRun = await playOneRun('webkit', url);
-console.log(`webkit pass: ${webkitRun.seconds} s, page process peak ${webkitRun.peakMb} MB, menu ${webkitRun.menuMb} MB, ungated since the dev server holds more than the build boot:memory budgets`);
-const webkitHealth = healthVerdict({ ...webkitRun, engine: 'webkit', hostFreeMb: hostFreeMb(), budgetMb: Infinity }, budget, { gateLongTask: false });
-console.log(webkitHealth.notes.join('\n'));
-if (!webkitHealth.ok) await fail(webkitHealth.lines);
+progress('the phone pass starts');
+const phoneLines = await phonePass(budget, console.log);
+if (phoneLines.length > 0) await fail(phoneLines);
 progress('the highway night check starts');
 nightProblems.push(...(await checkHighwayNightInSoftware(url, { shot: '.playtest/night-highway.png', bootLimitMs: timeoutsOff ? 0 : HIGHWAY_BOOT_LIMIT_MS })));
 if (!process.argv.includes('--no-firefox')) {
