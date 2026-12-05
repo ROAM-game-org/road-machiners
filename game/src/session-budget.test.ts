@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { SESSION_SHAPES } from './data/perf';
-import { liveAt, longestSong, shareBytes, unitsOf, type SessionUnits } from './session-budget';
+import { MEMORY_SHARES, SESSION_MARKS, SESSION_SHAPES, type MemoryTierId } from './data/perf';
+import { MEMORY_CATEGORIES, type MemoryCategory } from './memory-ledger';
+import { fitOf, liveAt, longestSong, shareBytes, unitsOf, type FitRow, type SessionUnits } from './session-budget';
+import { groundSide } from './three/render/terrain';
 
 const UNITS: SessionUnits = { tiles: 100, corners: 121, groundSide: 50, screenPixels: 1000, songSeconds: 200 };
 
@@ -51,5 +53,56 @@ describe('liveAt', () => {
 describe('longestSong', () => {
   it('reads the longest combat song in seconds', () => {
     expect(longestSong()).toBeGreaterThan(0);
+  });
+});
+
+const MAP_SIDES = [1872, 800];
+
+const CEILINGS: Record<MemoryTierId, { budgetsMb: Record<MemoryCategory, number>; untrackedMb: number; longTaskMs: number; heapMb: number }> = {
+  desktop: { budgetsMb: { gpu: 600, arrays: 300, sound: 300, worker: 250 }, untrackedMb: 64, longTaskMs: 4500, heapMb: 1188 },
+  handheld: { budgetsMb: { gpu: 600, arrays: 250, sound: 300, worker: 250 }, untrackedMb: 64, longTaskMs: 4500, heapMb: 1188 },
+};
+
+function overBudget(row: FitRow): string {
+  const top = row.top.map((owner) => `${owner.owner} ${owner.mb.toFixed(1)}`).join(', ');
+  return `${row.mark}: ${row.category} ${row.mb.toFixed(1)} MB over ${row.budgetMb} MB (${top})`;
+}
+
+describe('every declared share fits', () => {
+  for (const tier of Object.keys(SESSION_SHAPES) as MemoryTierId[])
+    for (const mapSide of MAP_SIDES)
+      it(`fits a ${tier} on a ${mapSide} map at every boot step`, () => {
+        const shape = SESSION_SHAPES[tier];
+        const units = unitsOf(shape, mapSide, groundSide(mapSide, tier), longestSong());
+
+        const over = fitOf(shape, units).filter((row) => row.mb > row.budgetMb).map(overBudget);
+
+        expect(over, `${tier} on a ${mapSide} map`).toEqual([]);
+      });
+});
+
+describe('the session shape', () => {
+  it('never raises a budget over its pinned ceiling', () => {
+    for (const tier of Object.keys(CEILINGS) as MemoryTierId[]) {
+      const shape = SESSION_SHAPES[tier];
+      const ceiling = CEILINGS[tier];
+      for (const category of MEMORY_CATEGORIES) expect(shape.budgetsMb[category], `${tier} ${category}`).toBeLessThanOrEqual(ceiling.budgetsMb[category]);
+      expect(shape.untrackedMb, `${tier} untracked`).toBeLessThanOrEqual(ceiling.untrackedMb);
+      expect(shape.longTaskMs, `${tier} long task`).toBeLessThanOrEqual(ceiling.longTaskMs);
+      expect(shape.heapMb, `${tier} heap`).toBeLessThanOrEqual(ceiling.heapMb);
+    }
+  });
+
+  it('gives a handheld no more than a desktop in every category', () => {
+    for (const category of MEMORY_CATEGORIES) expect(SESSION_SHAPES.handheld.budgetsMb[category]).toBeLessThanOrEqual(SESSION_SHAPES.desktop.budgetsMb[category]);
+  });
+
+  it('spans every share over marks that exist, in order', () => {
+    const marks: readonly string[] = [...SESSION_MARKS, 'end'];
+    for (const [owner, share] of Object.entries(MEMORY_SHARES)) {
+      expect(marks, `${owner} from`).toContain(share.from);
+      expect(marks, `${owner} to`).toContain(share.to);
+      expect(marks.indexOf(share.from), owner).toBeLessThanOrEqual(marks.indexOf(share.to));
+    }
   });
 });
