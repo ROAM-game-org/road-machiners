@@ -61,6 +61,8 @@ import { tapSurface } from './gl-tap';
 import { refillCopies } from './render/upload-once';
 import { MEMORY_CATEGORIES, memory } from '../memory-ledger';
 import { installMemoryTier, memoryTier } from './memory-tier';
+import { session } from '../session-budget';
+import { sessionUnits } from './session-units';
 import { followInterfaceBlur } from '../ui/graphics-options';
 import { contextAntialias, installGraphicsSettings } from '../ui/graphics-settings';
 import { carriedSave, rescueSave } from './save-rescue';
@@ -247,13 +249,14 @@ const questJump = import.meta.env.DEV ? questJumpOf(window.location.search) : nu
 const saveKey = questJump ? `${SAVE_KEY}-quest-view` : SAVE_KEY;
 const unfinishedBoot = takeUnfinished(window.sessionStorage, saveKey);
 watchBootEnd(window, document, window.sessionStorage, saveKey, Date.now);
-const heartbeat = setInterval(() => beat(window.sessionStorage, saveKey, Date.now(), pageMemory(performance as HeapReader, navigator as DeviceReader, memory)), BEAT_MS);
+const heartbeat = setInterval(() => beat(window.sessionStorage, saveKey, Date.now(), pageMemory(performance as HeapReader, navigator as DeviceReader, memory, session)), BEAT_MS);
 let bootRequestKind = 'menu';
 let movedSlots = new Map<LegacyAutosave, SlotId>();
 let bootStopped = false;
 function stepBoot(name: string): void {
   bootStep(name);
-  if (!bootStopped) markStep(window.sessionStorage, saveKey, name, bootRequestKind, GAME_VERSION, Date.now(), (run) => void setTimeout(run), markMemory(memory));
+  session.mark(name);
+  if (!bootStopped) markStep(window.sessionStorage, saveKey, name, bootRequestKind, GAME_VERSION, Date.now(), (run) => void setTimeout(run), markMemory(memory, session));
 }
 function waitOnPlayer(): void {
   markWaiting(window.sessionStorage, saveKey);
@@ -325,7 +328,7 @@ if (reporter) onReport((err) => void reporter.report(err));
 if (unfinishedBoot) noteError(unfinishedReport(unfinishedBoot, Date.now(), wasDiscarded(document)));
 const surface = openWebGL(document.createElement('canvas'), gameGl(contextAntialias() === 'on'));
 const gpuTap = tapSurface(surface, memory);
-const memoryProbe = { snapshot: () => memory.snapshot(), tops: () => Object.fromEntries(MEMORY_CATEGORIES.map((category) => [category, memory.topOf(category)])), peak: () => memory.peak(), textures: () => gpuTap.textureCount(), bufferMb: () => memory.bufferMb() };
+const memoryProbe = { snapshot: () => memory.snapshot(), tops: () => Object.fromEntries(MEMORY_CATEGORIES.map((category) => [category, memory.topOf(category)])), peak: () => memory.peak(), owners: () => memory.owners(), overruns: () => session.overruns(), textures: () => gpuTap.textureCount(), bufferMb: () => memory.bufferMb() };
 if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('probe')) (window as unknown as { __ROAM__?: object }).__ROAM__ = { memory: memoryProbe };
 const gpu = new GpuContext(surface.canvas, surface.context, reportError);
 gpu.onRestored(refillCopies);
@@ -364,6 +367,7 @@ const newGameActions: NewGameActions = {
 };
 stepBoot('loading the save');
 const { world, runId, loadedFrom, fresh } = await bootWorld();
+session.open(shape, sessionUnits(shape, world.size, window.screen, window.devicePixelRatio), memory);
 gameContext.watchRun(runId);
 const log = new RunLog(slots, runId, GAME_VERSION, (err) => slots.onError(err));
 log.begin(world, loadedFrom);
@@ -426,7 +430,7 @@ afterBoot(boot.finish().then(() => markPlaying(window.sessionStorage, saveKey)),
   mark: stepBoot,
   startTurns: () => startTurnWorker({ host: travel, bootFinished: Promise.resolve(), physicsReady: initPhysics(), terrain: map.terrain, opening: () => ({ world: game.state, drive: driveSnapshotOf(game.state) }), mark: stepBoot }),
   keep: () => baking?.keep(),
-  tilesFilled: drawn.tilesFilled,
+  tilesFilled: drawn.tilesFilled.then(() => session.mark('blocks filled')),
   end: endMark,
 }).catch(reportError);
 if (benchMode) void afterBank.then(() => runBenchMode(game));

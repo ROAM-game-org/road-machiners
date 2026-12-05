@@ -1,4 +1,4 @@
-import { DEATH, healthVerdict, hostFreeMb, ledgerSampler, ledgerTable, ledgerVerdict, peakStep, PHONE_SHAPES, playOneRun } from './page-health.mjs';
+import { DEATH, healthVerdict, hostFreeMb, ledgerSampler, ledgerTable, ledgerVerdict, overrunVerdict, peakStep, PHONE_SHAPES, playOneRun } from './page-health.mjs';
 import { readMemoryBudgets } from './memory-budgets.mjs';
 import { buildGame, startPreview } from './served-build.mjs';
 
@@ -34,7 +34,7 @@ async function playShape(url, shape, budgets, log) {
   const health = healthVerdict({ ...run, engine: 'webkit', hostFreeMb: hostFreeMb(), budgetMb: Infinity }, { longTaskMs: Infinity }, { gateLongTask: false });
   log(health.notes.join('\n'));
   const noReading = ledger.count() === 0 ? ['the ledger gave no reading, so the probe is missing from the build'] : [];
-  return [...health.lines, ...noReading, ...ledgerVerdict(ledger.peaks(), budgets)].map((line) => `phone ${shape}: ${line}`);
+  return [...health.lines, ...noReading, ...ledgerVerdict(ledger.peaks(), budgets), ...overrunVerdict(ledger.overruns())].map((line) => `phone ${shape}: ${line}`);
 }
 
 async function playShapes(url, budgets, log) {

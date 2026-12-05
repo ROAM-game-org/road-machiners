@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { beat, clearMark, deathKindOf, markPlaying, markStep, markWaiting, pageMemory, PageDied, StartLeft, startUnfinished, takeUnfinished, type UnfinishedBoot, unfinishedReport, wasDiscarded, watchBootEnd } from './boot-marker';
+import { beat, clearMark, deathKindOf, markMemory, markPlaying, markStep, markWaiting, pageMemory, PageDied, StartLeft, startUnfinished, takeUnfinished, type UnfinishedBoot, unfinishedReport, wasDiscarded, watchBootEnd } from './boot-marker';
 
 const later = () => undefined;
 
@@ -436,6 +436,23 @@ describe('how an unfinished start ended', () => {
       const ledger = { snapshot: () => ({ gpuMb: 5, arraysMb: 6, soundMb: 7, workerMb: 8, totalMb: 26 }), peak: () => ({ gpuMb: 9, arraysMb: 9, soundMb: 9, workerMb: 9, totalMb: 36 }) };
 
       expect(pageMemory({}, {}, ledger)).toEqual({ held: { gpuMb: 5, arraysMb: 6, soundMb: 7, workerMb: 8, peakMb: 36 } });
+    });
+
+    it('names each owner over its share after what the game held, leaving out steps out of order', () => {
+      const ledger = { snapshot: () => ({ gpuMb: 1, arraysMb: 2, soundMb: 3, workerMb: 4, totalMb: 10 }), peak: () => ({ gpuMb: 1, arraysMb: 2, soundMb: 3, workerMb: 4, totalMb: 10 }) };
+      const budget = { overruns: () => [{ kind: 'over', owner: 'ground.tiles.copy', mb: 54.4, shareMb: 40.1 }, { kind: 'undeclared', owner: 'ground.mystery', mb: 3 }, { kind: 'order', owner: 'building the renderer', mb: 0 }] };
+      const boot = watched();
+
+      markStep(boot.storage, 'roam', 'uploading', 'new', '2.1.0', 10_000, later, markMemory(ledger, budget));
+
+      expect(boot.message(20_000)).toMatch(/peak 10 MB\. Over: ground\.tiles\.copy 54 of 40 MB, ground\.mystery 3 MB\.$/);
+    });
+
+    it('ignores a mark whose over list it cannot read', () => {
+      const boot = watched();
+      boot.storage.setItem('roam.boot-mark', JSON.stringify({ step: 'running', request: 'new', version: '2.1.0', held: { gpuMb: 1, arraysMb: 2, soundMb: 3, workerMb: 4, peakMb: 10, over: [{ owner: 7 }] } }));
+
+      expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
     });
 
     it('reads the memory from the browser where it gives it', () => {

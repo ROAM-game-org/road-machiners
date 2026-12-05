@@ -6,7 +6,7 @@ import { checkHighwayNightInSoftware, checkNightGround, collectGarbage, NIGHT_TU
 import { checkHardenedFirefox } from './firefox-floor.mjs';
 import { playUrl } from './game-url.mjs';
 import { watchStalls } from './stall-watch.mjs';
-import { coverageVerdict, DEATH, healthVerdict, hostFreeMb, ledgerReading, noteStop, readBudget, tabVerdict, threadMemory, watchPage } from './page-health.mjs';
+import { coverageVerdict, DEATH, healthVerdict, hostFreeMb, ledgerReading, noteStop, overrunReading, overrunVerdict, readBudget, tabVerdict, threadMemory, watchPage } from './page-health.mjs';
 import { phonePass } from './phone-pass.mjs';
 
 const stallWatch = watchStalls('The playtest', process.env);
@@ -66,11 +66,13 @@ await page.screenshot({ path: '.playtest/start.png', timeout: BOOT_LIMIT_MS });
 progress('the game booted');
 waitFor('the tab memory after the first frame');
 const coverageLines = [];
+let overrunLines = [];
 const sampleMemory = async (when) => {
   const threads = await threadMemory(page);
   const coverage = coverageVerdict({ threads, ...(await ledgerReading(page)) }, budget.untrackedMb);
   console.log(`ledger coverage ${when}: ${coverage.untrackedMb} MB of array buffers outside the ledger`);
   coverageLines.push(...coverage.lines.map((line) => `${line} ${when}`));
+  overrunLines = overrunVerdict(await overrunReading(page));
   return { when, threads };
 };
 const memorySamples = [await sampleMemory('after the first frame')];
@@ -261,7 +263,7 @@ const chromiumHealth = chromiumVerdict(memory);
 console.log(chromiumHealth.notes.join('\n'));
 watch.stop();
 await browser.close();
-if (!chromiumHealth.ok || coverageLines.length > 0) await fail([...chromiumHealth.lines, ...coverageLines]);
+if (!chromiumHealth.ok || coverageLines.length > 0 || overrunLines.length > 0) await fail([...chromiumHealth.lines, ...coverageLines, ...overrunLines]);
 process.off('uncaughtException', failOnStop);
 process.off('unhandledRejection', failOnStop);
 progress('the phone pass starts');

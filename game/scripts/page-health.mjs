@@ -51,6 +51,22 @@ export function coverageVerdict({ threads, ledger, textures }, untrackedMb) {
   return { ok: lines.length === 0, untrackedMb: untracked, lines };
 }
 
+function overrunText({ kind, owner, mb, shareMb, mark }) {
+  const held = `${owner} holds ${Math.round(mb)} MB`;
+  if (kind === 'undeclared') return `${held} with no share in MEMORY_SHARES, at "${mark}"`;
+  if (kind === 'over') return `${held}, over its ${Math.round(shareMb)} MB share, at "${mark}"`;
+  if (kind === 'outside') return `${held} outside its span, at "${mark}"`;
+  return `the boot step "${owner}" came after "${mark}", out of the SESSION_MARKS order`;
+}
+
+export function overrunVerdict(overruns) {
+  return overruns.map((overrun) => `memory overrun: ${overrunText(overrun)}`);
+}
+
+export async function overrunReading(page) {
+  return page.evaluate(() => window.__ROAM__?.memory?.overruns?.() ?? []);
+}
+
 export async function ledgerReading(page) {
   return page.evaluate(() => {
     const roam = window.__ROAM__;
@@ -60,14 +76,17 @@ export async function ledgerReading(page) {
 
 export function ledgerSampler() {
   const snapshots = [];
+  let overruns = [];
   const sample = async (page) => {
-    const snapshot = await page.evaluate(() => {
+    const reading = await page.evaluate(() => {
       const probe = window.__ROAM__?.memory;
-      return probe ? { ...probe.snapshot(), tops: probe.tops() } : null;
+      return probe ? { snapshot: { ...probe.snapshot(), tops: probe.tops() }, overruns: probe.overruns?.() ?? [] } : null;
     });
-    if (snapshot) snapshots.push(snapshot);
+    if (!reading) return;
+    snapshots.push(reading.snapshot);
+    overruns = reading.overruns;
   };
-  return { sample, peaks: () => ledgerPeaks(snapshots), count: () => snapshots.length };
+  return { sample, peaks: () => ledgerPeaks(snapshots), count: () => snapshots.length, overruns: () => overruns };
 }
 
 export const PHONE_SHAPES = {

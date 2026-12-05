@@ -84,8 +84,8 @@ describe('MemoryLedger', () => {
     const ledger = new MemoryLedger();
     ledger.hold('ground.baked', 'gpu', {}, 10 * MB);
 
-    ledger.setWorker({ bytes: 120 * MB, top: [{ owner: 'worker.nav', mb: 100 }] });
-    ledger.setWorker({ bytes: 110 * MB, top: [{ owner: 'worker.nav', mb: 90 }] });
+    ledger.setWorker({ bytes: 120 * MB, owners: [{ owner: 'worker.nav', bytes: 100 * MB }] });
+    ledger.setWorker({ bytes: 110 * MB, owners: [{ owner: 'worker.nav', bytes: 90 * MB }] });
 
     expect(ledger.snapshot()).toMatchObject({ workerMb: 110, totalMb: 120 });
     expect(ledger.snapshot().top[0]).toEqual({ owner: 'worker.nav', mb: 90 });
@@ -99,7 +99,7 @@ describe('MemoryLedger', () => {
     const share = ledger.workerShare();
 
     expect(share.bytes).toBe(100 * MB);
-    expect(share.top.map((t) => t.owner)).toEqual(['worker.nav', 'worker.terrain']);
+    expect(share.owners.map((t) => t.owner)).toEqual(['worker.nav', 'worker.terrain']);
   });
 
   it('counts arrays held in array buffers apart from pictures and sound', () => {
@@ -120,7 +120,7 @@ describe('MemoryLedger', () => {
     const ledger = new MemoryLedger();
     ledger.hold('ground.baked', 'gpu', {}, 200 * MB);
     ledger.hold('fog.grids', 'arrays', {}, 13 * MB);
-    ledger.setWorker({ bytes: 100 * MB, top: [{ owner: 'worker.nav', mb: 100 }] });
+    ledger.setWorker({ bytes: 100 * MB, owners: [{ owner: 'worker.nav', bytes: 100 * MB }] });
 
     expect(ledger.topOf('arrays')).toEqual([{ owner: 'fog.grids', mb: 13 }]);
     expect(ledger.topOf('worker')).toEqual([{ owner: 'worker.nav', mb: 100 }]);
@@ -131,6 +131,31 @@ describe('MemoryLedger', () => {
     for (const owner of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) ledger.hold(owner, 'arrays', {}, MB);
 
     expect(ledger.snapshot().top).toHaveLength(6);
+  });
+
+  it('tells a watcher of every hold, resize, rename and release with the owner total', () => {
+    const ledger = new MemoryLedger();
+    const changes: string[] = [];
+    const stop = ledger.watch((change) => changes.push(`${change.kind} ${change.owner} ${change.category} ${change.bytes / MB}`));
+    const block = {};
+    ledger.hold('fog.grids', 'arrays', {}, 2 * MB);
+    ledger.hold('fog.grids', 'arrays', block, 3 * MB);
+    ledger.resize(block, 4 * MB);
+    ledger.rename(block, 'fog.more');
+    ledger.release(block);
+    ledger.setWorker({ bytes: 9 * MB, owners: [{ owner: 'worker.nav', bytes: 9 * MB }] });
+    stop();
+    ledger.hold('after', 'arrays', {}, MB);
+
+    expect(changes).toEqual(['hold fog.grids arrays 2', 'hold fog.grids arrays 5', 'resize fog.grids arrays 6', 'rename fog.more arrays 4', 'release fog.more arrays 0', 'worker worker.nav worker 9']);
+  });
+
+  it('lists every owner with its category and bytes, the worker owners included', () => {
+    const ledger = new MemoryLedger();
+    ledger.hold('fog.grids', 'arrays', {}, 2 * MB);
+    ledger.setWorker({ bytes: 9 * MB, owners: [{ owner: 'worker.nav', bytes: 9 * MB }] });
+
+    expect(ledger.owners()).toEqual([{ owner: 'fog.grids', category: 'arrays', bytes: 2 * MB }, { owner: 'worker.nav', category: 'worker', bytes: 9 * MB }]);
   });
 
   it('holds an array once when two owners share it', () => {

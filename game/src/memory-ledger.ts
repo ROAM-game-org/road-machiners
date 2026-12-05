@@ -13,7 +13,13 @@ export type MemorySnapshot = {
   top: OwnerMb[];
 };
 
-export type WorkerMemory = { bytes: number; top: OwnerMb[] };
+export type OwnerHeld = { owner: string; category: MemoryCategory; bytes: number };
+
+export type WorkerMemory = { bytes: number; owners: { owner: string; bytes: number }[] };
+
+export type LedgerChange = { kind: 'hold' | 'resize' | 'release' | 'rename' | 'worker'; owner: string; category: MemoryCategory; bytes: number };
+
+export type LedgerListener = (change: LedgerChange) => void;
 
 type Hold = { owner: string; category: MemoryCategory; bytes: number; live: boolean; buffer: boolean };
 
@@ -41,10 +47,11 @@ function checkBytes(bytes: number, owner: string): void {
 
 export class MemoryLedger {
   private readonly holds = new WeakMap<object, Hold>();
-  private readonly owners = new Map<string, { category: MemoryCategory; bytes: number }>();
-  private readonly collected = new FinalizationRegistry<Hold>((hold) => this.drop(hold));
+  private readonly ownerTotals = new Map<string, { category: MemoryCategory; bytes: number }>();
+  private readonly collected = new FinalizationRegistry<Hold>((hold) => this.collect(hold));
   private readonly categoryBytes: Record<MemoryCategory, number> = { gpu: 0, arrays: 0, sound: 0, worker: 0 };
-  private worker: WorkerMemory = { bytes: 0, top: [] };
+  private worker: WorkerMemory = { bytes: 0, owners: [] };
+  private readonly listeners = new Set<LedgerListener>();
   private heldBufferBytes = 0;
   private highest: MemorySnapshot = this.snapshot();
   private highestBytes = 0;
@@ -58,6 +65,12 @@ export class MemoryLedger {
     this.collected.register(thing, hold, hold);
     this.things++;
     this.move(hold, bytes);
+    this.tell('hold', hold);
+  }
+
+  watch(listener: LedgerListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   isHeld(thing: object): boolean {
@@ -69,12 +82,14 @@ export class MemoryLedger {
     this.holds.delete(thing);
     this.collected.unregister(hold);
     this.drop(hold);
+    this.tell('release', hold);
   }
 
   resize(thing: object, bytes: number): void {
     const hold = this.heldOf(thing);
     checkBytes(bytes, hold.owner);
     this.move(hold, bytes);
+    this.tell('resize', hold);
   }
 
   rename(thing: object, owner: string): void {
@@ -83,6 +98,7 @@ export class MemoryLedger {
     this.move(hold, 0);
     hold.owner = owner;
     this.move(hold, bytes);
+    this.tell('rename', hold);
   }
 
   setWorker(worker: WorkerMemory): void {
@@ -90,10 +106,16 @@ export class MemoryLedger {
     this.categoryBytes.worker += worker.bytes - this.worker.bytes;
     this.worker = worker;
     this.notePeak();
+    for (const held of worker.owners) this.tellAll({ kind: 'worker', owner: held.owner, category: 'worker', bytes: held.bytes });
+  }
+
+  owners(): OwnerHeld[] {
+    const page = [...this.ownerTotals].map(([owner, held]) => ({ owner, category: held.category, bytes: held.bytes }));
+    return [...page, ...this.worker.owners.map((held) => ({ owner: held.owner, category: 'worker' as const, bytes: held.bytes }))];
   }
 
   ownerBytes(): ReadonlyMap<string, { category: MemoryCategory; bytes: number }> {
-    return this.owners;
+    return this.ownerTotals;
   }
 
   bufferMb(): number {
@@ -106,8 +128,8 @@ export class MemoryLedger {
 
   snapshot(): MemorySnapshot {
     const bytes = this.categoryBytes;
-    const owners: OwnerMb[] = [...this.owners].map(([owner, held]) => ({ owner, mb: held.bytes / MB }));
-    const top = [...owners, ...this.worker.top.map((t) => ({ owner: t.owner, mb: t.mb }))]
+    const owners: OwnerMb[] = [...this.ownerTotals].map(([owner, held]) => ({ owner, mb: held.bytes / MB }));
+    const top = [...owners, ...this.workerMb()]
       .sort((a, b) => b.mb - a.mb)
       .slice(0, TOP_OWNERS)
       .map((t) => ({ owner: t.owner, mb: Math.round(t.mb) }));
@@ -120,21 +142,39 @@ export class MemoryLedger {
   }
 
   topOf(category: MemoryCategory): OwnerMb[] {
-    const owners = [...this.owners].filter(([, held]) => held.category === category).map(([owner, held]) => ({ owner, mb: held.bytes / MB }));
-    const extra = category === 'worker' ? this.worker.top : [];
+    const owners = [...this.ownerTotals].filter(([, held]) => held.category === category).map(([owner, held]) => ({ owner, mb: held.bytes / MB }));
+    const extra = category === 'worker' ? this.workerMb() : [];
     return [...owners, ...extra].sort((a, b) => b.mb - a.mb).slice(0, TOP_OWNERS).map((t) => ({ owner: t.owner, mb: Math.round(t.mb) }));
   }
 
   workerShare(): WorkerMemory {
-    const owners = [...this.owners].filter(([, held]) => held.category === 'worker');
-    const top = owners.map(([owner, held]) => ({ owner, mb: held.bytes / MB })).sort((a, b) => b.mb - a.mb).slice(0, TOP_OWNERS);
-    return { bytes: this.categoryBytes.worker, top };
+    const owners = [...this.ownerTotals].filter(([, held]) => held.category === 'worker');
+    return { bytes: this.categoryBytes.worker, owners: owners.map(([owner, held]) => ({ owner, bytes: held.bytes })).sort((a, b) => b.bytes - a.bytes) };
+  }
+
+  private workerMb(): OwnerMb[] {
+    return this.worker.owners.map((held) => ({ owner: held.owner, mb: held.bytes / MB }));
+  }
+
+  private tell(kind: LedgerChange['kind'], hold: Hold): void {
+    if (this.listeners.size === 0) return;
+    this.tellAll({ kind, owner: hold.owner, category: hold.category, bytes: this.ownerTotals.get(hold.owner)?.bytes ?? 0 });
+  }
+
+  private tellAll(change: LedgerChange): void {
+    for (const listener of this.listeners) listener(change);
   }
 
   private heldOf(thing: object): Hold {
     const hold = this.holds.get(thing);
     if (!hold) throw new Error('Memory ledger was asked about a block it does not hold');
     return hold;
+  }
+
+  private collect(hold: Hold): void {
+    if (!hold.live) return;
+    this.drop(hold);
+    this.tell('release', hold);
   }
 
   private drop(hold: Hold): void {
@@ -149,10 +189,10 @@ export class MemoryLedger {
     hold.bytes = bytes;
     this.categoryBytes[hold.category] += delta;
     if (hold.buffer) this.heldBufferBytes += delta;
-    const owner = this.owners.get(hold.owner) ?? { category: hold.category, bytes: 0 };
+    const owner = this.ownerTotals.get(hold.owner) ?? { category: hold.category, bytes: 0 };
     owner.bytes += delta;
-    if (owner.bytes <= 0) this.owners.delete(hold.owner);
-    else this.owners.set(hold.owner, owner);
+    if (owner.bytes <= 0) this.ownerTotals.delete(hold.owner);
+    else this.ownerTotals.set(hold.owner, owner);
     if (delta > 0) this.notePeak();
   }
 

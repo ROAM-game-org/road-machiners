@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { MEMORY_SHARES, SESSION_MARKS, SESSION_SHAPES, type MemoryTierId } from './data/perf';
-import { MEMORY_CATEGORIES, type MemoryCategory } from './memory-ledger';
-import { fitOf, liveAt, longestSong, shareBytes, unitsOf, type FitRow, type SessionUnits } from './session-budget';
+import { MEMORY_CATEGORIES, MemoryLedger, type MemoryCategory } from './memory-ledger';
+import { fitOf, liveAt, longestSong, SessionBudget, shareBytes, unitsOf, type FitRow, type SessionUnits } from './session-budget';
+import { expectNoOverruns } from './session-budget-testing';
 import { groundSide } from './three/render/terrain';
 
 const UNITS: SessionUnits = { tiles: 100, corners: 121, groundSide: 50, screenPixels: 1000, songSeconds: 200 };
@@ -104,5 +105,137 @@ describe('the session shape', () => {
       expect(marks, `${owner} to`).toContain(share.to);
       expect(marks.indexOf(share.from), owner).toBeLessThanOrEqual(marks.indexOf(share.to));
     }
+  });
+});
+
+const MIB = 1024 * 1024;
+
+function openedBudget(ledger: MemoryLedger, units: SessionUnits = UNITS): SessionBudget {
+  const budget = new SessionBudget();
+  budget.mark('loading physics and models');
+  budget.open(SESSION_SHAPES.handheld, units, ledger);
+  return budget;
+}
+
+describe('SessionBudget', () => {
+  it('admits a hold within its share and span', () => {
+    const ledger = new MemoryLedger();
+    const budget = openedBudget(ledger);
+
+    ledger.hold('gpu.canvas', 'gpu', {}, 36_000);
+
+    expectNoOverruns(budget);
+  });
+
+  it('names a hold with no declared share', () => {
+    const ledger = new MemoryLedger();
+    const budget = openedBudget(ledger);
+
+    ledger.hold('ground.mystery', 'arrays', {}, 2 * MIB);
+
+    expect(budget.overruns()).toEqual([{ kind: 'undeclared', owner: 'ground.mystery', mb: 2, mark: 'loading physics and models' }]);
+  });
+
+  it('names a hold over its share with the share it broke', () => {
+    const ledger = new MemoryLedger();
+    const budget = openedBudget(ledger, { ...UNITS, screenPixels: MIB });
+
+    ledger.hold('gpu.canvas', 'gpu', {}, 40 * MIB);
+
+    expect(budget.overruns()).toEqual([{ kind: 'over', owner: 'gpu.canvas', mb: 40, shareMb: 36, mark: 'loading physics and models' }]);
+  });
+
+  it('names a hold made before its span starts', () => {
+    const ledger = new MemoryLedger();
+    const budget = openedBudget(ledger);
+
+    ledger.hold('worker.nav', 'worker', {}, 100);
+
+    expect(budget.overruns()).toEqual([{ kind: 'outside', owner: 'worker.nav', mb: 100 / MIB, mark: 'loading physics and models' }]);
+  });
+
+  it('names a copy still held after its span ends', () => {
+    const ledger = new MemoryLedger();
+    const budget = openedBudget(ledger);
+    budget.mark('painting the road mask');
+    ledger.hold('ground.roadMask.copy', 'arrays', {}, 100);
+
+    budget.mark('compiling the shaders');
+
+    expect(budget.overruns()).toEqual([{ kind: 'outside', owner: 'ground.roadMask.copy', mb: 100 / MIB, mark: 'compiling the shaders' }]);
+  });
+
+  it('checks the holds made before it opened', () => {
+    const ledger = new MemoryLedger();
+    ledger.hold('ground.mystery', 'arrays', {}, MIB);
+
+    const budget = openedBudget(ledger);
+
+    expect(budget.overruns().map((overrun) => overrun.kind)).toEqual(['undeclared']);
+  });
+
+  it('names a boot step that comes out of order', () => {
+    const ledger = new MemoryLedger();
+    const budget = openedBudget(ledger);
+    budget.mark('building the crest');
+
+    budget.mark('building the renderer');
+
+    expect(budget.overruns()).toEqual([{ kind: 'order', owner: 'building the renderer', mb: 0, mark: 'building the crest' }]);
+  });
+
+  it('names an unknown boot step before the game runs and lets steps after it pass', () => {
+    const ledger = new MemoryLedger();
+    const budget = openedBudget(ledger);
+
+    budget.mark('polishing the chrome');
+    budget.mark('running');
+    budget.mark('starting the turn worker');
+
+    expect(budget.overruns()).toEqual([{ kind: 'order', owner: 'polishing the chrome', mb: 0, mark: 'loading physics and models' }]);
+  });
+
+  it('reads every upload step as the one uploading mark', () => {
+    const ledger = new MemoryLedger();
+    const budget = openedBudget(ledger);
+    budget.mark('painting the minimap');
+
+    budget.mark('uploading roadMask');
+    budget.mark('uploading groundTiles');
+
+    expect(budget.overruns()).toEqual([]);
+  });
+
+  it('keeps one overrun per owner and kind, at its largest', () => {
+    const ledger = new MemoryLedger();
+    const budget = openedBudget(ledger);
+    const block = {};
+
+    ledger.hold('ground.mystery', 'arrays', block, MIB);
+    ledger.resize(block, 3 * MIB);
+
+    expect(budget.overruns()).toEqual([{ kind: 'undeclared', owner: 'ground.mystery', mb: 3, mark: 'loading physics and models' }]);
+  });
+
+  it('admits the worker owners the sim worker reports', () => {
+    const ledger = new MemoryLedger();
+    const budget = openedBudget(ledger);
+    budget.mark('running');
+
+    ledger.setWorker({ bytes: 2 * MIB + 4000, owners: [{ owner: 'worker.nav', bytes: 4000 }, { owner: 'worker.stray', bytes: 2 * MIB }] });
+
+    expect(budget.overruns()).toEqual([{ kind: 'undeclared', owner: 'worker.stray', mb: 2, mark: 'running' }]);
+  });
+
+  it('never throws on what it cannot place', () => {
+    const ledger = new MemoryLedger();
+    const budget = new SessionBudget();
+
+    expect(() => {
+      budget.mark('');
+      ledger.hold('toString', 'arrays', {}, 1);
+      budget.open(SESSION_SHAPES.desktop, UNITS, ledger);
+      budget.mark('constructor');
+    }).not.toThrow();
   });
 });

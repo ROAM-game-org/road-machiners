@@ -128,6 +128,8 @@ export const UNTRANSLATED: readonly Untranslated[] = [
   { file: 'src/three/boot-marker.ts', text: 'device   GB', reason: CRASH_REPORT },
   { file: 'src/three/boot-marker.ts', text: 'Memory:  .', reason: CRASH_REPORT },
   { file: 'src/three/boot-marker.ts', text: 'Held:   MB on the GPU,   MB in arrays,   MB of sound,   MB in the worker, peak   MB.', reason: CRASH_REPORT },
+  { file: 'src/three/boot-marker.ts', text: '    of   MB', reason: CRASH_REPORT },
+  { file: 'src/three/boot-marker.ts', text: 'Over:  .', reason: CRASH_REPORT },
   { file: 'src/data/perf.ts', text: 'loading physics and models', reason: CRASH_REPORT },
   { file: 'src/data/perf.ts', text: 'loading the map', reason: CRASH_REPORT },
   { file: 'src/data/perf.ts', text: 'loading the save', reason: CRASH_REPORT },

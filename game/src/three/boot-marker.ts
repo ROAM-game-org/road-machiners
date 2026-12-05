@@ -30,12 +30,19 @@ export interface HeapMemory {
   limitMb: number;
 }
 
+export interface OverHeld {
+  owner: string;
+  mb: number;
+  shareMb?: number;
+}
+
 export interface HeldMemory {
   gpuMb: number;
   arraysMb: number;
   soundMb: number;
   workerMb: number;
   peakMb: number;
+  over?: OverHeld[];
 }
 
 export interface PageMemory {
@@ -122,7 +129,15 @@ function gapLine({ gapMs }: UnfinishedBoot): string | null {
 
 function heldLine({ held }: UnfinishedBoot): string | null {
   if (!held) return null;
-  return `Held: ${held.gpuMb} MB on the GPU, ${held.arraysMb} MB in arrays, ${held.soundMb} MB of sound, ${held.workerMb} MB in the worker, peak ${held.peakMb} MB.`;
+  return sentences([`Held: ${held.gpuMb} MB on the GPU, ${held.arraysMb} MB in arrays, ${held.soundMb} MB of sound, ${held.workerMb} MB in the worker, peak ${held.peakMb} MB.`, overLine(held.over)]);
+}
+
+function overHeldText({ owner, mb, shareMb }: OverHeld): string {
+  return shareMb === undefined ? `${owner} ${mb} MB` : `${owner} ${mb} of ${shareMb} MB`;
+}
+
+function overLine(over: readonly OverHeld[] | undefined): string | null {
+  return over?.length ? `Over: ${over.map(overHeldText).join(', ')}.` : null;
 }
 
 function memoryLine({ memory, deviceGb }: UnfinishedBoot): string | null {
@@ -200,7 +215,13 @@ const HELD_FIELDS = ['gpuMb', 'arraysMb', 'soundMb', 'workerMb', 'peakMb'] as co
 function isHeldMemory(value: unknown): value is HeldMemory {
   if (typeof value !== 'object' || value === null) return false;
   const held = value as Record<string, unknown>;
-  return HELD_FIELDS.every((field) => typeof held[field] === 'number');
+  return HELD_FIELDS.every((field) => typeof held[field] === 'number') && (held.over === undefined || (Array.isArray(held.over) && held.over.every(isOverHeld)));
+}
+
+function isOverHeld(value: unknown): value is OverHeld {
+  if (typeof value !== 'object' || value === null) return false;
+  const over = value as Record<string, unknown>;
+  return typeof over.owner === 'string' && typeof over.mb === 'number' && optional(over.shareMb, 'number');
 }
 
 function isMark(value: unknown): value is Mark {
@@ -271,15 +292,24 @@ export type HeldReading = { gpuMb: number; arraysMb: number; soundMb: number; wo
 
 export type LedgerReader = { snapshot(): HeldReading; peak(): HeldReading };
 
-export function markMemory(ledger: LedgerReader): HeldMemory {
-  const { gpuMb, arraysMb, soundMb, workerMb } = ledger.snapshot();
-  return { gpuMb, arraysMb, soundMb, workerMb, peakMb: ledger.peak().totalMb };
+export type OverrunReading = { kind: string; owner: string; mb: number; shareMb?: number };
+
+export type BudgetReader = { overruns(): readonly OverrunReading[] };
+
+function overHeldOf({ owner, mb, shareMb }: OverrunReading): OverHeld {
+  return { owner, mb: Math.round(mb), ...(shareMb !== undefined && { shareMb: Math.round(shareMb) }) };
 }
 
-export function pageMemory(perf: HeapReader, nav: DeviceReader, ledger?: LedgerReader): PageMemory {
+export function markMemory(ledger: LedgerReader, budget?: BudgetReader): HeldMemory {
+  const { gpuMb, arraysMb, soundMb, workerMb } = ledger.snapshot();
+  const over = (budget?.overruns() ?? []).filter((overrun) => overrun.kind !== 'order').map(overHeldOf);
+  return { gpuMb, arraysMb, soundMb, workerMb, peakMb: ledger.peak().totalMb, ...(over.length > 0 && { over }) };
+}
+
+export function pageMemory(perf: HeapReader, nav: DeviceReader, ledger?: LedgerReader, budget?: BudgetReader): PageMemory {
   const heap = perf.memory;
   return {
-    ...(ledger && { held: markMemory(ledger) }),
+    ...(ledger && { held: markMemory(ledger, budget) }),
     ...(heap && { memory: { usedMb: Math.round(heap.usedJSHeapSize / MB), limitMb: Math.round(heap.jsHeapSizeLimit / MB) } }),
     ...(nav.deviceMemory !== undefined && { deviceGb: nav.deviceMemory }),
   };

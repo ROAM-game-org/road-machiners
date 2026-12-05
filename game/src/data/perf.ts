@@ -147,7 +147,7 @@ export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'page.terrain': { category: 'arrays', per: 'tile', bytes: 18, from: 'running', to: 'end' },
   'phys.snapshot': { category: 'arrays', per: 'corner', bytes: 4, from: 'running', to: 'end' },
   'sound.bank': { category: 'sound', per: 'fixed', bytes: 37 * MIB, from: 'loading physics and models', to: 'end' },
-  'sound.music': { category: 'sound', per: 'fixed', bytes: 24 * MIB, from: 'running', to: 'end' },
+  'sound.music': { category: 'sound', per: 'fixed', bytes: 24 * MIB, from: 'loading physics and models', to: 'end' },
   'music.kit': { category: 'sound', per: 'songSecond', bytes: 0.71 * MIB, from: 'running', to: 'end' },
   'worker.bake': { category: 'worker', per: 'groundTexel', bytes: 8, from: 'baking the ground', to: 'baking the ground' },
   'worker.terrain': { category: 'worker', per: 'tile', bytes: 18, from: 'running', to: 'end' },

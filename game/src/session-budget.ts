@@ -1,6 +1,6 @@
 import SONGS from './data/combat-songs.json';
 import { MEMORY_SHARES, SESSION_MARKS, type MemoryShare, type SessionMark, type SessionShape, type ShareUnit } from './data/perf';
-import { MEMORY_CATEGORIES, type MemoryCategory } from './memory-ledger';
+import { MEMORY_CATEGORIES, type LedgerChange, type MemoryCategory, type MemoryLedger } from './memory-ledger';
 
 export type SessionUnits = { tiles: number; corners: number; groundSide: number; screenPixels: number; songSeconds: number };
 
@@ -9,6 +9,10 @@ export type OwnerMb = { owner: string; mb: number };
 export type FitRow = { mark: SessionMark; category: MemoryCategory; mb: number; budgetMb: number; top: OwnerMb[] };
 
 export type LiveCategory = { bytes: number; owners: string[] };
+
+export type OverrunKind = 'undeclared' | 'over' | 'outside' | 'order';
+
+export type Overrun = { kind: OverrunKind; owner: string; mb: number; shareMb?: number; mark: string };
 
 const MB = 1024 * 1024;
 const FIT_TOP = 3;
@@ -79,3 +83,72 @@ export function fitOf(shape: SessionShape, units: SessionUnits): FitRow[] {
 export function longestSong(): number {
   return Math.max(...Object.values(SONGS).map((song) => song.length));
 }
+
+const UPLOADING = 'uploading';
+const RUNNING = markIndex('running');
+
+function markOf(step: string): SessionMark | null {
+  const mark = step.startsWith(`${UPLOADING} `) ? UPLOADING : step;
+  return (SESSION_MARKS as readonly string[]).includes(mark) ? (mark as SessionMark) : null;
+}
+
+export class SessionBudget {
+  private units: SessionUnits | null = null;
+  private ledger: MemoryLedger | null = null;
+  private stopWatching: (() => void) | null = null;
+  private at = -1;
+  private atName = '';
+  private readonly found = new Map<string, Overrun>();
+
+  open(_shape: SessionShape, units: SessionUnits, ledger: MemoryLedger): void {
+    this.stopWatching?.();
+    this.units = units;
+    this.ledger = ledger;
+    this.stopWatching = ledger.watch((change) => this.admit(change));
+    this.checkHeld();
+  }
+
+  mark(step: string): void {
+    const mark = markOf(step);
+    if (mark === null) return this.unknownStep(step);
+    const index = markIndex(mark);
+    if (index < this.at) this.note({ kind: 'order', owner: step, mb: 0, mark: this.atName });
+    if (index < this.at) return;
+    this.at = index;
+    this.atName = mark;
+    this.checkHeld();
+  }
+
+  overruns(): readonly Overrun[] {
+    return [...this.found.values()];
+  }
+
+  private unknownStep(step: string): void {
+    if (this.at < RUNNING) this.note({ kind: 'order', owner: step, mb: 0, mark: this.atName });
+  }
+
+  private checkHeld(): void {
+    for (const held of this.ledger?.owners() ?? []) this.admit({ kind: 'hold', ...held });
+  }
+
+  private admit(change: LedgerChange): void {
+    const units = this.units;
+    if (!units || change.bytes <= 0) return;
+    const share = shareOf(change.owner);
+    const mb = change.bytes / MB;
+    const at = { owner: change.owner, mb, mark: this.atName };
+    if (!share) return this.note({ kind: 'undeclared', ...at });
+    const shareMb = shareBytes(change.owner, units) / MB;
+    if (mb > shareMb) this.note({ kind: 'over', ...at, shareMb });
+    if (!spanHolds(share, this.at)) this.note({ kind: 'outside', ...at });
+  }
+
+  private note(overrun: Overrun): void {
+    const key = `${overrun.kind}|${overrun.owner}`;
+    const known = this.found.get(key);
+    if (known) known.mb = Math.max(known.mb, overrun.mb);
+    else this.found.set(key, overrun);
+  }
+}
+
+export const session = new SessionBudget();

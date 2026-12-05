@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { coverageVerdict, DEATH, healthVerdict, ledgerPeaks, ledgerVerdict, ownProcesses, peakStep, PHONE_SHAPES, readBudget, stepSamplesOf, tabVerdict } from '../../scripts/page-health.mjs';
+import { coverageVerdict, DEATH, healthVerdict, ledgerPeaks, ledgerVerdict, overrunVerdict, ownProcesses, peakStep, PHONE_SHAPES, readBudget, stepSamplesOf, tabVerdict } from '../../scripts/page-health.mjs';
 
 function thread(url: string, heapMb: number, buffersMb: number) {
   return { url, heapMb, buffersMb };
@@ -114,6 +114,28 @@ describe('ledgerVerdict', () => {
     const peaks = ledgerPeaks([{ ...snapshot(500, 309, [{ owner: 'gpu.textures', mb: 236 }]), tops }]);
 
     expect(ledgerVerdict(peaks, BUDGETS)).toEqual(['arrays peak 309 MB over its 250 MB budget; top page.terrain 60']);
+  });
+});
+
+describe('overrunVerdict', () => {
+  it('fails each overrun and names its owner, share and mark', () => {
+    const lines = overrunVerdict([
+      { kind: 'undeclared', owner: 'ground.mystery', mb: 2.4, mark: 'running' },
+      { kind: 'over', owner: 'gpu.canvas', mb: 50.2, shareMb: 45.2, mark: 'loading the map' },
+      { kind: 'outside', owner: 'ground.crest.copy', mb: 26.8, mark: 'compiling the shaders' },
+      { kind: 'order', owner: 'building the renderer', mb: 0, mark: 'building the crest' },
+    ]);
+
+    expect(lines).toEqual([
+      'memory overrun: ground.mystery holds 2 MB with no share in MEMORY_SHARES, at "running"',
+      'memory overrun: gpu.canvas holds 50 MB, over its 45 MB share, at "loading the map"',
+      'memory overrun: ground.crest.copy holds 27 MB outside its span, at "compiling the shaders"',
+      'memory overrun: the boot step "building the renderer" came after "building the crest", out of the SESSION_MARKS order',
+    ]);
+  });
+
+  it('passes a run with no overrun', () => {
+    expect(overrunVerdict([])).toEqual([]);
   });
 });
 

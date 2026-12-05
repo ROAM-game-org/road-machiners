@@ -28,4 +28,7 @@ export function ledgerVerdict(peaks: LedgerPeaks, budgets: Record<'gpu' | 'array
 export function ledgerTable(peaks: LedgerPeaks): string[];
 export function coverageVerdict(reading: LedgerReading & { threads: Thread[] }, untrackedMb: number): { ok: boolean; untrackedMb: number; lines: string[] };
 export function ledgerReading(page: unknown): Promise<LedgerReading>;
-export function ledgerSampler(): { sample: (page: unknown) => Promise<void>; peaks: () => LedgerPeaks; count: () => number };
+export type Overrun = { kind: 'undeclared' | 'over' | 'outside' | 'order'; owner: string; mb: number; shareMb?: number; mark: string };
+export function overrunVerdict(overruns: readonly Overrun[]): string[];
+export function overrunReading(page: unknown): Promise<Overrun[]>;
+export function ledgerSampler(): { sample: (page: unknown) => Promise<void>; peaks: () => LedgerPeaks; count: () => number; overruns: () => Overrun[] };
