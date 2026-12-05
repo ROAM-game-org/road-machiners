@@ -21,9 +21,13 @@ function copyOf(texture: THREE.Texture): object | null {
   return image.data ?? image;
 }
 
+function heldAlready(copy: object): boolean {
+  return memory.isHeld(copy) || (ArrayBuffer.isView(copy) && memory.isHeld(copy.buffer));
+}
+
 function holdCopy(texture: THREE.Texture, owner: string): void {
   const copy = copyOf(texture);
-  if (copy && !memory.isHeld(copy)) memory.hold(`${owner}.copy`, 'arrays', copy, copyBytes(texture.image as HeldImage));
+  if (copy && !heldAlready(copy)) memory.hold(`${owner}.copy`, 'arrays', copy, copyBytes(texture.image as HeldImage));
 }
 
 export function ownTexture<T extends THREE.Texture>(texture: T, owner: string): T {
@@ -94,8 +98,4 @@ function refillOne(ref: WeakRef<THREE.Texture>): void {
 
 export function refillCopies(): void {
   [...emptied].forEach(refillOne);
-}
-
-export function holdArray(owner: string, array: ArrayBufferView): void {
-  if (!memory.isHeld(array)) memory.hold(owner, 'arrays', array, array.byteLength);
 }

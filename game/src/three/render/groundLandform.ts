@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { finishSteps } from '../../perf';
-import { holdArray, uploadOnce } from './upload-once';
+import { uploadOnce } from './upload-once';
+import { holdArray } from '../../memory-ledger';
 import { blurredHeights } from "../../sim/surface";
 
 export const LANDFORM_BLUR_TILES = 1.5;

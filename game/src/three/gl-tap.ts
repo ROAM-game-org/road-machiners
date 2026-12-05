@@ -274,12 +274,20 @@ export class GlTap {
       const buffer = s.buffers.get(args[0] as number);
       if (!buffer) throw new Error(`bufferData found no buffer bound to ${hex(args[0] as number)}`);
       this.holdOrResize(buffer, 'gpu.buffers', bufferBytes(args[1], args[3] as number | undefined, args[4] as number | undefined));
+      this.holdGeometryCopy(args[1]);
     };
     const deleteBuffer = gl.deleteBuffer.bind(gl);
     gl.deleteBuffer = (buffer: WebGLBuffer | null) => {
       this.forget(buffer);
       deleteBuffer(buffer);
     };
+  }
+
+  private holdGeometryCopy(data: unknown): void {
+    if (!ArrayBuffer.isView(data)) return;
+    const backing = data.buffer;
+    if (this.ledger.isHeld(data) || this.ledger.isHeld(backing)) return;
+    this.ledger.hold('geometry.copy', 'arrays', backing, backing.byteLength);
   }
 
   private holdRenderbuffer(bytes: number): void {

@@ -4,6 +4,7 @@ import { packTypes } from "../sim/terrain";
 import { TEST_MAP } from "../test/map";
 import { startGroundBaker, type GroundBakerParts } from "./ground-off-thread";
 import { installMemoryTier } from "./memory-tier";
+import { memory } from "../memory-ledger";
 import { groundSide } from "./render/terrain";
 
 vi.mock("../render/groundPaint", async (original) => ({
@@ -12,15 +13,20 @@ vi.mock("../render/groundPaint", async (original) => ({
   adoptGroundBake: vi.fn(),
 }));
 
-const bake = { pixels: new Uint8ClampedArray(4), glass: new Uint8Array(1), look: new Uint8Array(1) } as unknown as GroundBake;
+function freshBake(): GroundBake {
+  return { pixels: new Uint8ClampedArray(4), glass: new Uint8Array(1), look: new Uint8Array(1) } as unknown as GroundBake;
+}
+
+const bake = freshBake();
 
 class FakeWorker {
   posted: unknown[] = [];
   terminated = false;
   onmessage: ((event: { data: GroundBake }) => void) | null = null;
+  readonly answer = freshBake();
   postMessage(message: unknown): void {
     this.posted.push(message);
-    queueMicrotask(() => this.onmessage?.({ data: bake }));
+    queueMicrotask(() => this.onmessage?.({ data: this.answer }));
   }
   terminate(): void {
     this.terminated = true;
@@ -101,7 +107,22 @@ describe("the ground baker", () => {
     expect(workers[0].posted).toHaveLength(1);
     expect(workers[0].terminated).toBe(true);
     expect(writes).toEqual([`k|${groundSide(TEST_MAP.terrain.size, "desktop")}`]);
-    expect(written).toEqual([bake]);
+    expect(written).toEqual([workers[0].answer]);
+  });
+
+  it("counts a fresh bake's pixels until the cache has them", async () => {
+    const { fake, workers } = parts(null);
+    let saved = (): void => undefined;
+    fake.writeCache = () => new Promise<void>((resolve) => { saved = resolve; });
+
+    const baking = startGroundBaker(fake)(TEST_MAP.terrain, "k", noStep);
+    await baking.baked;
+    baking.keep();
+    const pixels = workers[0].answer.pixels.buffer;
+    expect(memory.isHeld(pixels)).toBe(true);
+
+    saved();
+    await vi.waitFor(() => expect(memory.isHeld(pixels)).toBe(false));
   });
 
   it("keeps nothing when the worker could not bake", async () => {

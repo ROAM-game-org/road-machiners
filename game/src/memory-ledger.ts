@@ -166,3 +166,7 @@ export class MemoryLedger {
 }
 
 export const memory = new MemoryLedger();
+
+export function holdArray(owner: string, array: ArrayBufferView): void {
+  if (!memory.isHeld(array)) memory.hold(owner, 'arrays', array, array.byteLength);
+}

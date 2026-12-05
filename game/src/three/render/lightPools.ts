@@ -7,6 +7,7 @@ import { pointInPolygon, type Vec } from '../../sim/vec';
 import { placeInWorld } from './worldPlace';
 import { ownTexture } from './upload-once';
 import { finishSteps } from '../../perf';
+import { holdArray } from '../../memory-ledger';
 
 const S = PHYSICS.metersPerTile;
 
@@ -75,6 +76,7 @@ export class PoolMap {
   constructor(readonly grid: PoolGrid) {
     this.light = new Float32Array(grid.side * grid.side);
     this.bytes = new Uint8Array(grid.side * grid.side);
+    holdArray('lights.pools.map', this.light);
   }
 
   add(lamps: readonly PoolLamp[]): void {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { memory } from '../../memory-ledger';
-import { holdArray, keepUntil, ownTexture, refillCopies, releaseCopy, uploadOnce } from './upload-once';
+import { keepUntil, ownTexture, refillCopies, releaseCopy, uploadOnce } from './upload-once';
 
 function ownerBytes(owner: string): number {
   return memory.ownerBytes().get(owner)?.bytes ?? 0;
@@ -23,15 +23,6 @@ describe('a texture with an owner', () => {
 
     expect(ownerBytes('test.canvas.copy')).toBe(128);
     memory.release(canvas);
-  });
-
-  it('holds an array once when two owners share it', () => {
-    const form = new Float32Array(10);
-    holdArray('test.form', form);
-    holdArray('test.form', form);
-
-    expect(ownerBytes('test.form')).toBe(40);
-    memory.release(form);
   });
 });
 

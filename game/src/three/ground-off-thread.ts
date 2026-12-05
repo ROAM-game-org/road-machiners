@@ -36,7 +36,7 @@ export function startGroundBaker(parts: GroundBakerParts = REAL_PARTS): (terrain
       kept = true;
       const bake = fresh;
       fresh = null;
-      void parts.writeCache(sideKey, bake);
+      void parts.writeCache(sideKey, bake).finally(() => memory.release(bake.pixels.buffer));
     };
     const adopt = (bake: GroundBake | null): void => {
       if (bake && groundBakeFits(terrain, side, bake)) adoptGroundBake(terrain, bake);
@@ -54,6 +54,7 @@ export function startGroundBaker(parts: GroundBakerParts = REAL_PARTS): (terrain
           finished = true;
           worker.terminate();
           memory.release(worker);
+          if (bake) memory.hold("ground.bake.unsaved", "arrays", bake.pixels.buffer, bake.pixels.byteLength);
           fresh = bake;
           adopt(bake);
           resolve();

@@ -158,6 +158,29 @@ describe('GlTap', () => {
     expect(gpuBytes(ledger, 'gpu.buffers')).toBe(0);
   });
 
+  it('holds the page copy of uploaded buffer data once, under arrays', () => {
+    const { gl, ledger } = tapped();
+    const vertices = new Float32Array(256);
+    gl.bindBuffer(ARRAY_BUFFER, {});
+    gl.bufferData(ARRAY_BUFFER, vertices, 0x88e4);
+    gl.bindBuffer(ARRAY_BUFFER, {});
+    gl.bufferData(ARRAY_BUFFER, vertices, 0x88e4);
+
+    expect(ledger.ownerBytes().get('geometry.copy')).toEqual({ category: 'arrays', bytes: 1024 });
+    expect(ledger.bufferMb()).toBe(0);
+  });
+
+  it('leaves buffer data another owner already holds to that owner', () => {
+    const { gl, ledger } = tapped();
+    const grid = new Uint8Array(64);
+    ledger.hold('fog.grids', 'arrays', grid, 64);
+    gl.bindBuffer(ARRAY_BUFFER, {});
+
+    gl.bufferData(ARRAY_BUFFER, grid, 0x88e4);
+
+    expect(ledger.ownerBytes().has('geometry.copy')).toBe(false);
+  });
+
   it('throws on a format it has no size for, naming the enum', () => {
     const { gl } = tapped();
     gl.bindTexture(TEXTURE_2D, {});

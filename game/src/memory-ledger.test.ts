@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MemoryLedger } from './memory-ledger';
+import { holdArray, memory, MemoryLedger } from './memory-ledger';
 
 const MB = 1024 * 1024;
 
@@ -131,5 +131,14 @@ describe('MemoryLedger', () => {
     for (const owner of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) ledger.hold(owner, 'arrays', {}, MB);
 
     expect(ledger.snapshot().top).toHaveLength(6);
+  });
+
+  it('holds an array once when two owners share it', () => {
+    const form = new Float32Array(10);
+    holdArray('test.form', form);
+    holdArray('test.form', form);
+
+    expect(memory.ownerBytes().get('test.form')?.bytes).toBe(40);
+    memory.release(form);
   });
 });
