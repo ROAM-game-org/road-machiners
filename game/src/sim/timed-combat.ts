@@ -1,10 +1,10 @@
 import type { WeaponRound } from '../data/parts';
 import { applyGodMode } from './cheats';
 import { attachLine } from './harpoon';
-import { PROJECTILE_FLIGHT } from '../data/weapons';
+import { FIRE_CHECKS, PROJECTILE_FLIGHT } from '../data/weapons';
 import { segmentTruckEntry } from './rig';
 import { PHYSICS } from '../data/physics';
-import { aiming, rollRound, spendShot, noteStrayHits, practiceLandedHits, directRound, explode, burstPoint, npcFate, tickGuns, fireBlock, targetBlock, hitOdds, noteAttack, isHostile, missPoint, leadPoint, laneOfOffset, shotDamage, wreckVehicle, type Shot, type Landing } from './combat';
+import { aiming, rollRound, spendShot, noteStrayHits, practiceLandedHits, directRound, explode, burstPoint, npcFate, tickGuns, fireBlock, targetBlock, hitOdds, noteAttack, isHostile, missPoint, leadPoint, laneOfOffset, shotDamage, wreckVehicle, type Shot, type Landing, type FireBlock } from './combat';
 import { type MountedWeapon, vehicleStats } from './stats';
 import { corePart, mountedParts } from './grid';
 import { checkDeath, checkKnockout, isKnockedOut, knockOutNpc } from './defeat';
@@ -102,7 +102,32 @@ function attemptShooter(world: World, attempt: TimedAttempt): Vehicle | undefine
   const order = shooter?.weaponOrders[attempt.weapon];
   return order?.targetId === attempt.target && order.aim === attempt.aim ? shooter : undefined;
 }
+const AIM_BLOCKS: FireBlock[] = ['unseen', 'covered', 'range', 'arc', 'blocked'];
+function waitsForAim(world: World, state: TimedCombatState, attempt: TimedAttempt): boolean {
+  const next = nextFireCheck(state);
+  if (next === null) return false;
+  const block = aimBlock(world, state, attempt);
+  if (block === null || !AIM_BLOCKS.includes(block)) return false;
+  state.attempts.push({ ...attempt, at: next });
+  state.attempts.sort((a, b) => a.at - b.at);
+  return true;
+}
+function nextFireCheck(state: TimedCombatState): number | null {
+  const turnMs = PHYSICS.turnSeconds * 1000;
+  const next = state.now + turnMs / FIRE_CHECKS.perTurn;
+  const lastStart = state.turnStart + turnMs - turnMs / (PHYSICS.stepsPerSecond * PHYSICS.turnSeconds);
+  return next <= lastStart + combatStepRoundoff(next, lastStart) ? next : null;
+}
+function aimBlock(world: World, state: TimedCombatState, attempt: TimedAttempt): FireBlock | null {
+  if (state.destroyedAt[attempt.shooter] !== undefined || state.destroyedAt[attempt.target] !== undefined) return null;
+  const shooter = attemptShooter(world, attempt);
+  const target = world.vehicles.find(v => v.id === attempt.target);
+  const weapon = shooter && vehicleStats(world, shooter).weapons.find(w => w.part.id === attempt.weapon);
+  if (!shooter || !target || !weapon || !canOperate(world, shooter, weapon)) return null;
+  return state.volleys.includes(attempt.volley) ? targetBlock(world, shooter, weapon, target) : fireBlock(world, shooter, weapon, target);
+}
 function launchAttempt(world: World, state: TimedCombatState, attempt: TimedAttempt): void {
+    if (waitsForAim(world, state, attempt)) return;
     const flight = tryLaunch(world, state, attempt);
     if (!flight) {
       state.records.push({ at: state.now, kind: 'cancel', flight: null, event: null });
