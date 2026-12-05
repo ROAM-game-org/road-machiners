@@ -170,6 +170,25 @@ describe('GlTap', () => {
     expect(ledger.bufferMb()).toBe(0);
   });
 
+  it('lets the page copy go when its buffer is deleted or filled with other data, and keeps it while another buffer shares it', () => {
+    const { gl, ledger } = tapped();
+    const vertices = new Float32Array(256);
+    const first = {};
+    const second = {};
+    gl.bindBuffer(ARRAY_BUFFER, first);
+    gl.bufferData(ARRAY_BUFFER, vertices, 0x88e4);
+    gl.bindBuffer(ARRAY_BUFFER, second);
+    gl.bufferData(ARRAY_BUFFER, vertices, 0x88e4);
+    gl.deleteBuffer(first);
+    expect(ledger.ownerBytes().get('geometry.copy')).toEqual({ category: 'arrays', bytes: 1024 });
+
+    gl.bufferData(ARRAY_BUFFER, new Float32Array(64), 0x88e4);
+    expect(ledger.ownerBytes().get('geometry.copy')).toEqual({ category: 'arrays', bytes: 256 });
+
+    gl.deleteBuffer(second);
+    expect(ledger.ownerBytes().has('geometry.copy')).toBe(false);
+  });
+
   it('leaves buffer data another owner already holds to that owner', () => {
     const { gl, ledger } = tapped();
     const grid = new Uint8Array(64);

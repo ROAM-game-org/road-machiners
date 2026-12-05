@@ -90,6 +90,8 @@ type TapState = {
 };
 
 export class GlTap {
+  private readonly copyOf = new Map<WebGLBuffer, ArrayBuffer | SharedArrayBuffer>();
+  private readonly copyUsers = new Map<object, number>();
   private readonly state: TapState = { unit: 0, textures: new Map(), renderbuffer: null, buffers: new Map(), levels: new WeakMap(), held: new Set() };
   private readonly canvasBlock = {};
   private canvasSize = '';
@@ -274,20 +276,37 @@ export class GlTap {
       const buffer = s.buffers.get(args[0] as number);
       if (!buffer) throw new Error(`bufferData found no buffer bound to ${hex(args[0] as number)}`);
       this.holdOrResize(buffer, 'gpu.buffers', bufferBytes(args[1], args[3] as number | undefined, args[4] as number | undefined));
-      this.holdGeometryCopy(args[1]);
+      this.holdGeometryCopy(buffer, args[1]);
     };
     const deleteBuffer = gl.deleteBuffer.bind(gl);
     gl.deleteBuffer = (buffer: WebGLBuffer | null) => {
       this.forget(buffer);
+      this.dropGeometryCopy(buffer);
       deleteBuffer(buffer);
     };
   }
 
-  private holdGeometryCopy(data: unknown): void {
+  private holdGeometryCopy(buffer: WebGLBuffer, data: unknown): void {
+    this.dropGeometryCopy(buffer);
     if (!ArrayBuffer.isView(data)) return;
     const backing = data.buffer;
+    this.copyOf.set(buffer, backing);
+    this.copyUsers.set(backing, (this.copyUsers.get(backing) ?? 0) + 1);
     if (this.ledger.isHeld(data) || this.ledger.isHeld(backing)) return;
     this.ledger.hold('geometry.copy', 'arrays', backing, backing.byteLength);
+  }
+
+  private dropGeometryCopy(buffer: WebGLBuffer | null): void {
+    const backing = buffer ? this.copyOf.get(buffer) : undefined;
+    if (!buffer || !backing) return;
+    this.copyOf.delete(buffer);
+    const users = (this.copyUsers.get(backing) ?? 1) - 1;
+    if (users > 0) {
+      this.copyUsers.set(backing, users);
+      return;
+    }
+    this.copyUsers.delete(backing);
+    if (this.ledger.isHeld(backing)) this.ledger.release(backing);
   }
 
   private holdRenderbuffer(bytes: number): void {
