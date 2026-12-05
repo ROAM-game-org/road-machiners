@@ -91,10 +91,10 @@ Work whose cost grows with map area picks one of four homes, by who reads it and
 
 A whole-map array is never frozen. Its one owner keeps it immutable, since JSC turns a frozen large array into a dictionary several times its size.
 
-Every home counts against the tab budget. `scripts/page-health.mjs` owns the meter and the budgets in `scripts/boot-memory-budget.json`. The smallest of them is `phoneMb`, set from iPhone deaths: iOS kills the page near 2 GB on this meter, and `phoneMb` stays at 80% of the smallest death reading. The playtest's phone pass checks the built game against it as an iPhone in both orientations on every landing. The playtest also checks the Chromium tab, and `npm run boot:memory` checks the built game's whole page process in WebKit and Chromium at desktop size.
+Every home counts against the tab budget. The budget is a shape per device class, `MEMORY_TIERS` in `src/data/perf.ts`: a cap in MB for each of four categories, GPU, arrays, sound and the sim worker. The memory ledger in `src/memory-ledger.ts` counts what each owner holds, and the playtest's phone pass fails a handheld category over its cap, naming the owners at its peak. The handheld caps come only from real iPhone deaths: their total stays at or under `HANDHELD_LIMIT_SHARE` (80%) of the smallest death in `HANDHELD_KILLS`. A cap is lowered, never raised to pass a build. The playtest also checks the Chromium tab, and `npm run boot:memory` checks the built game's whole page process in WebKit and Chromium at desktop size.
 
 Work that grows with the count of trucks or shops is not area work and falls under principle 3.
 
 Why: the 7.5 km map made boot build every prop, scatter cell and route grid for the whole map, though the player sees a small disc. Boot took 20 s. Frozen whole-map arrays made a boot die for memory in WebKit.
 
-Plan check: for each new piece of work that grows with map area, name its home. For a whole-map summary, give its size in the download or in memory. Say how much the change adds to the tab and to the WebKit page process, and measure it with `npm run phone:memory` in both phone shapes.
+Plan check: for each new piece of work that grows with map area, name its home. For a whole-map summary, give its size in the download or in memory. Name the ledger owner that holds it and its category, and say how much it adds to that category on a handheld. The phone pass measures it in both phone shapes.
