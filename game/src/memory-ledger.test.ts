@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MemoryLedger, memoryLine } from './memory-ledger';
+import { MemoryLedger } from './memory-ledger';
 
 const MB = 1024 * 1024;
 
@@ -105,13 +105,5 @@ describe('MemoryLedger', () => {
     for (const owner of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) ledger.hold(owner, 'arrays', {}, MB);
 
     expect(ledger.snapshot().top).toHaveLength(6);
-  });
-});
-
-describe('memoryLine', () => {
-  it('says what the game held, by category, with the peak', () => {
-    expect(memoryLine({ gpuMb: 600, arraysMb: 200, soundMb: 150, workerMb: 210, peakMb: 1300 })).toBe(
-      'Held: 600 MB on the GPU, 200 MB in arrays, 150 MB of sound, 210 MB in the worker, peak 1300 MB.',
-    );
   });
 });

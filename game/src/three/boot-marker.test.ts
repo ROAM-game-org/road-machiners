@@ -408,6 +408,36 @@ describe('how an unfinished start ended', () => {
       expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
     });
 
+    it('says what the game held by category, before the heap, and keeps it across a new step', () => {
+      const boot = watched();
+      const held = { gpuMb: 600, arraysMb: 200, soundMb: 150, workerMb: 210, peakMb: 1300 };
+      markStep(boot.storage, 'roam', 'running', 'new', '2.1.0', 10_000, later);
+      beat(boot.storage, 'roam', 14_000, { ...memory, held });
+      markStep(boot.storage, 'roam', 'starting the turn worker', 'new', '2.1.0', 15_000, later);
+
+      expect(boot.message(45_000)).toMatch(/4 s\. Held: 600 MB on the GPU, 200 MB in arrays, 150 MB of sound, 210 MB in the worker, peak 1300 MB\. Memory: 1840 of 4096 MB, device 8 GB\.$/);
+    });
+
+    it('takes a fresh reading of what the game held with each new step', () => {
+      const boot = watched();
+      markStep(boot.storage, 'roam', 'baking the ground', 'new', '2.1.0', 10_000, later, { gpuMb: 1, arraysMb: 2, soundMb: 3, workerMb: 4, peakMb: 10 });
+
+      expect(boot.message(20_000)).toMatch(/Held: 1 MB on the GPU, 2 MB in arrays, 3 MB of sound, 4 MB in the worker, peak 10 MB\.$/);
+    });
+
+    it('ignores a mark whose held reading it cannot read', () => {
+      const boot = watched();
+      boot.storage.setItem('roam.boot-mark', JSON.stringify({ step: 'running', request: 'new', version: '2.1.0', held: { gpuMb: 'lots' } }));
+
+      expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
+    });
+
+    it('reads what the game held from the ledger, with its peak total', () => {
+      const ledger = { snapshot: () => ({ gpuMb: 5, arraysMb: 6, soundMb: 7, workerMb: 8, totalMb: 26 }), peak: () => ({ gpuMb: 9, arraysMb: 9, soundMb: 9, workerMb: 9, totalMb: 36 }) };
+
+      expect(pageMemory({}, {}, ledger)).toEqual({ held: { gpuMb: 5, arraysMb: 6, soundMb: 7, workerMb: 8, peakMb: 36 } });
+    });
+
     it('reads the memory from the browser where it gives it', () => {
       const mb = 1024 * 1024;
 

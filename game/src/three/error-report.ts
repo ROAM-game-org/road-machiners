@@ -8,6 +8,7 @@ import { noteError } from './crash';
 import { TurnFailure } from './travel';
 import { uiSize } from '../ui/ui-size';
 import type { FramePaceSummary, PaceSlice } from './frame-pace';
+import { memory, type MemorySnapshot } from '../memory-ledger';
 
 export type GraphicsFacts = { renderer: string; drawn: { width: number; height: number }; renderScale: number; autoScale: number; frames: FramePaceSummary; timeline: PaceSlice[] };
 
@@ -19,12 +20,15 @@ export type ReportContext = {
   host: 'web' | 'desktop';
   screen: { width: number; height: number; pixelRatio: number; uiSize: number };
   graphics: GraphicsFacts | null;
+  memory: HeldSnapshot;
   turn: number | null;
   log: string[];
   world: object | null;
   autosave: string | null;
   autosaveIsWorld: boolean;
 };
+
+export type HeldSnapshot = MemorySnapshot & { peakMb: number };
 
 export type ErrorReport = ReportContext & {
   error: { name: string; message: string; stack: string };
@@ -88,6 +92,7 @@ export class GameContext {
       language: document.documentElement.lang,
       host: desktopHost(window) === null ? 'web' as const : 'desktop' as const,
       graphics: this.graphicsFacts(),
+      memory: { ...memory.snapshot(), peakMb: memory.peak().totalMb },
       screen: { width: window.innerWidth, height: window.innerHeight, pixelRatio: window.devicePixelRatio, uiSize: uiSize().applied() },
     };
   }

@@ -16,15 +16,20 @@ function report(name: string, message: string, userAgent = CHROME) {
 const DIED = report('PageDied', 'The page of 2.1.0 died in play/new/starting-the-turn-worker with no unload. The next start came 28 s after the step began. The page last answered 28 s before it stopped. The longest gap between two answers was 2 s. Memory: 1840 of 4096 MB, device 8 GB.');
 const LEFT = report('StartLeft', 'The start of 2.1.0 was left in boot/menu/building-the-crest. It ended with page-hide 0 s into the step and never finished. The page last answered 4 s before it stopped. The longest gap between two answers was 3 s.', SAFARI);
 const DISCARDED = report('PageDiscarded', 'The browser discarded the page of 2.1.0 in boot/slot/building-the-tiles. The next start came 40 s after the step began.', FIREFOX);
+const HELD = report('PageDied', 'The page of 2.2.0 died in play/new/playing with no unload. The next start came 20 s after the step began. Held: 700 MB on the GPU, 300 MB in arrays, 150 MB of sound, 250 MB in the worker, peak 1500 MB. Memory: device 4 GB.', SAFARI);
 const OLD_CLOSED = report('BootUnfinished', 'The last start of 2.0.0 did not finish. It died in the step: building the first cells, started from: new. The page was closed or reloaded 6 s into the step. The page last answered 6 s before it stopped.');
 const OLD_HIDDEN = report('BootUnfinished', 'The last start of 2.0.0 did not finish. It died in the step: building the HUD, started from: menu. The page was hidden 2 s into the step and never came back to finish it.');
 const OLD_DIED = report('AfterBootDied', 'The game of 2.0.0 died after its start finished, in the step: starting the turn worker, started from: new. The page stopped with no unload; the next start came 30 s after the step began. The page last answered 70 s before it stopped. Memory: 2600 of 4096 MB, device 8 GB.');
 
 describe('reading one death from a report', () => {
   it('reads each new kind with its phase, step and engine', () => {
-    expect(readDeath(DIED)).toEqual({ kind: 'died', phase: 'play', step: 'starting the turn worker', engine: 'chromium', build: 'abc1234', beatAgeS: 28, memoryMb: 1840 });
-    expect(readDeath(LEFT)).toEqual({ kind: 'left', phase: 'boot', step: 'building the crest', engine: 'webkit', build: 'abc1234', beatAgeS: 4, memoryMb: null });
-    expect(readDeath(DISCARDED)).toEqual({ kind: 'discarded', phase: 'boot', step: 'building the tiles', engine: 'firefox', build: 'abc1234', beatAgeS: null, memoryMb: null });
+    expect(readDeath(DIED)).toEqual({ kind: 'died', phase: 'play', step: 'starting the turn worker', engine: 'chromium', build: 'abc1234', beatAgeS: 28, memoryMb: 1840, heldMb: null });
+    expect(readDeath(LEFT)).toEqual({ kind: 'left', phase: 'boot', step: 'building the crest', engine: 'webkit', build: 'abc1234', beatAgeS: 4, memoryMb: null, heldMb: null });
+    expect(readDeath(DISCARDED)).toEqual({ kind: 'discarded', phase: 'boot', step: 'building the tiles', engine: 'firefox', build: 'abc1234', beatAgeS: null, memoryMb: null, heldMb: null });
+  });
+
+  it('reads what the game held as the sum of its four categories', () => {
+    expect(readDeath(HELD)).toMatchObject({ kind: 'died', step: 'playing', heldMb: 1400, memoryMb: null });
   });
 
   it('sorts the old messages by how they ended', () => {
@@ -36,6 +41,16 @@ describe('reading one death from a report', () => {
   it('reads no death from other errors or player reports', () => {
     expect(readDeath(report('TypeError', 'x is undefined'))).toBeNull();
     expect(readDeath({ context: {}, kind: 'bug', text: 'my truck froze' })).toBeNull();
+  });
+});
+
+describe('the held census', () => {
+  it('buckets each death by what the game held, and counts reports with no line as no reading', () => {
+    const deaths = [HELD, DIED].map((r) => readDeath(r)!);
+    const small = { ...deaths[0], heldMb: 640 };
+    const huge = { ...deaths[0], heldMb: 2400 };
+
+    expect(censusOf([...deaths, small, huge], 0).at(-1)).toBe('held: 1000 to 1500 MB 1, no reading 1, under 1000 MB 1, over 2000 MB 1');
   });
 });
 
@@ -72,6 +87,7 @@ describe('the death census', () => {
       'build: abc1234 6',
       'last answer: under 10 s 2, unknown 2, 10 to 60 s 1, over 60 s 1',
       'memory: unknown 4, 1500 to 2000 MB 1, 2500 to 3000 MB 1',
+      'held: no reading 6',
     ]);
   });
 });

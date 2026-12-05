@@ -145,7 +145,3 @@ export class MemoryLedger {
 }
 
 export const memory = new MemoryLedger();
-
-export function memoryLine(held: { gpuMb: number; arraysMb: number; soundMb: number; workerMb: number; peakMb: number }): string {
-  return `Held: ${held.gpuMb} MB on the GPU, ${held.arraysMb} MB in arrays, ${held.soundMb} MB of sound, ${held.workerMb} MB in the worker, peak ${held.peakMb} MB.`;
-}

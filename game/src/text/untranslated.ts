@@ -127,6 +127,7 @@ export const UNTRANSLATED: readonly Untranslated[] = [
   { file: 'src/three/boot-marker.ts', text: '  of   MB', reason: CRASH_REPORT },
   { file: 'src/three/boot-marker.ts', text: 'device   GB', reason: CRASH_REPORT },
   { file: 'src/three/boot-marker.ts', text: 'Memory:  .', reason: CRASH_REPORT },
+  { file: 'src/three/boot-marker.ts', text: 'Held:   MB on the GPU,   MB in arrays,   MB of sound,   MB in the worker, peak   MB.', reason: CRASH_REPORT },
   { file: 'src/three/render/groundShader.ts', text: 'reading the ground looks', reason: CRASH_REPORT },
   { file: 'src/three/render/groundFields.ts', text: 'painting the road mask', reason: CRASH_REPORT },
   { file: 'src/three/render/groundFields.ts', text: 'building the ground tiles', reason: CRASH_REPORT },

@@ -20,6 +20,7 @@ export interface UnfinishedBoot {
   phase?: BootPhase;
   beatAt?: number;
   memory?: HeapMemory;
+  held?: HeldMemory;
   deviceGb?: number;
   gapMs?: number;
 }
@@ -29,8 +30,17 @@ export interface HeapMemory {
   limitMb: number;
 }
 
+export interface HeldMemory {
+  gpuMb: number;
+  arraysMb: number;
+  soundMb: number;
+  workerMb: number;
+  peakMb: number;
+}
+
 export interface PageMemory {
   memory?: HeapMemory;
+  held?: HeldMemory;
   deviceGb?: number;
 }
 
@@ -65,7 +75,7 @@ export function stepToken(mark: Pick<UnfinishedBoot, 'phase' | 'request'>, step:
 }
 
 function details(mark: UnfinishedBoot, now: number): (string | null)[] {
-  return [answeredLine(mark, now), gapLine(mark), memoryLine(mark)];
+  return [answeredLine(mark, now), gapLine(mark), heldLine(mark), memoryLine(mark)];
 }
 
 function sentences(parts: (string | null)[]): string {
@@ -108,6 +118,11 @@ function answeredLine(mark: UnfinishedBoot, now: number): string | null {
 
 function gapLine({ gapMs }: UnfinishedBoot): string | null {
   return gapMs === undefined ? null : `The longest gap between two answers was ${secondsBetween(0, gapMs)} s.`;
+}
+
+function heldLine({ held }: UnfinishedBoot): string | null {
+  if (!held) return null;
+  return `Held: ${held.gpuMb} MB on the GPU, ${held.arraysMb} MB in arrays, ${held.soundMb} MB of sound, ${held.workerMb} MB in the worker, peak ${held.peakMb} MB.`;
 }
 
 function memoryLine({ memory, deviceGb }: UnfinishedBoot): string | null {
@@ -169,6 +184,7 @@ const MARK_FIELDS: Record<string, (value: unknown) => boolean> = {
   phase: (value) => value === undefined || value === 'play',
   beatAt: (value) => optional(value, 'number'),
   memory: (value) => value === undefined || isHeapMemory(value),
+  held: (value) => value === undefined || isHeldMemory(value),
   deviceGb: (value) => optional(value, 'number'),
   gapMs: (value) => optional(value, 'number'),
 };
@@ -177,6 +193,14 @@ function isHeapMemory(value: unknown): value is HeapMemory {
   if (typeof value !== 'object' || value === null) return false;
   const memory = value as Record<string, unknown>;
   return typeof memory.usedMb === 'number' && typeof memory.limitMb === 'number';
+}
+
+const HELD_FIELDS = ['gpuMb', 'arraysMb', 'soundMb', 'workerMb', 'peakMb'] as const;
+
+function isHeldMemory(value: unknown): value is HeldMemory {
+  if (typeof value !== 'object' || value === null) return false;
+  const held = value as Record<string, unknown>;
+  return HELD_FIELDS.every((field) => typeof held[field] === 'number');
 }
 
 function isMark(value: unknown): value is Mark {
@@ -208,10 +232,14 @@ function settle(session: Storage, base: string, step: string, startedAt: number)
   store(session, base, { ...mark, settled: true });
 }
 
-function carried(mark: Mark | null): Pick<UnfinishedBoot, 'phase' | 'memory' | 'deviceGb'> {
+function carried(mark: Mark | null): Pick<UnfinishedBoot, 'phase' | 'memory' | 'held' | 'deviceGb'> {
   if (typeof mark !== 'object' || mark === null) return {};
-  const { phase, memory, deviceGb } = mark;
-  return { ...(phase && { phase }), ...(memory && { memory }), ...(deviceGb !== undefined && { deviceGb }) };
+  const { phase, memory, held, deviceGb } = mark;
+  return { ...(phase && { phase }), ...pageMemoryOf({ memory, held, deviceGb }) };
+}
+
+function pageMemoryOf({ memory, held, deviceGb }: PageMemory): PageMemory {
+  return { ...(memory && { memory }), ...(held && { held }), ...(deviceGb !== undefined && { deviceGb }) };
 }
 
 function gapUntil(mark: Mark | null, now: number): number {
@@ -220,10 +248,10 @@ function gapUntil(mark: Mark | null, now: number): number {
   return Math.max(mark.gapMs ?? 0, since);
 }
 
-export function markStep(session: Storage, base: string, step: string, request: string, version: string, now: number, nextTask: (run: () => void) => void): void {
+export function markStep(session: Storage, base: string, step: string, request: string, version: string, now: number, nextTask: (run: () => void) => void, held?: HeldMemory): void {
   const stored = read(session, base);
   const previous = previousOf(stored);
-  store(session, base, { step, request, version, startedAt: now, beatAt: now, gapMs: gapUntil(stored, now), settled: false, ...(previous && { previous }), ...carried(stored) });
+  store(session, base, { step, request, version, startedAt: now, beatAt: now, gapMs: gapUntil(stored, now), settled: false, ...(previous && { previous }), ...carried(stored), ...(held && { held }) });
   nextTask(() => settle(session, base, step, now));
 }
 
@@ -239,9 +267,19 @@ const MB = 1024 * 1024;
 
 export type DeviceReader = { deviceMemory?: number };
 
-export function pageMemory(perf: HeapReader, nav: DeviceReader): PageMemory {
+export type HeldReading = { gpuMb: number; arraysMb: number; soundMb: number; workerMb: number; totalMb: number };
+
+export type LedgerReader = { snapshot(): HeldReading; peak(): HeldReading };
+
+export function markMemory(ledger: LedgerReader): HeldMemory {
+  const { gpuMb, arraysMb, soundMb, workerMb } = ledger.snapshot();
+  return { gpuMb, arraysMb, soundMb, workerMb, peakMb: ledger.peak().totalMb };
+}
+
+export function pageMemory(perf: HeapReader, nav: DeviceReader, ledger?: LedgerReader): PageMemory {
   const heap = perf.memory;
   return {
+    ...(ledger && { held: markMemory(ledger) }),
     ...(heap && { memory: { usedMb: Math.round(heap.usedJSHeapSize / MB), limitMb: Math.round(heap.jsHeapSizeLimit / MB) } }),
     ...(nav.deviceMemory !== undefined && { deviceGb: nav.deviceMemory }),
   };

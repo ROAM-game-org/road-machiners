@@ -6,6 +6,7 @@ import type { DriveSnapshot } from '../phys/drive';
 import { ErrorReporter, GameContext, type ErrorReport } from './error-report';
 import { writeSave } from './save';
 import { memoryBackend, SaveSlots } from './save-db';
+import { memory } from '../memory-ledger';
 import { TurnFailure } from './travel';
 
 function makeSlots(): SaveSlots {
@@ -56,6 +57,21 @@ describe('error reports', () => {
     expect(report.log).toEqual(['Day 2 08:00 Sold scrap', 'Day 2 07:30 Arrived']);
     expect((report.world as { world: { turn: number } }).world.turn).toBe(44);
     expect((JSON.parse(report.autosave ?? '') as { world: { turn: number } }).world.turn).toBe(40);
+  });
+
+  it('says what the game held when it captured, with the peak', () => {
+    const { context } = reporter();
+    const kit = {};
+    memory.hold('test.report', 'sound', kit, 3 * 1024 * 1024);
+    try {
+      const held = context.capture().memory;
+
+      expect(held.top).toContainEqual({ owner: 'test.report', mb: 3 });
+      expect(held.soundMb).toBeGreaterThanOrEqual(3);
+      expect(held.peakMb).toBeGreaterThanOrEqual(held.totalMb);
+    } finally {
+      memory.release(kit);
+    }
   });
 
   it('names the web host, and the desktop host when the window carries the desktop bridge', () => {

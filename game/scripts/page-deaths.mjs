@@ -9,6 +9,12 @@ const TOKEN = /(?:died in|left in|page of \S+ in) (boot|play)\/[a-z]+\/(\S+?)(?:
 const OLD_STEP = /in the step: (.+?), started from:/;
 const LAST_ANSWER = /The page last answered (\d+) s before it stopped/;
 const MEMORY = /Memory: (\d+) of/;
+const HELD = /Held: (\d+) MB on the GPU, (\d+) MB in arrays, (\d+) MB of sound, (\d+) MB in the worker/;
+const HELD_BUCKETS = [
+  { under: 1000, label: 'under 1000 MB' },
+  { under: 1500, label: '1000 to 1500 MB' },
+  { under: 2000, label: '1500 to 2000 MB' },
+];
 
 function engineOf(userAgent) {
   if (/Firefox\//.test(userAgent)) return 'firefox';
@@ -20,6 +26,11 @@ function engineOf(userAgent) {
 function numberIn(message, pattern) {
   const found = message.match(pattern);
   return found ? Number(found[1]) : null;
+}
+
+function heldIn(message) {
+  const found = message.match(HELD);
+  return found ? found.slice(1, 5).reduce((sum, mb) => sum + Number(mb), 0) : null;
 }
 
 function newShape(name, message) {
@@ -40,7 +51,7 @@ function shapeOf(error) {
 
 function signsOf(report) {
   const message = String(report.error.message ?? '');
-  return { engine: engineOf(String(report.userAgent ?? '')), build: report.build ?? null, beatAgeS: numberIn(message, LAST_ANSWER), memoryMb: numberIn(message, MEMORY) };
+  return { engine: engineOf(String(report.userAgent ?? '')), build: report.build ?? null, beatAgeS: numberIn(message, LAST_ANSWER), memoryMb: numberIn(message, MEMORY), heldMb: heldIn(message) };
 }
 
 export function readDeath(report) {
@@ -60,6 +71,11 @@ function memoryBucket(mb) {
   return `${floor} to ${floor + 500} MB`;
 }
 
+function heldBucket(mb) {
+  if (mb === null) return 'no reading';
+  return HELD_BUCKETS.find((bucket) => mb < bucket.under)?.label ?? 'over 2000 MB';
+}
+
 function countLine(label, values) {
   const counts = new Map();
   for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
@@ -77,6 +93,7 @@ export function censusOf(deaths, unread) {
     countLine('build', deaths.map((death) => death.build ?? 'unknown')),
     countLine('last answer', deaths.map((death) => answerBucket(death.beatAgeS))),
     countLine('memory', deaths.map((death) => memoryBucket(death.memoryMb))),
+    countLine('held', deaths.map((death) => heldBucket(death.heldMb))),
   ];
 }
 
