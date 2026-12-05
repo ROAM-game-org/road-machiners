@@ -28,3 +28,8 @@ linux:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+
+publish:
+  provider: github
+  owner: ROAM-game-org
+  repo: road-machiners
