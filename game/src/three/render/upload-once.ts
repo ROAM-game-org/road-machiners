@@ -30,9 +30,19 @@ function holdCopy(texture: THREE.Texture, owner: string): void {
   if (copy && !heldAlready(copy)) memory.hold(`${owner}.copy`, 'arrays', copy, copyBytes(texture.image as HeldImage));
 }
 
+const uploadedVersion = new WeakMap<THREE.Texture, number>();
+
+export function isUploaded(texture: THREE.Texture): boolean {
+  const version = uploadedVersion.get(texture);
+  return version !== undefined && version === texture.version;
+}
+
 export function ownTexture<T extends THREE.Texture>(texture: T, owner: string): T {
   const target = targetOf(texture);
-  texture.onUpdate = () => gameTap()?.nameBound(owner, target);
+  texture.onUpdate = () => {
+    uploadedVersion.set(texture, texture.version);
+    gameTap()?.nameBound(owner, target);
+  };
   holdCopy(texture, owner);
   return texture;
 }
@@ -62,6 +72,17 @@ function dropCopy(texture: THREE.Texture): void {
   emptied.add(new WeakRef(texture));
 }
 
+export type Uploader = (texture: THREE.Texture) => void;
+
+let uploader: Uploader | null = null;
+
+export function installUploader(upload: Uploader): () => void {
+  uploader = upload;
+  return () => {
+    if (uploader === upload) uploader = null;
+  };
+}
+
 export function uploadOnce<T extends THREE.Texture>(texture: T, owner: string, refill: Refill): T {
   ownTexture(texture, owner);
   const name = texture.onUpdate;
@@ -71,6 +92,7 @@ export function uploadOnce<T extends THREE.Texture>(texture: T, owner: string, r
     name?.(texture);
     dropCopy(texture);
   };
+  uploader?.(texture);
   return texture;
 }
 
@@ -82,6 +104,9 @@ export function keepUntil<T extends THREE.Texture>(texture: T): T {
 export function releaseCopy(texture: THREE.Texture): void {
   if (!droppable.has(texture)) throw new Error('releaseCopy was given a texture that uploadOnce never saw');
   kept.delete(texture);
+  if (!uploader) return;
+  if (isUploaded(texture)) dropCopy(texture);
+  else uploader(texture);
 }
 
 function refillOne(ref: WeakRef<THREE.Texture>): void {

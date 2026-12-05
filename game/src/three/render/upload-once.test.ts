@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { memory } from '../../memory-ledger';
-import { keepUntil, ownTexture, refillCopies, releaseCopy, uploadOnce } from './upload-once';
+import { installUploader, isUploaded, keepUntil, ownTexture, refillCopies, releaseCopy, uploadOnce } from './upload-once';
 
 function ownerBytes(owner: string): number {
   return memory.ownerBytes().get(owner)?.bytes ?? 0;
@@ -82,5 +82,65 @@ describe('a texture uploaded once', () => {
 
     refillCopies();
     expect(texture.image.data).toBeNull();
+  });
+});
+
+function withUploader(run: (uploads: THREE.Texture[]) => void): void {
+  const uploads: THREE.Texture[] = [];
+  const uninstall = installUploader((texture) => {
+    uploads.push(texture);
+    uploaded(texture);
+  });
+  try {
+    run(uploads);
+  } finally {
+    uninstall();
+  }
+}
+
+describe('a texture uploaded once with an uploader installed', () => {
+  it('uploads in the call that builds it and drops its copy there', () => {
+    withUploader((uploads) => {
+      const texture = uploadOnce(new THREE.DataTexture(new Uint8Array(16), 2, 2), 'test.now', () => ({ data: new Uint8Array(16), width: 2, height: 2 }));
+
+      expect(uploads).toEqual([texture]);
+      expect(isUploaded(texture)).toBe(true);
+      expect(ownerBytes('test.now.copy')).toBe(0);
+    });
+  });
+
+  it('keeps a copy a later writer needs and drops it when released', () => {
+    withUploader((uploads) => {
+      const texture = uploadOnce(keepUntil(new THREE.DataTexture(new Uint8Array(16), 2, 2)), 'test.keptnow', () => ({ data: new Uint8Array(16), width: 2, height: 2 }));
+      expect(ownerBytes('test.keptnow.copy')).toBe(16);
+
+      releaseCopy(texture);
+
+      expect(uploads).toEqual([texture]);
+      expect(ownerBytes('test.keptnow.copy')).toBe(0);
+    });
+  });
+
+  it('uploads a released copy again when it changed since its upload', () => {
+    withUploader((uploads) => {
+      const texture = uploadOnce(keepUntil(new THREE.DataTexture(new Uint8Array(16), 2, 2)), 'test.changed', () => ({ data: new Uint8Array(16), width: 2, height: 2 }));
+      texture.needsUpdate = true;
+      expect(isUploaded(texture)).toBe(false);
+
+      releaseCopy(texture);
+
+      expect(uploads).toEqual([texture, texture]);
+      expect(ownerBytes('test.changed.copy')).toBe(0);
+    });
+  });
+
+  it('leaves the upload to the first frame once the uploader is gone', () => {
+    withUploader(() => undefined);
+
+    const texture = uploadOnce(new THREE.DataTexture(new Uint8Array(16), 2, 2), 'test.later', () => ({ data: new Uint8Array(16), width: 2, height: 2 }));
+
+    expect(isUploaded(texture)).toBe(false);
+    expect(ownerBytes('test.later.copy')).toBe(16);
+    uploaded(texture);
   });
 });

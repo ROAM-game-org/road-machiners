@@ -29,6 +29,7 @@ import { PlayClock } from './play-clock';
 import { CameraRig } from './render/camera';
 import { refreshShadows, VehicleLights } from './render/daylight';
 import { ShaderWarmup } from './shader-errors';
+import { isUploaded } from './render/upload-once';
 import type { WebGLSurface } from './webgl';
 
 export type SceneCore = {
@@ -148,7 +149,7 @@ export type FirstFrameHost = {
 };
 
 export function* firstFramePieces(textures: readonly NamedTexture[], host: FirstFrameHost): Generator<string, void> {
-  for (const [name, texture] of textures) {
+  for (const [name, texture] of textures.filter(([, texture]) => !isUploaded(texture))) {
     yield `uploading ${name}`;
     host.upload(texture);
   }

@@ -58,7 +58,7 @@ import { autosaveSlot, jumpToQuest, listSaves, questJumpOf, requestBoot, takeBoo
 import { GpuContext } from './gpu-context';
 import { gameGl, openWebGL } from './webgl';
 import { tapSurface } from './gl-tap';
-import { refillCopies } from './render/upload-once';
+import { installUploader, refillCopies } from './render/upload-once';
 import { MEMORY_CATEGORIES, memory } from '../memory-ledger';
 import { installMemoryTier, memoryTier } from './memory-tier';
 import { session } from '../session-budget';
@@ -376,6 +376,9 @@ const stepAndPaint = async (piece: string): Promise<void> => {
   stepBoot(piece);
   await boot.painted();
 };
+await stepAndPaint('building the renderer');
+const core = sceneCore(surface, gpu, element('game'));
+installUploader((texture) => core.renderer.initTexture(texture));
 let baking: GroundBaking | undefined;
 const drawn = await boot.track('ground', async () => {
   baking = startGroundBaker()(map.terrain, `${GAME_VERSION}|${map.hash}`, stepAndPaint);
@@ -390,8 +393,6 @@ radio.hear(world);
 const overlay = element('overlay');
 let building: Game;
 const game = await boot.track('scene', async () => {
-  await stepAndPaint('building the renderer');
-  const core = sceneCore(surface, gpu, element('game'));
   const views = await runStepped(worldViewPieces(world, { core, drawn, pinOutpost: () => building.screens.pinOutpost() }), stepAndPaint, paintSlice);
   await stepAndPaint('building the HUD');
   const built = new Game(world, { slots, runId, log, mapHash: world.mapHash, importSave: importer, savedLog: (): SavedLog => building.hud.savedLog() }, element('game'), overlay, soundPlayer, music, soundSettings, radio, core, gpu, travel, musicShelf, views);

@@ -16,6 +16,7 @@ import type { Terrain } from "../../sim/terrain";
 import { fieldTurns } from "./groundFieldTurns";
 import { sliced } from "./stepped";
 import { finishSteps } from "../../perf";
+import { memory } from "../../memory-ledger";
 import { keepUntil, ownTexture, releaseCopy, uploadOnce } from './upload-once';
 import { SURROUND_CELL_TILES, surroundTexture } from "./groundSurround";
 
@@ -39,16 +40,18 @@ const BLOCK_ROWS_PER_TASK = 32;
 export function* groundFieldPieces(newMask: () => PaintCanvas, t: Terrain, shelters: readonly Site[]) {
   yield "painting the road mask";
   const mask = paintedMask(newMask, t);
-  const roadMask = uploadOnce(maskTexture(mask), 'ground.roadMask', () => paintedMask(newMask, t).ctx.canvas);
+  const roadMask = uploadOnce(keepUntil(maskTexture(mask)), 'ground.roadMask', () => paintedMask(newMask, t).ctx.canvas);
   const pixel = S / mask.res / PIXEL_SPLIT;
-  yield "building the ground tiles";
-  const { tiles, materials } = tilesOf(t);
   yield "blending the ground surround";
+  const materials = materialsOf(t);
   const surround = uploadOnce(surroundTexture(materials, t.size), 'ground.surround', () => surroundTexture(materialsOf(t), t.size).image);
   yield "building the road field";
-  yield* sliced(roadBakeSteps(t));
+  holdBake(yield* sliced(roadBakeSteps(t)));
   const roadField = uploadOnce(roadFieldTexture(t), 'ground.roadField', () => roadFieldTexture(t).image);
   const roadWear = uploadOnce(yield* sliced(wearTextureSteps(mask, t)), 'ground.roadWear', () => finishSteps(wearTextureSteps(paintedMask(newMask, t), t)).image);
+  releaseCopy(roadMask);
+  yield "building the ground tiles";
+  const tiles = tileTexture(t, materials);
   const uniforms = {
     roadMask: { value: roadMask },
     roadDetail: { value: ownTexture(imageTexture(paintRoadDetail(), THREE.NearestFilter, THREE.SRGBColorSpace), 'ground.roadDetail') },
@@ -83,11 +86,6 @@ function paintedMask(newMask: () => PaintCanvas, t: Terrain): PaintCanvas {
 
 function materialsOf(t: Terrain): Uint8Array {
   return Uint8Array.from(shownLooks(t), (code) => MATERIAL_OF_LOOK[code]);
-}
-
-function tilesOf(t: Terrain): { tiles: ReturnType<typeof tileTexture>; materials: Uint8Array } {
-  const materials = materialsOf(t);
-  return { tiles: tileTexture(t, materials), materials };
 }
 
 function roadHoles(t: Terrain): RoadHole[] {
@@ -126,7 +124,7 @@ function filledTileImage(t: Terrain): { data: Uint8Array; width: number; height:
 
 function tileTexture(t: Terrain, materials: Uint8Array): { texture: THREE.DataArrayTexture; ready: { value: boolean }; filled: Promise<void> } {
   const data = tileData(t, materials);
-  const texture = keepUntil(uploadOnce(linear(new THREE.DataArrayTexture(data, t.size, t.size, TILE_LAYERS)), 'ground.tiles', () => filledTileImage(t)));
+  const texture = uploadOnce(keepUntil(linear(new THREE.DataArrayTexture(data, t.size, t.size, TILE_LAYERS))), 'ground.tiles', () => filledTileImage(t));
   const ready = { value: false };
   const filled = fillBlocksLater(materials, t.size, texture, ready);
   filled.catch(() => undefined);
@@ -226,6 +224,21 @@ type RoadBake = { runs: RoadRun[]; surface: RoadSurface; corners: CornerField; s
 
 const bakes = new WeakMap<Terrain, RoadBake>();
 
+function bakeBytes(bake: RoadBake): number {
+  const { union, along, across, owner } = bake.corners;
+  return union.byteLength + along.byteLength + across.byteLength + owner.byteLength + bake.seams.distance.byteLength;
+}
+
+function holdBake(bake: RoadBake): void {
+  if (!memory.isHeld(bake)) memory.hold('ground.roadBake', 'arrays', bake, bakeBytes(bake));
+}
+
+function forgetBake(t: Terrain): void {
+  const bake = bakes.get(t);
+  if (bake && memory.isHeld(bake)) memory.release(bake);
+  bakes.delete(t);
+}
+
 export function roadBakeOf(t: Terrain): RoadBake {
   return finishSteps(roadBakeSteps(t));
 }
@@ -282,7 +295,7 @@ function* wearTextureSteps(mask: PaintCanvas, t: Terrain): Generator<void, THREE
   const seed = t.atlas.kind === "highway" ? t.atlas.seed : ICARUS_WEAR_SEED;
   const { runs, surface, seams } = roadBakeOf(t);
   const pixels = yield* paintRoadWearSteps(mask, runs, surface, seams, seed);
-  bakes.delete(t);
+  forgetBake(t);
   return linear(new THREE.DataTexture(pixels, mask.size, mask.size, THREE.RGBAFormat));
 }
 
