@@ -1,5 +1,5 @@
-import { DEATH, healthVerdict, hostFreeMb, ledgerSampler, ledgerTable, ledgerVerdict, overrunVerdict, peakStep, PHONE_SHAPES, playOneRun } from './page-health.mjs';
-import { readMemoryBudgets } from './memory-budgets.mjs';
+import { DEATH, healthVerdict, hostFreeMb, ledgerSampler, ledgerTable, peakStep, PHONE_SHAPES, playOneRun, sessionVerdict } from './page-health.mjs';
+import { readSessionShape } from './memory-budgets.mjs';
 import { buildGame, startPreview } from './served-build.mjs';
 
 const PHONE_DIST = 'tmp/phone-dist';
@@ -21,7 +21,7 @@ function tierWitness() {
   return { read, by: () => (device ? 'the device' : 'the address') };
 }
 
-async function playShape(url, shape, budgets, log) {
+async function playShape(url, shape, session, log) {
   const ledger = ledgerSampler();
   const tier = tierWitness();
   const sample = async (page) => {
@@ -31,25 +31,24 @@ async function playShape(url, shape, budgets, log) {
   const run = await playOneRun('webkit', url, { shape, sample });
   log(shapeLine(shape, run, tier.by()));
   log(`phone ${shape} ledger peaks from ${ledger.count()} readings:\n${ledgerTable(ledger.peaks()).join('\n')}`);
-  const health = healthVerdict({ ...run, engine: 'webkit', hostFreeMb: hostFreeMb(), budgetMb: Infinity }, { longTaskMs: Infinity }, { gateLongTask: false });
+  const health = healthVerdict({ ...run, engine: 'webkit', hostFreeMb: hostFreeMb() }, session, { gateLongTask: false });
   log(health.notes.join('\n'));
-  const noReading = ledger.count() === 0 ? ['the ledger gave no reading, so the probe is missing from the build'] : [];
-  return [...health.lines, ...noReading, ...ledgerVerdict(ledger.peaks(), budgets), ...overrunVerdict(ledger.overruns())].map((line) => `phone ${shape}: ${line}`);
+  return [...health.lines, ...sessionVerdict(ledger, session)].map((line) => `phone ${shape}: ${line}`);
 }
 
-async function playShapes(url, budgets, log) {
+async function playShapes(url, session, log) {
   const lines = [];
-  for (const shape of Object.keys(PHONE_SHAPES)) lines.push(...(await playShape(url, shape, budgets, log)));
+  for (const shape of Object.keys(PHONE_SHAPES)) lines.push(...(await playShape(url, shape, session, log)));
   return lines;
 }
 
 export async function phonePass(log) {
   const startedAt = Date.now();
   buildGame(PHONE_DIST);
-  const budgets = readMemoryBudgets(PHONE_DIST, 'handheld');
+  const session = readSessionShape(PHONE_DIST, 'handheld');
   const preview = await startPreview(PHONE_DIST, { stdio: 'ignore' });
   try {
-    const lines = await playShapes(`${preview.url}${PHONE_QUERY}`, budgets, log);
+    const lines = await playShapes(`${preview.url}${PHONE_QUERY}`, session, log);
     const seconds = Math.round((Date.now() - startedAt) / 1000);
     log(`phone pass took ${seconds} s with the build`);
     if (seconds > PHONE_PASS_LIMIT_S) lines.push(`${DEATH.hang}: the phone pass took ${seconds} s, over its ${PHONE_PASS_LIMIT_S} s limit`);

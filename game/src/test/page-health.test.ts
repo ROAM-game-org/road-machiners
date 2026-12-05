@@ -1,6 +1,12 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { coverageVerdict, DEATH, healthVerdict, ledgerPeaks, ledgerVerdict, overrunVerdict, ownProcesses, peakStep, PHONE_SHAPES, readBudget, stepSamplesOf, tabVerdict } from '../../scripts/page-health.mjs';
+import { readSessionShape } from '../../scripts/memory-budgets.mjs';
+import { coverageVerdict, DEATH, healthVerdict, ledgerPeaks, ledgerVerdict, overrunVerdict, ownProcesses, peakStep, PHONE_SHAPES, sessionVerdict, stepSamplesOf, tabVerdict, type LedgerSampler, type LedgerSnapshot, type Overrun } from '../../scripts/page-health.mjs';
+import { sourceSessionShape, tierOfUrl } from '../../scripts/session-shape.mjs';
+import { SESSION_SHAPES } from '../data/perf';
 
 function thread(url: string, heapMb: number, buffersMb: number) {
   return { url, heapMb, buffersMb };
@@ -17,28 +23,29 @@ describe('tabVerdict', () => {
     expect(verdict.lines).toContain('  turn-worker.ts: heap 250 MB, buffers 150 MB');
   });
 
-  it('fails on the largest sample over the budget and names it', () => {
+  it('fails on the largest sample over the heap allowance and names it apart from the readings', () => {
     const verdict = tabVerdict([
       { when: 'after the first frame', threads: [page] },
       { when: 'after 4 turns', threads: [page, turnWorker, turnWorker] },
     ], 1500);
     expect(verdict.ok).toBe(false);
-    expect(verdict.lines.at(-1)).toBe('tab memory peak 1600 MB is over the 1500 MB budget');
+    expect(verdict.over).toEqual(['tab memory peak 1600 MB of heap and buffers is over the 1500 MB heapMb of the session shape']);
+    expect(verdict.lines.join('\n')).not.toContain('heapMb');
   });
 
-  it('passes a tab at its budget', () => {
-    expect(tabVerdict([{ when: 'after 4 turns', threads: [page, turnWorker] }], 1200).ok).toBe(true);
+  it('passes a tab at its heap allowance', () => {
+    expect(tabVerdict([{ when: 'after 4 turns', threads: [page, turnWorker] }], 1200)).toMatchObject({ ok: true, over: [] });
   });
 });
 
 const LIMITS = { longTaskMs: 4000 };
 
 function run(change: Partial<Parameters<typeof healthVerdict>[0]> = {}) {
-  return { engine: 'chromium' as const, deaths: [], lastMb: 900, hostFreeMb: 3000, longestTaskMs: 300, peakMb: 1100, budgetMb: 1188, ...change };
+  return { engine: 'chromium' as const, deaths: [], lastMb: 900, hostFreeMb: 3000, longestTaskMs: 300, ...change };
 }
 
 describe('healthVerdict', () => {
-  it('passes a run with no death, within its budget and with short tasks', () => {
+  it('passes a run with no death and with short tasks', () => {
     expect(healthVerdict(run(), LIMITS, { gateLongTask: true })).toEqual({ ok: true, lines: [], notes: ['chromium longest main-thread task 300 ms, page process 900 MB, host free 3000 MB'] });
   });
 
@@ -46,11 +53,6 @@ describe('healthVerdict', () => {
     const verdict = healthVerdict(run({ deaths: [{ kind, at: 0, detail: 'in turn 3', mb: 1500 }] }), LIMITS, { gateLongTask: false });
     expect(verdict.ok).toBe(false);
     expect(verdict.lines).toEqual([`${kind}: in turn 3 (chromium, page process 1500 MB, host free 3000 MB)`]);
-  });
-
-  it('fails a tab over its budget', () => {
-    const verdict = healthVerdict(run({ engine: 'webkit', peakMb: 3200, budgetMb: 3011 }), LIMITS, { gateLongTask: false });
-    expect(verdict.lines).toEqual(['tab memory: webkit peak 3200 MB is over the 3011 MB budget (webkit, page process 900 MB, host free 3000 MB)']);
   });
 
   it('fails a long task only where the frame rate is gated, and prints it everywhere', () => {
@@ -73,13 +75,27 @@ describe('ownProcesses', () => {
   });
 });
 
-describe('boot-memory', () => {
-  it('reads a positive budget for every gate', () => {
-    const budget = readBudget();
-    for (const key of ['bootMb', 'runMb', 'chromiumRunMb', 'tabMb', 'longTaskMs', 'untrackedMb'] as const) expect(budget[key]).toBeGreaterThan(0);
+describe('the session shape in the scripts', () => {
+  it('reads the shape a build wrote for its tier', () => {
+    const dist = mkdtempSync(join(tmpdir(), 'session-shape-'));
+    try {
+      writeFileSync(join(dist, 'memory-budgets.json'), JSON.stringify(SESSION_SHAPES));
+
+      expect(readSessionShape(dist, 'handheld')).toEqual(JSON.parse(JSON.stringify(SESSION_SHAPES.handheld)));
+      expect(() => readSessionShape(dist, 'tablet')).toThrow('has no tablet session shape; it has desktop, handheld');
+    } finally {
+      rmSync(dist, { recursive: true });
+    }
   });
 
-  it('loads, parses its arguments and reads its budgets without a browser', () => {
+  it('reads the source shape of the tier an address asks for', () => {
+    expect(sourceSessionShape(tierOfUrl('http://localhost:4173/?probe&tier=handheld'))).toBe(SESSION_SHAPES.handheld);
+    expect(sourceSessionShape(tierOfUrl('http://localhost:5173/'))).toBe(SESSION_SHAPES.desktop);
+  });
+});
+
+describe('boot-memory', () => {
+  it('loads, parses its arguments and reads its session shape without a browser', () => {
     const run = spawnSync(process.execPath, ['scripts/boot-memory.mjs', '--check'], { encoding: 'utf8' });
     expect(run.stderr).toBe('');
     expect(run.status).toBe(0);
@@ -136,6 +152,25 @@ describe('overrunVerdict', () => {
 
   it('passes a run with no overrun', () => {
     expect(overrunVerdict([])).toEqual([]);
+  });
+});
+
+function sampler(snapshots: LedgerSnapshot[], overruns: Overrun[]): LedgerSampler {
+  return { sample: async () => {}, peaks: () => ledgerPeaks(snapshots), count: () => snapshots.length, overruns: () => overruns };
+}
+
+describe('sessionVerdict', () => {
+  it('fails each category over the shape and each overrun, by owner', () => {
+    const lines = sessionVerdict(sampler([snapshot(200, 260, [{ owner: 'ground.tiles', mb: 120 }])], [{ kind: 'undeclared', owner: 'ground.mystery', mb: 2, mark: 'running' }]), SESSION_SHAPES.handheld);
+
+    expect(lines).toEqual([
+      'arrays peak 260 MB over its 250 MB budget; top ground.tiles 120',
+      'memory overrun: ground.mystery holds 2 MB with no share in MEMORY_SHARES, at "running"',
+    ]);
+  });
+
+  it('fails a run the ledger never read', () => {
+    expect(sessionVerdict(sampler([], []), SESSION_SHAPES.handheld)).toEqual(['the ledger gave no reading, so the probe is missing from the build']);
   });
 });
 

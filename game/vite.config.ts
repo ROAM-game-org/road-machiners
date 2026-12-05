@@ -40,12 +40,11 @@ function itchUpload(): Plugin {
 }
 
 function memoryBudgets(): Plugin {
-  const budgets = Object.fromEntries(Object.entries(SESSION_SHAPES).map(([tier, shape]) => [tier, shape.budgetsMb]))
   return {
     name: 'memory-budgets',
     apply: 'build',
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'memory-budgets.json', source: JSON.stringify(budgets) })
+      this.emitFile({ type: 'asset', fileName: 'memory-budgets.json', source: JSON.stringify(SESSION_SHAPES) })
     },
   }
 }

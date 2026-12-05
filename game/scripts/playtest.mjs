@@ -6,7 +6,8 @@ import { checkHighwayNightInSoftware, checkNightGround, collectGarbage, NIGHT_TU
 import { checkHardenedFirefox } from './firefox-floor.mjs';
 import { playUrl } from './game-url.mjs';
 import { watchStalls } from './stall-watch.mjs';
-import { coverageVerdict, DEATH, healthVerdict, hostFreeMb, ledgerReading, noteStop, overrunReading, overrunVerdict, readBudget, tabVerdict, threadMemory, watchPage } from './page-health.mjs';
+import { coverageVerdict, DEATH, healthVerdict, hostFreeMb, ledgerReading, noteStop, overrunReading, overrunVerdict, tabVerdict, threadMemory, watchPage } from './page-health.mjs';
+import { sourceSessionShape } from './session-shape.mjs';
 import { phonePass } from './phone-pass.mjs';
 
 const stallWatch = watchStalls('The playtest', process.env);
@@ -35,7 +36,7 @@ const TURN_LIMIT_MS = timeoutsOff ? 0 : software ? 180000 : 10000;
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const DEFAULT_LIMIT_MS = timeoutsOff ? 0 : Math.max(30000, TURN_LIMIT_MS);
 page.setDefaultTimeout(DEFAULT_LIMIT_MS);
-const budget = readBudget();
+const shape = sourceSessionShape('desktop');
 const watch = await watchPage(page, 'chromium');
 let waiting = { what: 'the page to open', limitMs: DEFAULT_LIMIT_MS };
 const waitFor = (what, limitMs = DEFAULT_LIMIT_MS) => { waiting = { what, limitMs }; };
@@ -45,10 +46,10 @@ const fail = async (lines) => {
   console.error(`FAIL\n${lines.join('\n')}`);
   process.exit(1);
 };
-const chromiumVerdict = (tab) => healthVerdict({ engine: 'chromium', deaths: watch.deaths(), lastMb: watch.lastMb(), hostFreeMb: hostFreeMb(), longestTaskMs: watch.longestTaskMs(), peakMb: tab.peakMb, budgetMb: budget.tabMb }, budget, { gateLongTask: fpsGate });
+const chromiumVerdict = () => healthVerdict({ engine: 'chromium', deaths: watch.deaths(), lastMb: watch.lastMb(), hostFreeMb: hostFreeMb(), longestTaskMs: watch.longestTaskMs() }, shape, { gateLongTask: fpsGate });
 const failOnStop = async (cause) => {
   noteStop(watch, cause, waiting);
-  await fail(chromiumVerdict({ peakMb: 0 }).lines);
+  await fail(chromiumVerdict().lines);
 };
 process.on('uncaughtException', failOnStop);
 process.on('unhandledRejection', failOnStop);
@@ -69,7 +70,7 @@ const coverageLines = [];
 let overrunLines = [];
 const sampleMemory = async (when) => {
   const threads = await threadMemory(page);
-  const coverage = coverageVerdict({ threads, ...(await ledgerReading(page)) }, budget.untrackedMb);
+  const coverage = coverageVerdict({ threads, ...(await ledgerReading(page)) }, shape.untrackedMb);
   console.log(`ledger coverage ${when}: ${coverage.untrackedMb} MB of array buffers outside the ledger`);
   coverageLines.push(...coverage.lines.map((line) => `${line} ${when}`));
   overrunLines = overrunVerdict(await overrunReading(page));
@@ -205,7 +206,7 @@ for (let i = 0; i < turns; i++) {
 waitFor('the tab memory after the turns');
 await page.screenshot({ path: '.playtest/end.png' });
 memorySamples.push(await sampleMemory(`after ${turns} turns`));
-const memory = tabVerdict(memorySamples, budget.tabMb);
+const memory = tabVerdict(memorySamples, shape.heapMb);
 console.log(memory.lines.join('\n'));
 
 const logLeaks = await page.evaluate(() => {
@@ -259,11 +260,12 @@ const english = await reload();
 if (english.lang !== 'en' || CYRILLIC.test(english.menu) || english.hud.some((label) => CYRILLIC.test(label)) || (await pressedLanguage()) !== 'en') languageProblems.push(`English did not stay after a reload: ${JSON.stringify(english)}`);
 await checkNoStrayControl('after the reload');
 if (state.crashed) watch.note(DEATH.crashScreen, 'the crash screen showed after the turns');
-const chromiumHealth = chromiumVerdict(memory);
+const chromiumHealth = chromiumVerdict();
 console.log(chromiumHealth.notes.join('\n'));
 watch.stop();
 await browser.close();
-if (!chromiumHealth.ok || coverageLines.length > 0 || overrunLines.length > 0) await fail([...chromiumHealth.lines, ...coverageLines, ...overrunLines]);
+const tabLines = [...chromiumHealth.lines, ...memory.over, ...coverageLines, ...overrunLines];
+if (tabLines.length > 0) await fail(tabLines);
 process.off('uncaughtException', failOnStop);
 process.off('unhandledRejection', failOnStop);
 progress('the phone pass starts');

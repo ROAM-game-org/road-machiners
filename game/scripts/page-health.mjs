@@ -13,10 +13,6 @@ export const PROCESS = {
   chromium: /chrom/i,
 };
 
-export function readBudget() {
-  return JSON.parse(readFileSync(new URL('./boot-memory-budget.json', import.meta.url), 'utf8'));
-}
-
 const LEDGER_CATEGORIES = ['gpu', 'arrays', 'sound', 'worker'];
 
 function categoryPeak(snapshots, category) {
@@ -72,6 +68,11 @@ export async function ledgerReading(page) {
     const roam = window.__ROAM__;
     return { ledger: { ...roam.memory.snapshot(), bufferMb: roam.memory.bufferMb() }, textures: { ledger: roam.memory.textures(), three: roam.renderer.info.memory.textures } };
   });
+}
+
+export function sessionVerdict(ledger, shape) {
+  const noReading = ledger.count() === 0 ? ['the ledger gave no reading, so the probe is missing from the build'] : [];
+  return [...noReading, ...ledgerVerdict(ledger.peaks(), shape.budgetsMb), ...overrunVerdict(ledger.overruns())];
 }
 
 export function ledgerSampler() {
@@ -209,7 +210,7 @@ function threadName(url) {
   return path.slice(path.lastIndexOf('/') + 1) || path;
 }
 
-export function tabVerdict(samples, budgetMb) {
+export function tabVerdict(samples, heapMb) {
   const lines = [];
   let peakMb = 0;
   for (const { when, threads } of samples) {
@@ -218,9 +219,8 @@ export function tabVerdict(samples, budgetMb) {
     lines.push(`tab memory ${when}: ${Math.round(totalMb)} MB in ${threads.length} threads`);
     for (const t of threads) lines.push(`  ${threadName(t.url)}: heap ${Math.round(t.heapMb)} MB, buffers ${Math.round(t.buffersMb)} MB`);
   }
-  const ok = peakMb <= budgetMb;
-  if (!ok) lines.push(`tab memory peak ${Math.round(peakMb)} MB is over the ${budgetMb} MB budget`);
-  return { ok, peakMb: Math.round(peakMb), lines };
+  const over = peakMb > heapMb ? [`tab memory peak ${Math.round(peakMb)} MB of heap and buffers is over the ${heapMb} MB heapMb of the session shape`] : [];
+  return { ok: over.length === 0, peakMb: Math.round(peakMb), lines, over };
 }
 
 export const DEATH = {
@@ -313,17 +313,11 @@ function where(engine, mb, freeMb) {
   return `${engine}, page process ${mb} MB, host free ${freeMb} MB`;
 }
 
-function peakStepText(run) {
-  const top = run.stepPeaks ? peakStep(run.stepPeaks) : null;
-  return top ? ` in "${top.step}"` : '';
-}
-
-export function healthVerdict(run, limits, { gateLongTask }) {
+export function healthVerdict(run, shape, { gateLongTask }) {
   const lines = run.deaths.map((death) => `${death.kind}: ${death.detail} (${where(run.engine, death.mb, run.hostFreeMb)})`);
   const at = `(${where(run.engine, run.lastMb, run.hostFreeMb)})`;
-  if (run.peakMb > run.budgetMb) lines.push(`tab memory: ${run.engine} peak ${run.peakMb} MB${peakStepText(run)} is over the ${run.budgetMb} MB budget ${at}`);
-  const longTask = run.longestTaskMs !== null && run.longestTaskMs > limits.longTaskMs;
-  if (gateLongTask && longTask) lines.push(`long task: the longest main-thread task took ${run.longestTaskMs} ms, over the ${limits.longTaskMs} ms limit ${at}`);
+  const longTask = run.longestTaskMs !== null && run.longestTaskMs > shape.longTaskMs;
+  if (gateLongTask && longTask) lines.push(`long task: the longest main-thread task took ${run.longestTaskMs} ms, over the ${shape.longTaskMs} ms limit ${at}`);
   const task = run.longestTaskMs === null ? `${run.engine} measures no long tasks` : `${run.engine} longest main-thread task ${run.longestTaskMs} ms`;
   return { ok: lines.length === 0, lines, notes: [`${task}, ${where(run.engine, run.lastMb, run.hostFreeMb).slice(run.engine.length + 2)}`] };
 }
