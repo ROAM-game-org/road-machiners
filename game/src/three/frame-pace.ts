@@ -2,6 +2,7 @@ import type { WebGLRenderer } from 'three';
 import { PERF } from '../data/perf';
 import { followRenderScale } from '../ui/camera-setting';
 import { rendererOf } from './webgl';
+import { sessionShape } from './memory-tier';
 
 export const PACE_FRAMES = 600;
 export const PACE_SLICE_MS = 10_000;
@@ -224,6 +225,10 @@ export class AutoScale {
   }
 }
 
+export function cappedPixelRatio(deviceRatio: number, cap: number): number {
+  return Math.min(deviceRatio, cap);
+}
+
 export class RenderScaler {
   private readonly auto = new AutoScale();
   private readonly gl: WebGL2RenderingContext;
@@ -240,7 +245,7 @@ export class RenderScaler {
   constructor(renderer: WebGLRenderer, refit: () => void, context: { onLost(fn: () => void): void; onRestored(fn: () => void): void }) {
     this.gl = renderer.getContext() as WebGL2RenderingContext;
     this.refit = refit;
-    this.rescale = followRenderScale(renderer, () => window.devicePixelRatio * this.auto.factor(), refit);
+    this.rescale = followRenderScale(renderer, () => cappedPixelRatio(window.devicePixelRatio, sessionShape().pixelRatioCap) * this.auto.factor(), refit);
     this.clock = new GpuTimer(this.gl, timerAnswers(rendererOf(this.gl)));
     context.onLost(() => this.forgetClock());
     context.onRestored(() => {

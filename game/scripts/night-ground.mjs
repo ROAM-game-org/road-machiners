@@ -172,6 +172,7 @@ const loseContext = (page) =>
   page.evaluate(() => {
     const gl = window.__ROAM__.renderer.getContext();
     window.__loseContext = gl.getExtension('WEBGL_lose_context');
+    window.__expectedContextLosses = (window.__expectedContextLosses ?? 0) + 1;
     window.__loseContext.loseContext();
     return gl.isContextLost();
   });
@@ -197,7 +198,7 @@ const loseAndRestore = async (page, mode, shot, check, problems) => {
   for (const e of errors) problems.push(`${mode} after a restored context: page error ${e.split('\n')[0]}`);
 };
 
-export async function checkNightGround(page, { mode, shot, bootLimitMs, turnLimitMs, nightTurns }) {
+export async function checkNightGround(page, { mode, shot, bootLimitMs, turnLimitMs, nightTurns, atNight = async () => {} }) {
   const problems = [];
   const check = async (step) => {
     await settle(page);
@@ -216,6 +217,7 @@ export async function checkNightGround(page, { mode, shot, bootLimitMs, turnLimi
     await playNightTurns(page, nightTurns, turnLimitMs);
     await check('night turns');
   }
+  await atNight();
   await loseAndRestore(page, mode, shot, check, problems);
   await page.screenshot({ path: shot.replace(/\.png$/, '-restored.png') });
   await reloadPage(page);
@@ -226,22 +228,7 @@ export async function checkNightGround(page, { mode, shot, bootLimitMs, turnLimi
   return problems;
 }
 
-const HIGHWAY_ATTEMPTS = 6;
-const HIGHWAY_PAUSE_MS = 30000;
-const CRASHED = /crashed|boot screen stayed up/;
-
-export async function checkHighwayNightInSoftware(url, options) {
-  let problems = [];
-  for (let attempt = 1; attempt <= HIGHWAY_ATTEMPTS; attempt++) {
-    problems = await tryHighwayNightInSoftware(url, options);
-    if (!problems.some((p) => CRASHED.test(p))) return problems;
-    console.log(`The software browser crashed in Chaos Highway on attempt ${attempt}.`);
-    await new Promise((done) => setTimeout(done, HIGHWAY_PAUSE_MS * attempt));
-  }
-  return problems;
-}
-
-async function tryHighwayNightInSoftware(url, { shot, bootLimitMs }) {
+export async function checkHighwayNightInSoftware(url, { shot, bootLimitMs }) {
   const { browser } = await launchSoftwareChromium(chromium);
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   if (bootLimitMs === 0) page.setDefaultTimeout(0);

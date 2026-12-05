@@ -2,7 +2,7 @@
 import { prototypeFightFromSearch } from './prototype-fight';
 import { filesOf, formatSupport, recoverBank, reportFailures, SoundBank, startBank, type BankOptions, type LoadedBank } from '../audio/bank';
 import { Mixer } from '../audio/mixer';
-import { bankTrackLoader, MusicShelf } from '../audio/music-shelf';
+import { bankTrackLoader, MusicShelf, NO_MUSIC_SHELF } from '../audio/music-shelf';
 import { SoundPlayer } from '../audio/player';
 import { CONFIG, ERROR_REPORT_URL, FEEDBACK_URL, GAME_VERSION, PLAY_EASE, SFX_BYTES } from '../config';
 import { driveSnapshotOf } from '../phys/turn';
@@ -11,9 +11,11 @@ import { Travel } from './travel';
 import { afterBoot, startTurnWorker } from './turn-worker-start';
 import { BANK, BOOT_SOUNDS, CONTROL_CUES, MIX, MUSIC_SOUNDS, SOUNDS } from '../data/sounds';
 import { installControlSounds } from '../ui/control-sound';
-import { bankKitLoader, CombatMusic } from './combat-music';
+import { bankKitLoader, CombatMusic, NO_COMBAT_MUSIC, type CombatScore } from './combat-music';
 import { startKit } from '../data/start';
 import { PHYSICS } from '../data/physics';
+import type { MemoryTierId } from '../data/perf';
+import { REGION } from '../data/region';
 import { initPhysics } from '../phys/drive';
 import { perfSnapshot, resetPerf } from '../perf';
 import { fetchMap } from './map-file';
@@ -47,7 +49,7 @@ import { mountLookMenu } from './render/inkMenu';
 import { SoundSettings } from '../ui/sound';
 import { RadioPanel, RadioStation } from '../ui/radio';
 import { bootStep, installCrashScreen, keepRunningOnErrors, noteError, onBootStopped, onEveryError, onReport, reloadPage, reportError } from './crash';
-import { BootUnfinished, clearMark, markStep, markWaiting, takeUnfinished, watchBootEnd } from './boot-marker';
+import { beat, BEAT_MS, clearMark, type ShapeMark, type DeviceReader, type HeapReader, markPlaying, markStep, markMemory, markWaiting, pageMemory, slowStartOf, startUnfinished, takeUnfinished, unfinishedReport, wasDiscarded, watchBootEnd, watchBootFrames } from './boot-marker';
 import { AssetUnreachable } from '../fetch-asset';
 import { ErrorReporter, gameContext } from './error-report';
 import { Game } from './game';
@@ -57,8 +59,15 @@ import { RunLog } from './run-log';
 import { autosaveSlot, jumpToQuest, listSaves, questJumpOf, requestBoot, takeBootRequest, type BootRequest, type LegacyAutosave, type NewRequest, type QuestJump, type SlotId } from './save-slots';
 import { GpuContext } from './gpu-context';
 import { gameGl, openWebGL } from './webgl';
+import { tapSurface } from './gl-tap';
+import { installUploader, refillCopies } from './render/upload-once';
+import { MEMORY_CATEGORIES, memory } from '../memory-ledger';
+import { deviceClass, installMemoryTier, recordShapeDeath } from './memory-tier';
+import { reportStartOf, startShape, steppedDownOf } from './start-shape';
+import { FrameGaps, session } from '../session-budget';
+import { declaredShapeMb, sessionUnits } from './session-units';
 import { followInterfaceBlur } from '../ui/graphics-options';
-import { contextAntialias, installGraphicsSettings } from '../ui/graphics-settings';
+import { contextAntialias, graphics, installGraphicsSettings } from '../ui/graphics-settings';
 import { carriedSave, rescueSave } from './save-rescue';
 import { loadModels, paintSurfaceMasks, type ModelFailure } from './render/models';
 import { startGroundBaker, type GroundBaking } from './ground-off-thread';
@@ -100,7 +109,7 @@ async function startSlot(menu = false): Promise<SlotId | NewRequest | null> {
   const saves = listSaves(slots, CONFIG.saveSlots);
   if (urlPlay() && !menu) return saves[0]?.slot ?? null;
   waitOnPlayer();
-  const chosen = await boot.aside(() => chooseStart(saves, newGameActions, soundSettings, importer, unfinishedBoot !== null));
+  const chosen = await boot.aside(() => chooseStart(saves, newGameActions, soundSettings, importer, startUnfinished(unfinishedBoot)));
   stepBoot('loading the save');
   return chosen;
 }
@@ -243,18 +252,30 @@ const questJump = import.meta.env.DEV ? questJumpOf(window.location.search) : nu
 const saveKey = questJump ? `${SAVE_KEY}-quest-view` : SAVE_KEY;
 const unfinishedBoot = takeUnfinished(window.sessionStorage, saveKey);
 watchBootEnd(window, document, window.sessionStorage, saveKey, Date.now);
+const frameGaps = new FrameGaps();
+let bootStepName = 'starting the page';
+const bootFrames = watchBootFrames(frameGaps, () => bootStepName, {
+  requestAnimationFrame: (run) => window.requestAnimationFrame(run),
+  visible: () => document.visibilityState === 'visible',
+  onHidden: (run) => document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && run()),
+}, () => performance.now());
+const heartbeat = setInterval(() => beat(window.sessionStorage, saveKey, Date.now(), pageMemory(performance as HeapReader, navigator as DeviceReader, memory, session), frameGaps.longest()?.ms), BEAT_MS);
 let bootRequestKind = 'menu';
 let movedSlots = new Map<LegacyAutosave, SlotId>();
 let bootStopped = false;
+let shapeMark: ShapeMark | undefined;
 function stepBoot(name: string): void {
   bootStep(name);
-  if (!bootStopped) markStep(window.sessionStorage, saveKey, name, bootRequestKind, GAME_VERSION, Date.now(), (run) => void setTimeout(run));
+  bootStepName = name;
+  session.mark(name);
+  if (!bootStopped) markStep(window.sessionStorage, saveKey, name, bootRequestKind, GAME_VERSION, Date.now(), (run) => void setTimeout(run), markMemory(memory, session), frameGaps.longest()?.ms, shapeMark);
 }
 function waitOnPlayer(): void {
   markWaiting(window.sessionStorage, saveKey);
 }
 function endMark(): void {
   bootStopped = true;
+  clearInterval(heartbeat);
   clearMark(window.sessionStorage, saveKey);
 }
 onBootStopped(endMark);
@@ -266,7 +287,25 @@ loadDamageNumbersSetting(window.localStorage);
 loadLogViewSetting(window.localStorage);
 loadCameraSetting(window.localStorage);
 loadRenderScaleSetting(window.localStorage);
-installGraphicsSettings(window.localStorage);
+const declaredOnThisScreen = (tier: MemoryTierId) => declaredShapeMb(tier, REGION.size, window.screen, window.devicePixelRatio);
+const startedShape = startShape(window.localStorage, {
+  unfinished: unfinishedBoot,
+  discarded: wasDiscarded(document),
+  device: deviceClass((query) => window.matchMedia(query).matches, navigator.maxTouchPoints),
+  deviceGb: (navigator as DeviceReader).deviceMemory,
+  params: new URLSearchParams(window.location.search),
+  declaredMbOf: declaredOnThisScreen,
+});
+const shapeChoice = startedShape.choice;
+const shape = installMemoryTier(shapeChoice);
+shapeMark = { shape: shapeChoice.shape, declaredMb: Math.round(declaredOnThisScreen(shapeChoice.shape)) };
+installGraphicsSettings(window.localStorage, shape.shadowDefault);
+gameContext.watchStart(reportStartOf(startedShape, shapeMark.declaredMb, {
+  deviceGb: (navigator as DeviceReader).deviceMemory,
+  cores: navigator.hardwareConcurrency,
+  screen: { width: window.screen.width, height: window.screen.height, pixelRatio: window.devicePixelRatio },
+  shadows: graphics().shadows.value(),
+}));
 followInterfaceBlur(uiRoot());
 window.addEventListener('resize', () => sizeOfUi.refit(windowExtent()));
 watchInputMode([uiRoot(), element('report')], sizeOfUi);
@@ -315,9 +354,16 @@ const boot = BootScreen.adopt(() => void flushSaves().then(reloadPage, reportErr
 const uiFonts = fontsReady(language.current() === 'ru' ? 'ru' : 'en');
 const reporter = ERROR_REPORT_URL && !benchMode ? new ErrorReporter(ERROR_REPORT_URL, gameContext) : null;
 if (reporter) onReport((err) => void reporter.report(err));
-if (unfinishedBoot) noteError(new BootUnfinished(unfinishedBoot, Date.now()));
-const surface = openWebGL(document.createElement('canvas'), gameGl(contextAntialias() === 'on'));
-const gpu = new GpuContext(surface.canvas, surface.context, reportError);
+if (unfinishedBoot) noteError(unfinishedReport(unfinishedBoot, Date.now(), wasDiscarded(document)));
+const surface = openWebGL(document.createElement('canvas'), gameGl(contextAntialias() === 'on' && shape.multisample));
+const gpuTap = tapSurface(surface, memory);
+const memoryProbe = { snapshot: () => memory.snapshot(), tops: () => Object.fromEntries(MEMORY_CATEGORIES.map((category) => [category, memory.topOf(category)])), peak: () => memory.peak(), owners: () => memory.owners(), overruns: () => session.overruns(), gaps: () => frameGaps.steps(), textures: () => gpuTap.textureCount(), bufferMb: () => memory.bufferMb() };
+if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('probe')) (window as unknown as { __ROAM__?: object }).__ROAM__ = { memory: memoryProbe };
+const gpu = new GpuContext(surface.canvas, surface.context, (error) => {
+  if (shapeMark) recordShapeDeath(window.localStorage, { build: GAME_VERSION, ...shapeMark, step: 'context lost', heldMb: memory.peak().totalMb });
+  reportError(error);
+});
+gpu.onRestored(refillCopies);
 const mixer = new Mixer(MIX);
 if (!benchMode) mixer.unlockOn(window);
 const soundSettings = new SoundSettings(mixer, window.localStorage);
@@ -330,11 +376,15 @@ sounds.lend(filesOf(MUSIC_SOUNDS));
 const soundPlayer = new SoundPlayer(mixer, sounds, SOUNDS);
 installControlSounds(document, (cue) => soundPlayer.play(cue, { pan: 0, gain: 1 }, 0));
 startBank(mixer.ctx, Object.fromEntries(CONTROL_CUES.map((id) => [id, SOUNDS[id]])), soundOptions, sounds).loaded.catch(reportError);
-const musicShelf = new MusicShelf(sounds, bankTrackLoader(mixer.ctx, soundOptions, (err) => reportMusicFault(err)), (err) => reportMusicFault(err));
+const musicShelf = shape.musicShelf ? new MusicShelf(sounds, bankTrackLoader(mixer.ctx, { ...soundOptions, owner: 'sound.music' }, (err) => reportMusicFault(err)), (err) => reportMusicFault(err)) : NO_MUSIC_SHELF;
 let bankSettled!: () => void;
 const afterBank = new Promise<void>((resolve) => (bankSettled = resolve));
-const kitLoader = bankKitLoader(mixer.ctx, { expectedBytes: SFX_BYTES, support: soundOptions.support }, (err) => reportMusicFault(err));
-const music = new CombatMusic(mixer.ctx, mixer.input('music'), (name) => afterBank.then(() => kitLoader(name)), Math.random, (err) => reportMusicFault(err));
+function combatMusic(): CombatScore {
+  if (!shape.combatKit) return NO_COMBAT_MUSIC;
+  const kitLoader = bankKitLoader(mixer.ctx, { owner: 'music.kit', expectedBytes: SFX_BYTES, support: soundOptions.support }, (err) => reportMusicFault(err));
+  return new CombatMusic(mixer.ctx, mixer.input('music'), (name) => afterBank.then(() => kitLoader(name)), Math.random, (err) => reportMusicFault(err));
+}
+const music = combatMusic();
 const loading = Promise.all([
   boot.track('physics', initPhysics()),
   boot.track('models', loadModels(undefined, boot.count('models')).then(reportStandIns).then(paintSurfaceMasks)),
@@ -353,20 +403,25 @@ const newGameActions: NewGameActions = {
 };
 stepBoot('loading the save');
 const { world, runId, loadedFrom, fresh } = await bootWorld();
+session.open(shape, sessionUnits(shapeChoice.shape, world.size, window.screen, window.devicePixelRatio), memory);
 gameContext.watchRun(runId);
 const log = new RunLog(slots, runId, GAME_VERSION, (err) => slots.onError(err));
 log.begin(world, loadedFrom);
+const paintSlice = (): Promise<void> => boot.painted();
 const stepAndPaint = async (piece: string): Promise<void> => {
   stepBoot(piece);
   await boot.painted();
 };
+await stepAndPaint('building the renderer');
+const core = sceneCore(surface, gpu, element('game'));
+installUploader((texture) => core.renderer.initTexture(texture));
 let baking: GroundBaking | undefined;
 const drawn = await boot.track('ground', async () => {
   baking = startGroundBaker()(map.terrain, `${GAME_VERSION}|${map.hash}`, stepAndPaint);
   await baking.baked;
   await stepAndPaint('painting the ground texture');
   groundTexture(world);
-  return runStepped(drawnGroundSteps(world), stepAndPaint);
+  return runStepped(drawnGroundSteps(world), stepAndPaint, paintSlice, bootFrames.timer);
 });
 stepBoot('starting the game');
 const radio = new RadioPanel(new RadioStation(Math.random), () => game.loops.nextTrack());
@@ -374,16 +429,14 @@ radio.hear(world);
 const overlay = element('overlay');
 let building: Game;
 const game = await boot.track('scene', async () => {
-  await stepAndPaint('building the renderer');
-  const core = sceneCore(surface, gpu, element('game'));
-  const views = await runStepped(worldViewPieces(world, { core, drawn, pinOutpost: () => building.screens.pinOutpost() }), stepAndPaint);
+  const views = await runStepped(worldViewPieces(world, { core, drawn, pinOutpost: () => building.screens.pinOutpost() }), stepAndPaint, paintSlice, bootFrames.timer);
   await stepAndPaint('building the HUD');
   const built = new Game(world, { slots, runId, log, mapHash: world.mapHash, importSave: importer, savedLog: (): SavedLog => building.hud.savedLog() }, element('game'), overlay, soundPlayer, music, soundSettings, radio, core, gpu, travel, musicShelf, views);
   building = built;
   await stepAndPaint('painting the minimap');
   built.paintMinimap();
   const textures = groundTextures({ ...drawn.uniforms, ...landUniforms(drawn.land) }, { map: views.groundMaterial.map, poolMap: NIGHT_POOLS.poolTexture() });
-  await runStepped(firstFramePieces(textures, built.firstFrame()), stepAndPaint);
+  await runStepped(firstFramePieces(textures, built.firstFrame()), stepAndPaint, paintSlice, bootFrames.timer);
   return built;
 });
 if (questJump) game.screens.quest.jump(questJump.picks, questJump.page);
@@ -403,6 +456,10 @@ reportMusicFault = reportError;
 musicFaults.forEach(reportError);
 onEveryError(() => game.holdSaves());
 stepBoot('running');
+const steppedDown = steppedDownOf(startedShape);
+if (steppedDown) noteError(steppedDown);
+const slowStart = slowStartOf(frameGaps.longest(), shape.longTaskMs, { request: bootRequestKind, version: GAME_VERSION, held: markMemory(memory, session) });
+if (slowStart) noteError(slowStart);
 await uiFonts;
 boot.showText();
 gameContext.watchGraphics(() => game.graphicsFacts());
@@ -410,17 +467,19 @@ gameContext.watch({ world: () => game.state, log: () => game.logTexts() });
 performance.mark('roam:ready');
 startBank(mixer.ctx, BOOT_SOUNDS, soundOptions, sounds).loaded.then(soundsArrived).catch(reportError).finally(bankSettled);
 void afterBank.then(() => preloadPictures('Quest art', townArtKeys().map(questArtPath))).catch(reportError);
-afterBoot(boot.finish(), {
+afterBoot(boot.finish().then(() => markPlaying(window.sessionStorage, saveKey)), {
   mark: stepBoot,
   startTurns: () => startTurnWorker({ host: travel, bootFinished: Promise.resolve(), physicsReady: initPhysics(), terrain: map.terrain, opening: () => ({ world: game.state, drive: driveSnapshotOf(game.state) }), mark: stepBoot }),
-  warmPlans: () => game.warmPlans(),
   keep: () => baking?.keep(),
-  tilesFilled: drawn.tilesFilled,
+  tilesFilled: drawn.tilesFilled.then(() => {
+    session.mark('blocks filled');
+    bootFrames.stop();
+  }),
   end: endMark,
 }).catch(reportError);
 if (benchMode) void afterBank.then(() => runBenchMode(game));
 if (import.meta.env.DEV) {
-  (window as any).__ROAM__ = Object.assign(game, { language, buildAllCells: () => game.streamer.buildAll(), pad });
+  (window as any).__ROAM__ = Object.assign(game, { language, buildAllCells: () => game.streamer.buildAll(), pad, memory: memoryProbe });
   (window as any).__ROAM_PERF__ = { snapshot: perfSnapshot, reset: resetPerf };
 }
 

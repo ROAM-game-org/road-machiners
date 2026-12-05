@@ -13,6 +13,7 @@ import { RenderScope, SightLimit } from './render/scope';
 import { ShadeView } from './render/shade';
 import { addShipDecks } from './render/ship-decks';
 import { spotShadowsFit } from './render/lightBudget';
+import { sessionShape } from './memory-tier';
 import { graphics, spotShadowsOn, type ShadowQuality } from '../ui/graphics-settings';
 import { refreshLitMaterials } from './render/daylight';
 import { shadowRefreshOf } from './render/shadowRefresh';
@@ -29,6 +30,7 @@ import { PlayClock } from './play-clock';
 import { CameraRig } from './render/camera';
 import { refreshShadows, VehicleLights } from './render/daylight';
 import { ShaderWarmup } from './shader-errors';
+import { isUploaded } from './render/upload-once';
 import type { WebGLSurface } from './webgl';
 
 export type SceneCore = {
@@ -46,7 +48,7 @@ function followShadowQuality(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
   const fit = spotShadowsFit(renderer.capabilities.maxVaryings);
   const apply = (quality: ShadowQuality) => {
     renderer.shadowMap.enabled = quality !== "off";
-    vehicleLights.setSpotShadows(spotShadowsOn(fit, quality));
+    vehicleLights.setSpotShadows(spotShadowsOn(fit, quality, sessionShape().spotShadows));
     refreshLitMaterials(scene);
     shadowRefreshOf(scene).forget();
   };
@@ -57,7 +59,7 @@ function followShadowQuality(renderer: THREE.WebGLRenderer, scene: THREE.Scene, 
 export function sceneCore(surface: WebGLSurface, gpu: GpuContext, view: HTMLElement): SceneCore {
   const renderer = new THREE.WebGLRenderer({ canvas: surface.canvas, context: surface.context, antialias: true, stencil: true });
   const scene = new THREE.Scene();
-  const vehicleLights = new VehicleLights(scene, spotShadowsFit(renderer.capabilities.maxVaryings));
+  const vehicleLights = new VehicleLights(scene, spotShadowsOn(spotShadowsFit(renderer.capabilities.maxVaryings), graphics().shadows.value(), sessionShape().spotShadows));
   refreshShadows(renderer, scene, gpu);
   followShadowQuality(renderer, scene, vehicleLights);
   view.appendChild(renderer.domElement);
@@ -117,7 +119,7 @@ export function* worldViewPieces(world: World, host: WorldViewHost): Generator<s
   terrainMesh(world, groundMaterial, groundScope, (chunk) => fog.attach(chunk));
   yield 'building the site lights';
   const hollow = world.terrain.atlas.kind === 'icarus' ? new HollowLamps(world.terrain, propScope) : null;
-  const siteLights = new SiteLights(scene, hollow, { worldSize: world.size, maxTextureSize: renderer.capabilities.maxTextureSize, spotShadows: spotShadowsFit(renderer.capabilities.maxVaryings) });
+  const siteLights = new SiteLights(scene, hollow, { worldSize: world.size, maxTextureSize: renderer.capabilities.maxTextureSize, spotShadows: spotShadowsFit(renderer.capabilities.maxVaryings) && sessionShape().spotShadows });
   yield 'placing the props';
   addSites(world.terrain, propScope, play, siteLights);
   addShipDecks(world.terrain, propScope);
@@ -148,7 +150,7 @@ export type FirstFrameHost = {
 };
 
 export function* firstFramePieces(textures: readonly NamedTexture[], host: FirstFrameHost): Generator<string, void> {
-  for (const [name, texture] of textures) {
+  for (const [name, texture] of textures.filter(([, texture]) => !isUploaded(texture))) {
     yield `uploading ${name}`;
     host.upload(texture);
   }

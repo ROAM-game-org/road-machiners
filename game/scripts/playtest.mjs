@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { launchChromium } from './gpu.mjs';
@@ -7,6 +6,9 @@ import { checkHighwayNightInSoftware, checkNightGround, collectGarbage, NIGHT_TU
 import { checkHardenedFirefox } from './firefox-floor.mjs';
 import { playUrl } from './game-url.mjs';
 import { watchStalls } from './stall-watch.mjs';
+import { coverageVerdict, DEATH, gapReading, gapTable, gapVerdict, healthVerdict, hostFreeMb, ledgerReading, noteStop, overrunReading, overrunVerdict, tabVerdict, threadMemory, watchPage } from './page-health.mjs';
+import { sourceSessionShape } from './session-shape.mjs';
+import { phonePass } from './phone-pass.mjs';
 
 const stallWatch = watchStalls('The playtest', process.env);
 
@@ -18,9 +20,6 @@ const url = arg('url', 'http://localhost:5173');
 const fpsGate = !process.argv.includes('--no-fps-gate');
 const MIN_FPS = 50;
 const timeoutsOff = process.env.TEST_TIMEOUTS === 'off';
-const CRASH_ATTEMPTS = 8;
-const CRASH_PAUSE_MS = 30000;
-const attempt = Number(process.env.PLAYTEST_ATTEMPT ?? '1');
 const BOOT_LIMIT_MS = timeoutsOff ? 0 : 300000;
 const HIGHWAY_BOOT_LIMIT_MS = 300000;
 
@@ -35,51 +34,54 @@ if (software && fpsGate) {
 const turns = Number(arg('turns', software ? '4' : '12'));
 const TURN_LIMIT_MS = timeoutsOff ? 0 : software ? 180000 : 10000;
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-page.setDefaultTimeout(timeoutsOff ? 0 : Math.max(30000, TURN_LIMIT_MS));
-const retryAfterBrowserCrash = async (cause) => {
-  if (cause) console.log(`Crash cause: ${String(cause?.message ?? cause).split('\n')[0]}`);
+const DEFAULT_LIMIT_MS = timeoutsOff ? 0 : Math.max(30000, TURN_LIMIT_MS);
+page.setDefaultTimeout(DEFAULT_LIMIT_MS);
+const shape = sourceSessionShape('desktop');
+const watch = await watchPage(page, 'chromium');
+let waiting = { what: 'the page to open', limitMs: DEFAULT_LIMIT_MS };
+const waitFor = (what, limitMs = DEFAULT_LIMIT_MS) => { waiting = { what, limitMs }; };
+const fail = async (lines) => {
+  watch.stop();
   await browser.close().catch(() => {});
-  if (attempt >= CRASH_ATTEMPTS) {
-    console.error(`FAIL\nThe browser process crashed in all ${CRASH_ATTEMPTS} attempts.`);
-    process.exit(1);
-  }
-  console.log(`The browser process crashed on attempt ${attempt}. Starting attempt ${attempt + 1}.`);
-  await new Promise((done) => setTimeout(done, CRASH_PAUSE_MS * attempt));
-  const rerun = spawnSync(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: { ...process.env, PLAYTEST_ATTEMPT: String(attempt + 1), PLAYTEST_FORCE_SOFTWARE: "1" } });
-  process.exit(rerun.status ?? 1);
-};
-let crashed = false;
-page.on('crash', () => { crashed = true; });
-browser.on('disconnected', () => { crashed = true; });
-process.on('uncaughtException', async (cause) => {
-  if (!crashed && !/Target page, context or browser has been closed/.test(cause?.message ?? '')) {
-    console.error(cause);
-    process.exit(1);
-  }
-  await retryAfterBrowserCrash(cause);
-});
-const afterCrashRetry = async (step) => step().catch(async (cause) => { if (crashed || cause?.name === 'TimeoutError') await retryAfterBrowserCrash(cause); throw cause; });
-const progress = (step) => console.log(`playtest: ${step}`);
-const errors = [];
-page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
-page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-page.on('dialog', (d) => { errors.push(`native ${d.type()} dialog: ${d.message()}`); d.dismiss(); });
-await emulateWebGL2Floor(page);
-await afterCrashRetry(async () => {
-  await page.goto(playUrl(url));
-  await page.waitForFunction(() => window.__ROAM__, null, { timeout: BOOT_LIMIT_MS });
-});
-await page.waitForTimeout(1000);
-const bootGone = await page.waitForSelector('#boot', { state: 'detached', timeout: BOOT_LIMIT_MS }).then(() => true, () => false);
-if (!bootGone && crashed) await retryAfterBrowserCrash();
-if (!bootGone) {
-  await browser.close();
-  console.error('FAIL\nThe boot screen is still on the page after the game started.');
+  console.error(`FAIL\n${lines.join('\n')}`);
   process.exit(1);
-}
-await afterCrashRetry(() => page.screenshot({ path: '.playtest/start.png', timeout: BOOT_LIMIT_MS }));
+};
+const chromiumVerdict = () => healthVerdict({ engine: 'chromium', deaths: watch.deaths(), lastMb: watch.lastMb(), hostFreeMb: hostFreeMb(), longestTaskMs: watch.longestTaskMs() }, shape, { gateLongTask: fpsGate });
+const failOnStop = async (cause) => {
+  noteStop(watch, cause, waiting);
+  await fail(chromiumVerdict().lines);
+};
+process.on('uncaughtException', failOnStop);
+process.on('unhandledRejection', failOnStop);
+const progress = (step) => console.log(`playtest: ${step}`);
+page.on('dialog', (d) => { watch.note(DEATH.error, `native ${d.type()} dialog: ${d.message()}`); d.dismiss(); });
+await emulateWebGL2Floor(page);
+waitFor('the game to boot', BOOT_LIMIT_MS);
+await page.goto(playUrl(url));
+await page.waitForFunction(() => window.__ROAM__, null, { timeout: BOOT_LIMIT_MS });
+await page.waitForTimeout(1000);
+await page.waitForSelector('#boot', { state: 'detached', timeout: BOOT_LIMIT_MS });
+waitFor('the first screenshot', BOOT_LIMIT_MS);
+await page.screenshot({ path: '.playtest/start.png', timeout: BOOT_LIMIT_MS });
 
 progress('the game booted');
+waitFor('the tab memory after the first frame');
+const coverageLines = [];
+let overrunLines = [];
+let gapLines = [];
+const sampleMemory = async (when) => {
+  const threads = await threadMemory(page);
+  const coverage = coverageVerdict({ threads, ...(await ledgerReading(page)) }, shape.untrackedMb);
+  console.log(`ledger coverage ${when}: ${coverage.untrackedMb} MB of array buffers outside the ledger`);
+  coverageLines.push(...coverage.lines.map((line) => `${line} ${when}`));
+  overrunLines = overrunVerdict(await overrunReading(page));
+  const gaps = await gapReading(page);
+  console.log(`main thread ${when}, longest boot frame gaps:\n${gapTable(gaps).join('\n')}`);
+  gapLines = fpsGate ? gapVerdict(gaps, shape) : [];
+  return { when, threads };
+};
+const memorySamples = [await sampleMemory('after the first frame')];
+waitFor('the menu and help checks');
 const hitProblems = [];
 const findDeadCorners = () => {
   const isOneControl = (panel, controls) => controls.length === 1 && controls[0].innerText.trim() === panel.innerText.trim();
@@ -182,13 +184,14 @@ const pressedLanguage = async () => {
 };
 progress('the menu and help checks passed');
 await checkNoStrayControl('in English');
-await afterCrashRetry(() => pickLanguageByKeyboard('ru'));
+await pickLanguageByKeyboard('ru');
 progress('Russian is on');
 const russian = await languageReadout();
 if (russian.lang !== 'ru' || !CYRILLIC.test(russian.menu) || !russian.hud.some((label) => CYRILLIC.test(label))) languageProblems.push(`Русский did not switch the menu and HUD: ${JSON.stringify(russian)}`);
 await checkNoStrayControl('in Russian');
 
 for (let i = 0; i < turns; i++) {
+  waitFor(`turn ${i + 1} to finish playing`, TURN_LIMIT_MS);
   await page.evaluate((i) => {
     const g = window.__ROAM__;
     const w = g.state;
@@ -201,10 +204,14 @@ for (let i = 0; i < turns; i++) {
   await page.waitForFunction((turn) => {
     const g = window.__ROAM__;
     return g.state.turn === turn && !g.travel.isPlaying(g.anim);
-  }, i + 2, { timeout: TURN_LIMIT_MS, polling: 50 }).catch(async (cause) => { await retryAfterBrowserCrash(cause); throw new Error(`Turn ${i + 1} did not finish playing within ${TURN_LIMIT_MS} ms`, { cause }); });
+  }, i + 2, { timeout: TURN_LIMIT_MS, polling: 50 });
   progress(`turn ${i + 1} of ${turns} played`);
 }
+waitFor('the tab memory after the turns');
 await page.screenshot({ path: '.playtest/end.png' });
+memorySamples.push(await sampleMemory(`after ${turns} turns`));
+const memory = tabVerdict(memorySamples, shape.heapMb);
+console.log(memory.lines.join('\n'));
 
 const logLeaks = await page.evaluate(() => {
   const g = window.__ROAM__;
@@ -214,6 +221,7 @@ const logLeaks = await page.evaluate(() => {
 });
 languageProblems.push(...logLeaks.map((line) => `English in the Russian log: ${line}`));
 
+waitFor('the frame rate and the cell build');
 const fps = await page.evaluate(() => new Promise((done) => {
   let n = 0;
   const t0 = performance.now();
@@ -233,27 +241,43 @@ const blank = await page.evaluate(() => {
 });
 
 progress('the night checks start');
-const nightProblems = await afterCrashRetry(() => checkNightGround(page, {
+waitFor('the Roaming night check', BOOT_LIMIT_MS);
+const nightProblems = await checkNightGround(page, {
   mode: 'roaming',
   shot: '.playtest/night-roaming.png',
   bootLimitMs: BOOT_LIMIT_MS,
   turnLimitMs: TURN_LIMIT_MS,
   nightTurns: software ? 0 : NIGHT_TURNS,
-}));
+  atNight: async () => {
+    overrunLines = overrunVerdict(await overrunReading(page));
+  },
+});
 
-const reload = () => afterCrashRetry(async () => {
+const reload = async () => {
+  waitFor('a reload', BOOT_LIMIT_MS);
   await collectGarbage(page);
   await page.reload();
   await page.waitForFunction(() => window.__ROAM__, null, { timeout: BOOT_LIMIT_MS });
   await page.waitForSelector('#ui .system-menu', { timeout: BOOT_LIMIT_MS });
   return languageReadout();
-});
-if ((await reload()).lang !== 'ru' || (await afterCrashRetry(pressedLanguage)) !== 'ru') languageProblems.push('Russian did not survive a reload');
+};
+if ((await reload()).lang !== 'ru' || (await pressedLanguage()) !== 'ru') languageProblems.push('Russian did not survive a reload');
 await pickLanguageByMouse('en');
 const english = await reload();
-if (english.lang !== 'en' || CYRILLIC.test(english.menu) || english.hud.some((label) => CYRILLIC.test(label)) || (await afterCrashRetry(pressedLanguage)) !== 'en') languageProblems.push(`English did not stay after a reload: ${JSON.stringify(english)}`);
+if (english.lang !== 'en' || CYRILLIC.test(english.menu) || english.hud.some((label) => CYRILLIC.test(label)) || (await pressedLanguage()) !== 'en') languageProblems.push(`English did not stay after a reload: ${JSON.stringify(english)}`);
 await checkNoStrayControl('after the reload');
+if (state.crashed) watch.note(DEATH.crashScreen, 'the crash screen showed after the turns');
+const chromiumHealth = chromiumVerdict();
+console.log(chromiumHealth.notes.join('\n'));
+watch.stop();
 await browser.close();
+const tabLines = [...chromiumHealth.lines, ...memory.over, ...coverageLines, ...overrunLines, ...gapLines];
+if (tabLines.length > 0) await fail(tabLines);
+process.off('uncaughtException', failOnStop);
+process.off('unhandledRejection', failOnStop);
+progress('the phone pass starts');
+const phoneLines = await phonePass(console.log);
+if (phoneLines.length > 0) await fail(phoneLines);
 progress('the highway night check starts');
 nightProblems.push(...(await checkHighwayNightInSoftware(url, { shot: '.playtest/night-highway.png', bootLimitMs: timeoutsOff ? 0 : HIGHWAY_BOOT_LIMIT_MS })));
 if (!process.argv.includes('--no-firefox')) {
@@ -261,8 +285,7 @@ if (!process.argv.includes('--no-firefox')) {
   nightProblems.push(...(await checkHardenedFirefox(url, { bootLimitMs: timeoutsOff ? 0 : HIGHWAY_BOOT_LIMIT_MS })));
 }
 
-const problems = [...errors, ...hitProblems, ...languageProblems, ...nightProblems];
-if (state.crashed) problems.push('crash screen shown');
+const problems = [...hitProblems, ...languageProblems, ...nightProblems];
 if (state.turn !== turns + 1) problems.push(`expected turn ${turns + 1}, got ${state.turn}`);
 if (blank) problems.push('no WebGL canvas');
 if (fpsGate && fps < MIN_FPS) problems.push(`fps ${fps} under ${MIN_FPS}`);

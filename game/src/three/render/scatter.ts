@@ -17,6 +17,7 @@ import { instancedProp } from './propInstances';
 import type { RenderScope } from './scope';
 import { deckFloorCap, TERRAIN_CHUNK } from './terrain';
 import { streamKind } from '../../perf';
+import { holdArray } from '../../memory-ledger';
 
 const S = PHYSICS.metersPerTile;
 export const ROAD_MARGIN = 0.3;
@@ -76,7 +77,10 @@ function scatterGroup(chunk: ScatterChunk): THREE.Group {
 }
 
 function scatterTiles(t: Terrain, obstacles: Obstacle[]): ScatterTiles {
-  return { look: lookTypes(t), blocked: blockedTiles(t.size, obstacles), rocky: rockyTiles(t.size, obstacles) };
+  const tiles = { look: lookTypes(t), blocked: blockedTiles(t.size, obstacles), rocky: rockyTiles(t.size, obstacles) };
+  holdArray('scatter.tiles', tiles.blocked);
+  holdArray('scatter.tiles', tiles.rocky);
+  return tiles;
 }
 
 export function scatterPlacements(t: Terrain, obstacles: Obstacle[]): ScatterChunk[] {

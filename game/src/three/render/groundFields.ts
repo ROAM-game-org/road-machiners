@@ -3,9 +3,9 @@ import { HIGHWAY } from "../../data/modes";
 import { PHYSICS } from "../../data/physics";
 import { REGION } from "../../data/region";
 import { glassOf,GROUND_MATERIAL_IDS, groundLooks, groundMaterialIndex, LOOK_DESERT, LOOK_NAMES, shownLooks, type PaintCanvas } from "../../render/groundPaint";
-import { sampleCorners, seamField, type CornerField, type SeamField } from "../../render/roadSeams";
+import { sampleCornerSteps, seamFieldSteps, type CornerField, type SeamField } from "../../render/roadSeams";
 import { RoadSurface } from "../../render/roadSurface";
-import { paintRoadWear } from "../../render/roadWear";
+import { paintRoadWearSteps } from "../../render/roadWear";
 import { paintRoadDetail, paintRoadMask, paintRoadTone, roadRuns, ROAD_DETAIL_SIDE, ROAD_TONE_PIXELS, ROAD_TONE_SIDE, type RoadHole, type RoadImage, type RoadRun } from "../../render/roadPaint";
 import { atlasOf, atlasSites } from "../../sim/atlas";
 import { dist, type Vec } from "../../sim/vec";
@@ -14,7 +14,12 @@ import { windowCraters } from "../../sim/road-hazards";
 import { sitePads, type Site } from "../../sim/sites";
 import type { Terrain } from "../../sim/terrain";
 import { fieldTurns } from "./groundFieldTurns";
+import { sliced } from "./stepped";
+import { finishSteps } from "../../perf";
+import { memory } from "../../memory-ledger";
+import { keepUntil, ownTexture, releaseCopy, uploadOnce } from './upload-once';
 import { SURROUND_CELL_TILES, surroundTexture } from "./groundSurround";
+import { sessionShape } from "../memory-tier";
 
 const S = PHYSICS.metersPerTile;
 const PIXEL_SPLIT = 3;
@@ -27,7 +32,7 @@ const TILE_DESERT = 1;
 const TILE_GLASS = 2;
 const TILE_FIELD_TURN = 3;
 export const TILE_LAYER = { tiles: 0, blockLead: 1, blockRest: 2 } as const;
-const TILE_LAYERS = Object.keys(TILE_LAYER).length;
+export const TILE_LAYERS = Object.keys(TILE_LAYER).length;
 export const BLOCK_SIDE = 4;
 export const BLOCK_SLOTS = 3;
 export const BLOCK_COUNT_SHIFT = 5;
@@ -35,20 +40,23 @@ const BLOCK_ROWS_PER_TASK = 32;
 
 export function* groundFieldPieces(newMask: () => PaintCanvas, t: Terrain, shelters: readonly Site[]) {
   yield "painting the road mask";
-  const mask = newMask();
-  paintRoadMask(mask, atlasOf(t), roadHoles(t));
-  const roadMask = maskTexture(mask);
+  const mask = paintedMask(newMask, t);
+  const roadMask = uploadOnce(keepUntil(maskTexture(mask)), 'ground.roadMask', () => paintedMask(newMask, t).ctx.canvas);
   const pixel = S / mask.res / PIXEL_SPLIT;
-  yield "building the ground tiles";
-  const { tiles, materials } = tilesOf(t);
   yield "blending the ground surround";
-  const surround = surroundTexture(materials, t.size);
+  const materials = materialsOf(t);
+  const surround = uploadOnce(surroundTexture(materials, t.size), 'ground.surround', () => surroundTexture(materialsOf(t), t.size).image);
   yield "building the road field";
-  const roadField = roadFieldTexture(t);
+  holdBake(yield* sliced(roadBakeSteps(t)));
+  const roadField = uploadOnce(roadFieldTexture(t), 'ground.roadField', () => roadFieldTexture(t).image);
+  const roadWear = uploadOnce(yield* sliced(wearTextureSteps(mask, t)), 'ground.roadWear', () => finishSteps(wearTextureSteps(paintedMask(newMask, t), t)).image);
+  releaseCopy(roadMask);
+  yield "building the ground tiles";
+  const tiles = tileTexture(t, materials, sessionShape().groundBlocks);
   const uniforms = {
     roadMask: { value: roadMask },
-    roadDetail: { value: imageTexture(paintRoadDetail(), THREE.NearestFilter, THREE.SRGBColorSpace) },
-    roadTone: { value: imageTexture(paintRoadTone(), THREE.LinearFilter, THREE.NoColorSpace) },
+    roadDetail: { value: ownTexture(imageTexture(paintRoadDetail(), THREE.NearestFilter, THREE.SRGBColorSpace), 'ground.roadDetail') },
+    roadTone: { value: ownTexture(imageTexture(paintRoadTone(), THREE.LinearFilter, THREE.NoColorSpace), 'ground.roadTone') },
     facetSide: { value: S },
     roadField: { value: roadField },
     heightSide: { value: t.size + 1 },
@@ -64,17 +72,21 @@ export function* groundFieldPieces(newMask: () => PaintCanvas, t: Terrain, shelt
     roadDetailMeters: { value: ROAD_DETAIL_SIDE * pixel },
     roadToneMeters: { value: ROAD_TONE_SIDE * ROAD_TONE_PIXELS * pixel },
     ...padUniforms([...atlasSites(atlasOf(t)), ...shelters], pixel),
-    roadWear: { value: wearTexture(mask, t) },
+    roadWear: { value: roadWear },
   };
   return { uniforms, tilesFilled: tiles.filled };
 }
 
 const MATERIAL_OF_LOOK = Uint8Array.from(LOOK_NAMES, groundMaterialIndex);
 
-function tilesOf(t: Terrain): { tiles: ReturnType<typeof tileTexture>; materials: Uint8Array } {
-  const shown = shownLooks(t);
-  const materials = Uint8Array.from(shown, (code) => MATERIAL_OF_LOOK[code]);
-  return { tiles: tileTexture(t, shown, materials), materials };
+function paintedMask(newMask: () => PaintCanvas, t: Terrain): PaintCanvas {
+  const mask = newMask();
+  paintRoadMask(mask, atlasOf(t), roadHoles(t));
+  return mask;
+}
+
+function materialsOf(t: Terrain): Uint8Array {
+  return Uint8Array.from(shownLooks(t), (code) => MATERIAL_OF_LOOK[code]);
 }
 
 function roadHoles(t: Terrain): RoadHole[] {
@@ -84,9 +96,9 @@ function roadHoles(t: Terrain): RoadHole[] {
   return windowCraters(key.seed, key.window).map((c) => ({ pos: fromRoad(key.seed, key.window, c.at.n, c.at.u), radius: Math.max(inset, c.radius - inset) }));
 }
 
-function tileTexture(t: Terrain, shown: Uint8Array, materials: Uint8Array): { texture: THREE.DataArrayTexture; ready: { value: boolean }; filled: Promise<void> } {
-  const layer = t.size * t.size * 4;
-  const data = new Uint8Array(layer * TILE_LAYERS);
+function tileData(t: Terrain, materials: Uint8Array, layers: number): Uint8Array {
+  const shown = shownLooks(t);
+  const data = new Uint8Array(t.size * t.size * 4 * layers);
   const look = groundLooks(t);
   const glass = glassOf(t);
   const turns = fieldTurns(shown, t.size);
@@ -96,17 +108,41 @@ function tileTexture(t: Terrain, shown: Uint8Array, materials: Uint8Array): { te
     data[tile * 4 + TILE_GLASS] = glass[tile];
     data[tile * 4 + TILE_FIELD_TURN] = turns[tile];
   }
-  const texture = linear(new THREE.DataArrayTexture(data, t.size, t.size, TILE_LAYERS));
+  return data;
+}
+
+function blockWriterOn(materials: Uint8Array, side: number, data: Uint8Array): (fromRow: number, toRow: number) => void {
+  const layer = side * side * 4;
+  return blockWriter(materials, side, data.subarray(layer * TILE_LAYER.blockLead, layer * TILE_LAYER.blockRest), data.subarray(layer * TILE_LAYER.blockRest));
+}
+
+function filledTileImage(t: Terrain, blocks: boolean): { data: Uint8Array; width: number; height: number; depth: number } {
+  const materials = materialsOf(t);
+  const layers = tileLayerCount(blocks);
+  const data = tileData(t, materials, layers);
+  if (blocks) blockWriterOn(materials, t.size, data)(0, t.size);
+  return { data, width: t.size, height: t.size, depth: layers };
+}
+
+function tileLayerCount(blocks: boolean): number {
+  return blocks ? TILE_LAYERS : 1;
+}
+
+export type TileTexture = { texture: THREE.DataArrayTexture; ready: { value: boolean }; filled: Promise<void> };
+
+export function tileTexture(t: Terrain, materials: Uint8Array, blocks: boolean): TileTexture {
+  const data = tileData(t, materials, tileLayerCount(blocks));
+  const texture = linear(new THREE.DataArrayTexture(data, t.size, t.size, tileLayerCount(blocks)));
   const ready = { value: false };
+  if (!blocks) return { texture: uploadOnce(texture, 'ground.tiles', () => filledTileImage(t, false)), ready, filled: Promise.resolve() };
+  uploadOnce(keepUntil(texture), 'ground.tiles', () => filledTileImage(t, true));
   const filled = fillBlocksLater(materials, t.size, texture, ready);
   filled.catch(() => undefined);
   return { texture, ready, filled };
 }
 
 function fillBlocksLater(materials: Uint8Array, side: number, texture: THREE.DataArrayTexture, ready: { value: boolean }): Promise<void> {
-  const layer = side * side * 4;
-  const data = texture.image.data as Uint8Array;
-  const write = blockWriter(materials, side, data.subarray(layer * TILE_LAYER.blockLead, layer * TILE_LAYER.blockRest), data.subarray(layer * TILE_LAYER.blockRest));
+  const write = blockWriterOn(materials, side, texture.image.data as Uint8Array);
   let row = 0;
   return new Promise((resolve, reject) => {
     const step = (): void => {
@@ -118,6 +154,7 @@ function fillBlocksLater(materials: Uint8Array, side: number, texture: THREE.Dat
         texture.addLayerUpdate(TILE_LAYER.blockLead);
         texture.addLayerUpdate(TILE_LAYER.blockRest);
         texture.needsUpdate = true;
+        releaseCopy(texture);
         ready.value = true;
         resolve();
       } catch (error) {
@@ -197,13 +234,32 @@ type RoadBake = { runs: RoadRun[]; surface: RoadSurface; corners: CornerField; s
 
 const bakes = new WeakMap<Terrain, RoadBake>();
 
+function bakeBytes(bake: RoadBake): number {
+  const { union, along, across, owner } = bake.corners;
+  return union.byteLength + along.byteLength + across.byteLength + owner.byteLength + bake.seams.distance.byteLength;
+}
+
+function holdBake(bake: RoadBake): void {
+  if (!memory.isHeld(bake)) memory.hold('ground.roadBake', 'arrays', bake, bakeBytes(bake));
+}
+
+function forgetBake(t: Terrain): void {
+  const bake = bakes.get(t);
+  if (bake && memory.isHeld(bake)) memory.release(bake);
+  bakes.delete(t);
+}
+
 export function roadBakeOf(t: Terrain): RoadBake {
+  return finishSteps(roadBakeSteps(t));
+}
+
+function* roadBakeSteps(t: Terrain): Generator<void, RoadBake> {
   const held = bakes.get(t);
   if (held) return held;
   const runs = roadRuns(atlasOf(t));
   const surface = new RoadSurface(runs);
-  const corners = sampleCorners(surface, t.size + 1, ROAD_FIELD_REACH);
-  const bake = { runs, surface, corners, seams: seamField(corners, SEAM_CAP) };
+  const corners = yield* sampleCornerSteps(surface, t.size + 1, ROAD_FIELD_REACH);
+  const bake = { runs, surface, corners, seams: yield* seamFieldSteps(corners, SEAM_CAP) };
   bakes.set(t, bake);
   return bake;
 }
@@ -245,11 +301,11 @@ function padUniforms(sites: readonly Site[], pixel: number) {
   };
 }
 
-function wearTexture(mask: PaintCanvas, t: Terrain): THREE.DataTexture {
+function* wearTextureSteps(mask: PaintCanvas, t: Terrain): Generator<void, THREE.DataTexture> {
   const seed = t.atlas.kind === "highway" ? t.atlas.seed : ICARUS_WEAR_SEED;
   const { runs, surface, seams } = roadBakeOf(t);
-  const pixels = paintRoadWear(mask, runs, surface, seams, seed);
-  bakes.delete(t);
+  const pixels = yield* paintRoadWearSteps(mask, runs, surface, seams, seed);
+  forgetBake(t);
   return linear(new THREE.DataTexture(pixels, mask.size, mask.size, THREE.RGBAFormat));
 }
 

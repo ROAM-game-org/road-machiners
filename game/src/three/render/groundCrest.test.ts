@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import type * as THREE from "three";
 import { blurredHeights } from "../../sim/surface";
 import { CREST_SHAPE, crestField, crestGap, crestLines, GroundCrest, type CrestPoint } from "./groundCrest";
 import { TUNING } from "./inkTuning";
+import { SLICE, sliced } from "./stepped";
 import { LANDFORM_BLUR_TILES } from "./groundLandform";
 
 const SIDE = 61;
@@ -100,11 +102,28 @@ function ridgeCrest(): GroundCrest {
   return new GroundCrest(blurredHeights(raw, SIDE, LANDFORM_BLUR_TILES), raw, SIDE, METERS);
 }
 
+function crestPixels(crest: GroundCrest): unknown {
+  return (crest.uniforms.groundCrest.value as THREE.DataTexture).image.data;
+}
+
 describe("the ground crest texture", () => {
   it("refuses a draw that reads the crest before its first build", () => {
     const crest = ridgeCrest();
 
     expect(() => crest.uniforms.inkCrestLine.value).toThrow("Ground crest read before its first build");
+  });
+
+  it("builds in slices to the same texture it builds in one go", () => {
+    const whole = ridgeCrest();
+    whole.build();
+    const stepped = ridgeCrest();
+
+    const pieces = [...sliced(stepped.buildSteps())];
+
+    expect(pieces.length).toBeGreaterThan(0);
+    expect(pieces.every((piece) => piece === SLICE)).toBe(true);
+    expect(stepped.uniforms.groundCrestReady.value).toBe(1);
+    expect(crestPixels(stepped)).toEqual(crestPixels(whole));
   });
 
   it("is ready right after its first build, with no timer", () => {

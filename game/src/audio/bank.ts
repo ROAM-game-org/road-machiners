@@ -2,6 +2,7 @@ import { AssetStatusError, AssetUnreachable } from "../fetch-asset";
 import { withinMs } from "../stall";
 import { publicBytes } from "../public-url";
 import { BANK, beatLoopSeconds, type Cue, type SoundFormat } from "../data/sounds";
+import { memory } from "../memory-ledger";
 
 export class SoundBank {
   private buffers = new Map<string, AudioBuffer>();
@@ -20,7 +21,9 @@ export class SoundBank {
 
   delete(file: string): void {
     this.check(file);
+    const buffer = this.buffers.get(file);
     this.buffers.delete(file);
+    if (buffer && memory.isHeld(buffer) && ![...this.buffers.values()].includes(buffer)) memory.release(buffer);
   }
 
   get size(): number {
@@ -78,6 +81,7 @@ export type DecodeEvidence = {
 export type DecodeFailure = { file: string; kind: FailureKind; evidence: DecodeEvidence; errors: unknown[] };
 export type LoadedBank = { bank: Bank; failures: DecodeFailure[]; unreachable: DecodeFailure[]; format: string };
 export type BankOptions = {
+  owner?: string;
   expectedBytes: Record<string, number>;
   support: Record<string, string>;
   progress?: (done: number, total: number) => void;
@@ -91,6 +95,7 @@ export class BeatLengthMismatch extends Error {
 }
 
 const RECOVERABLE: FailureKind[] = ["bytes", "decoder"];
+const SOUND_OWNER = "sound.bank";
 const BYTES_PER_MEGABYTE = 1e6;
 const BYTES_PER_SAMPLE = 4;
 
@@ -192,14 +197,14 @@ async function fillBank(ctx: BaseAudioContext, sounds: Record<string, Cue>, opti
       const file = files[next++];
       const result = await decodeInFormats(job, file, cueOf(sounds, file), order, 0, BANK.tries);
       if ("buffer" in result) {
-        bank.set(file, result.buffer);
+        bank.set(file, heldSound(result.buffer, options));
         if (result.format !== order[0]) order = preferring(result.format.ext);
       } else failed.push({ file, kind: result.kind, evidence: result.evidence, errors: result.errors });
       options.progress?.(++done, files.length);
     }
   }
   await Promise.all(Array.from({ length: Math.min(BANK.decodeAtOnce, files.length) }, worker));
-  for (const f of files) if (!bank.has(f)) bank.set(f, standIn(ctx, sounds, bank, f));
+  for (const f of files) if (!bank.has(f)) bank.set(f, heldSound(standIn(ctx, sounds, bank, f), options));
   const inFileOrder = files.flatMap((f) => failed.filter((x) => x.file === f));
   return {
     bank,
@@ -215,7 +220,7 @@ export async function recoverBank(ctx: BaseAudioContext, loaded: LoadedBank, sou
   for (const failure of loaded.failures.filter((f) => RECOVERABLE.includes(f.kind))) {
     const result = await decodeInFormats(job, failure.file, cueOf(sounds, failure.file), preferring(loaded.format), 1, 1);
     if (!("buffer" in result)) continue;
-    loaded.bank.set(failure.file, result.buffer);
+    loaded.bank.set(failure.file, heldSound(result.buffer, options));
     recovered.add(failure.file);
   }
   return recovered;
@@ -229,9 +234,18 @@ function isUnreachable(f: DecodeFailure): boolean {
   return networkDown(f.kind, f.errors.at(-1));
 }
 
+export function soundBytes(buffer: AudioBuffer): number {
+  return buffer.length * buffer.numberOfChannels * BYTES_PER_SAMPLE;
+}
+
+function heldSound(buffer: AudioBuffer, options: BankOptions): AudioBuffer {
+  if (!memory.isHeld(buffer)) memory.hold(options.owner ?? SOUND_OWNER, "sound", buffer, soundBytes(buffer));
+  return buffer;
+}
+
 function megabytesOf(buffers: Iterable<AudioBuffer>): number {
   let bytes = 0;
-  for (const b of buffers) bytes += b.length * b.numberOfChannels * BYTES_PER_SAMPLE;
+  for (const b of buffers) bytes += soundBytes(b);
   return Math.round(bytes / BYTES_PER_MEGABYTE);
 }
 

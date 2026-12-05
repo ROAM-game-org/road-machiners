@@ -18,10 +18,13 @@ import { MESH_STEPS, surfaceTriangles } from "../../sim/surface";
 import { deckHeight, deckSegments, groundAt, groundSurface, type DeckSegment, type Terrain } from "../../sim/terrain";
 import type { GroundSurface } from "../../sim/surface";
 import type { World } from "../../sim/types";
-import { runNow } from "./stepped";
+import { runNow, type Piece } from "./stepped";
 import { drawGround, drawnGroundPieces, landUniforms, readGroundCache, writeGroundCache, type DrawnGround, type GroundCacheUniforms } from "./groundShader";
 import { NIGHT_POOLS } from "./lightPools";
 import type { RenderScope } from "./scope";
+import { uploadOnce } from './upload-once';
+import { SESSION_SHAPES, type MemoryTierId } from '../../data/perf';
+import { sessionTier } from '../memory-tier';
 import { finishSteps, streamKind } from '../../perf';
 
 const S = PHYSICS.metersPerTile;
@@ -30,17 +33,21 @@ const DENSITY_REFERENCE_TILES = 600;
 const GROUND_PIXELS_PER_TILE = TEXTURE_SIDE / (DENSITY_REFERENCE_TILES + 2 * TERRAIN_MARGIN);
 export const TERRAIN_CHUNK = 32;
 
-export function groundSide(size: number): number {
-  if (size > HIGHWAY.size) return TEXTURE_SIDE;
-  return Math.round(GROUND_PIXELS_PER_TILE * (size + 2 * TERRAIN_MARGIN));
+export function groundSide(size: number, tier: MemoryTierId): number {
+  return Math.round(fullGroundSide(size) / SESSION_SHAPES[tier].groundSideDivisor);
 }
 
-function mapCanvas(w: World, side: number): PaintCanvas {
+function fullGroundSide(size: number): number {
+  if (size > HIGHWAY.size) return TEXTURE_SIDE;
+  return GROUND_PIXELS_PER_TILE * (size + 2 * TERRAIN_MARGIN);
+}
+
+function mapCanvas(mapSize: number, side: number): PaintCanvas {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = side;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("Could not get terrain canvas context");
-  return paintCanvasOn(ctx, side, w.size);
+  return paintCanvasOn(ctx, side, mapSize);
 }
 
 const groundTextures = new WeakMap<Terrain, THREE.Texture>();
@@ -55,19 +62,30 @@ export function groundTexture(w: World): THREE.Texture {
 }
 
 function paintTexture(w: World): THREE.Texture {
-  const side = groundSide(w.size);
-  const baked = takeBakedPixels(w.terrain);
-  const texture = baked ? bakedTexture(baked, side) : new THREE.CanvasTexture(paintedGroundCanvas(w, side));
+  const side = groundSide(w.size, sessionTier());
+  const terrain = w.terrain;
+  const baked = takeBakedPixels(terrain);
+  const texture = baked ? bakedTexture(baked, side) : new THREE.CanvasTexture(paintedGroundCanvas(terrain, side));
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.flipY = false;
   texture.magFilter = THREE.NearestFilter;
-  return texture;
+  const refill = baked ? () => paintedGroundPixels(terrain, side) : () => paintedGroundCanvas(terrain, side);
+  return uploadOnce(texture, 'ground.baked', refill);
 }
 
-function paintedGroundCanvas(w: World, side: number): HTMLCanvasElement {
-  const c = mapCanvas(w, side);
-  paintGroundCanvas(c, w.terrain);
-  return c.ctx.canvas as HTMLCanvasElement;
+function paintedGround(terrain: Terrain, side: number): PaintCanvas {
+  const c = mapCanvas(terrain.size, side);
+  paintGroundCanvas(c, terrain);
+  return c;
+}
+
+function paintedGroundCanvas(terrain: Terrain, side: number): HTMLCanvasElement {
+  return paintedGround(terrain, side).ctx.canvas as HTMLCanvasElement;
+}
+
+function paintedGroundPixels(terrain: Terrain, side: number): { data: Uint8Array; width: number; height: number } {
+  const pixels = paintedGround(terrain, side).ctx.getImageData(0, 0, side, side).data;
+  return { data: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), width: side, height: side };
 }
 
 function bakedTexture(pixels: Uint8ClampedArray, side: number): THREE.DataTexture {
@@ -81,12 +99,18 @@ function bakedTexture(pixels: Uint8ClampedArray, side: number): THREE.DataTextur
 
 function landformTexture(w: World): THREE.CanvasTexture | null {
   if (!atlasOf(w.terrain).landforms) return null;
-  const c = mapCanvas(w, groundSide(w.size));
-  paintLandformCanvas(c, w.terrain);
-  const texture = new THREE.CanvasTexture(c.ctx.canvas);
+  const terrain = w.terrain;
+  const side = groundSide(w.size, sessionTier());
+  const texture = new THREE.CanvasTexture(landformCanvas(terrain, side));
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.flipY = false;
-  return texture;
+  return uploadOnce(texture, 'ground.landform', () => landformCanvas(terrain, side));
+}
+
+function landformCanvas(terrain: Terrain, side: number): HTMLCanvasElement {
+  const c = mapCanvas(terrain.size, side);
+  paintLandformCanvas(c, terrain);
+  return c.ctx.canvas as HTMLCanvasElement;
 }
 
 export function groundUvPerMeter(size: number): number {
@@ -170,8 +194,8 @@ export function cachedGround(w: World, writes: DrawnGround, cache: GroundCacheUn
   return { reader: litGround(reader), writer, writes };
 }
 
-export function drawnGroundSteps(w: World): Generator<string, DrawnGround> {
-  return drawnGroundPieces(() => mapCanvas(w, TEXTURE_SIDE), w.terrain, hollowSitesFor(w), () => landformTexture(w), modeRules(w).roadEdgeLine);
+export function drawnGroundSteps(w: World): Generator<Piece, DrawnGround> {
+  return drawnGroundPieces(() => mapCanvas(w.size, TEXTURE_SIDE), w.terrain, hollowSitesFor(w), () => landformTexture(w), modeRules(w).roadEdgeLine);
 }
 
 export function drawnGroundOf(w: World): DrawnGround {

@@ -10,6 +10,7 @@ import { playerVehicle } from "../sim/damage";
 import type { GameEvent, Vehicle, World } from "../sim/types";
 import { endTurn, setMoveOrder } from "../sim/world";
 import { addRopeFrames, canTravel, Creep, MOVE_MS, nextSightSample, overshoots, threatsIn, Travel, TurnPreparation, type Playback, committedWorld } from "./travel";
+import type { SimJob, SimWorker } from "./shared-sim-worker";
 import { headingQuat, restFrames, restWheels, type VehicleFrame } from "../phys/frames";
 import { addState, declareFeud } from "../sim/states";
 import { standardWorld } from "../test/world-cache";
@@ -347,9 +348,13 @@ describe("picked travel speed", () => {
 
   describe("turn worker failures", () => {
     it("reports a failure nobody waits for with the worker's message and frames", () => {
-      const turns = new TurnPreparation(TAIL);
+      const jobs: SimJob[] = [];
+      const turns = new TurnPreparation(TAIL, { submit: (job: SimJob) => void jobs.push(job) } as unknown as SimWorker);
+      const drive = {} as DriveSnapshot;
+      turns.prepare(makeSafeWorld(), drive);
+      turns.prepare(makeSafeWorld(), drive);
       reported.length = 0;
-      (turns as unknown as { fail(id: number | null, message: string): void }).fail(null, "Error: no route\nrun@worker.js:1:2");
+      jobs[0].fail("Error: no route\nrun@worker.js:1:2");
       const [error] = reported as Error[];
       expect(error.message).toBe("no route");
       expect(error.stack).toContain("run@worker.js:1:2");

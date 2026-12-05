@@ -7,7 +7,7 @@ import { roadRuns } from './roadPaint';
 import { OLD_WEAR_SAMPLES } from './roadWear.golden';
 import { FRAME_TEAR, markWeight, sampleCorners, seamDistanceAt, seamField, seamNear } from './roadSeams';
 import { RoadSurface, type SurfaceRun } from './roadSurface';
-import { CENTER_GAP, paintRoadWear, PATCH_SOFT, WEAR_MAX_HALF, WEAR_NEUTRAL, wearHalf, type WearRun } from './roadWear';
+import { CENTER_GAP, paintRoadWear, paintRoadWearSteps, PATCH_SOFT, WEAR_MAX_HALF, WEAR_NEUTRAL, wearHalf, type WearRun } from './roadWear';
 
 const RES = 4;
 const FROM = -8;
@@ -76,6 +76,16 @@ function neighbourSteps(channel: number, within: number): number[] {
 }
 
 describe('road wear', () => {
+  it('pauses between bands of rows and paints the same bytes as in one go', () => {
+    const steps = paintRoadWearSteps(field, [{ points: line, half: HALF }], new RoadSurface([{ points: line, half: HALF }]), null, 4);
+    let slices = 0;
+    let step = steps.next();
+    for (; !step.done; step = steps.next()) slices++;
+
+    expect(slices).toBeGreaterThan(1);
+    expect(Buffer.from(step.value.buffer).equals(Buffer.from(wear.buffer))).toBe(true);
+  });
+
   it('paints the same bytes for the same seed and other bytes for another seed', () => {
     expect(Buffer.compare(wearOf(4), wear)).toBe(0);
     expect(Buffer.compare(wearOf(5), wear)).not.toBe(0);

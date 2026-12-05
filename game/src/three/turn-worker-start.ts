@@ -26,7 +26,6 @@ export async function startTurnWorker({ host, bootFinished, physicsReady, terrai
 export type AfterBootSteps = {
   mark: (step: string) => void;
   startTurns: () => Promise<void>;
-  warmPlans: () => void;
   keep: () => void;
   tilesFilled: Promise<void>;
   end: () => void;
@@ -37,8 +36,6 @@ export async function afterBoot(finish: Promise<void>, steps: AfterBootSteps): P
     await finish;
     steps.mark('starting the turn worker');
     await steps.startTurns();
-    steps.mark('warming the plans');
-    steps.warmPlans();
   } finally {
     await finishGround(steps);
   }

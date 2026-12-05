@@ -12,6 +12,7 @@ export type DraftData = {
   surveySites: { mapHash: string; sites: unknown[] };
   claimClues: { mapHash: string; wrecks: Record<string, unknown> };
   huntingSpots: { mapHash: string; spots: unknown[]; samples: unknown[] };
+  raiderPosts?: { mapHash: string; posts: Vec[] };
   hollow: { pos: Vec; gateBearing: number } | null;
   startDistance: number | null;
 };

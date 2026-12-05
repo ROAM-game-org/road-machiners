@@ -66,6 +66,26 @@ type TerrainEntry = { nav: TerrainNav; layers: Map<string, NavLayer>; tileKeys: 
 const terrains = new WeakMap<Terrain, TerrainEntry>();
 let nextLayerId = 1;
 
+function sizeOf(value: unknown, seen: Set<object>): number {
+  if (typeof value !== 'object' || value === null || seen.has(value)) return 0;
+  seen.add(value);
+  if (ArrayBuffer.isView(value)) return value.byteLength;
+  return value instanceof CellPages ? value.bytes() : 0;
+}
+
+function fieldBytes(holder: object, seen: Set<object>): number {
+  return Object.values(holder).reduce((sum: number, value) => sum + sizeOf(value, seen), 0);
+}
+
+export function navBytes(t: Terrain): number {
+  const entry = terrains.get(t);
+  if (!entry) return 0;
+  const seen = new Set<object>();
+  let bytes = fieldBytes(entry.nav, seen) + sizeOf(entry.tileKeys, seen);
+  for (const layer of entry.layers.values()) bytes += fieldBytes(layer, seen) + fieldBytes(layer.grid, seen);
+  return bytes;
+}
+
 function terrainEntry(t: Terrain) {
   let e = terrains.get(t);
   if (!e) {

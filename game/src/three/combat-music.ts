@@ -3,6 +3,7 @@ import { SCORE_BLOCKS, soundsWith } from "../data/sounds";
 import { loadBank, reportFailures, type BankOptions } from "../audio/bank";
 import { BlockSession, type BlockEvent, type BlockSong, type Fired } from "./block-session";
 import { BlockVoices, type KitBuffers } from "./block-voices";
+import { memory } from "../memory-ledger";
 
 export const COMBAT_SONGS = SONGS as Record<string, BlockSong>;
 
@@ -31,6 +32,10 @@ export function bankKitLoader(ctx: BaseAudioContext, options: BankOptions, repor
   };
 }
 
+export type CombatScore = Pick<CombatMusic, 'fire' | 'setCombat' | 'nextSong'>;
+
+export const NO_COMBAT_MUSIC: CombatScore = { fire: () => null, setCombat: () => undefined, nextSong: () => undefined };
+
 export class CombatMusic {
   readonly log: string[] = [];
   private kit: Kit | null = null;
@@ -41,6 +46,7 @@ export class CombatMusic {
   private loading: Promise<void> = Promise.resolve();
   private current: BlockSession | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private nextKitAt: number | null = null;
   private voices: BlockVoices;
 
   constructor(
@@ -109,7 +115,20 @@ export class CombatMusic {
   }
 
   tick(): void {
-    this.current?.tick(this.ctx.currentTime);
+    const now = this.ctx.currentTime;
+    this.current?.tick(now);
+    if (this.nextKitAt !== null && now >= this.nextKitAt) this.afterFade();
+  }
+
+  private afterFade(): void {
+    this.nextKitAt = null;
+    this.stopTicking();
+    this.requestKit();
+  }
+
+  private stopTicking(): void {
+    if (this.timer !== null) clearInterval(this.timer);
+    this.timer = null;
   }
 
   private start(): void {
@@ -120,6 +139,7 @@ export class CombatMusic {
     this.note(`start ${kit.song.title}`);
     this.current = new BlockSession(kit.song, this.voices, this.roll);
     this.current.start(this.ctx.currentTime);
+    this.nextKitAt = null;
     this.timer ??= setInterval(() => this.tick(), TICK_MS);
   }
 
@@ -131,9 +151,8 @@ export class CombatMusic {
     this.current?.end(this.ctx.currentTime);
     this.note(`end ${this.playingTitle}`);
     this.voices.release();
-    if (this.timer !== null) clearInterval(this.timer);
-    this.timer = null;
-    this.requestKit();
+    this.nextKitAt = this.current?.played.at(-1)?.end ?? this.ctx.currentTime;
+    this.tick();
   }
 
   private requestKit(): void {
@@ -144,8 +163,15 @@ export class CombatMusic {
   private async loadNext(): Promise<void> {
     const name = this.pickSong();
     if (this.kit?.name === name) return;
-    this.kit = (await this.fetchKit(name)) ?? this.kit;
+    this.dropKit();
+    this.kit = await this.fetchKit(name);
     this.startIfWanted();
+  }
+
+  private dropKit(): void {
+    if (!this.kit) return;
+    for (const buffer of new Set(Object.values(this.kit.buffers))) if (memory.isHeld(buffer)) memory.release(buffer);
+    this.kit = null;
   }
 
   private pickSong(): string {

@@ -1,3 +1,4 @@
+import { finishSteps } from "../perf";
 import type { RoadSurface, SurfacePoint } from "./roadSurface";
 
 export const FRAME_TEAR = 1.5;
@@ -8,6 +9,8 @@ export const NO_OWNER = -1;
 
 const DIAGONAL = Math.SQRT2;
 const BLOCK = 8;
+const CORNER_BAND_ROWS = BLOCK * 16;
+const SEAM_BAND_ROWS = 1024;
 
 export type CornerField = {
   side: number;
@@ -21,6 +24,10 @@ export type CornerField = {
 export type SeamField = { side: number; distance: Float32Array };
 
 export function sampleCorners(surface: RoadSurface, side: number, reach: number): CornerField {
+  return finishSteps(sampleCornerSteps(surface, side, reach));
+}
+
+export function* sampleCornerSteps(surface: RoadSurface, side: number, reach: number): Generator<void, CornerField> {
   const cells = side * side;
   const field: CornerField = {
     side,
@@ -30,15 +37,22 @@ export function sampleCorners(surface: RoadSurface, side: number, reach: number)
     across: new Float32Array(cells).fill(reach * 2),
     owner: new Int16Array(cells).fill(NO_OWNER),
   };
-  for (let by = 0; by < side; by += BLOCK)
-    for (let bx = 0; bx < side; bx += BLOCK) {
-      const xEnd = Math.min(bx + BLOCK, side);
-      const yEnd = Math.min(by + BLOCK, side);
-      const segments = surface.near(bx, by, xEnd - 1, yEnd - 1, reach);
-      if (segments.length === 0) continue;
-      for (let y = by; y < yEnd; y++) for (let x = bx; x < xEnd; x++) writeCorner(field, surface.atAmong(segments, x, y, reach), y * side + x);
-    }
+  for (let by = 0; by < side; by += BLOCK) {
+    if (by > 0 && by % CORNER_BAND_ROWS === 0) yield;
+    sampleBlockRow(field, surface, by);
+  }
   return field;
+}
+
+function sampleBlockRow(field: CornerField, surface: RoadSurface, by: number): void {
+  const { side, reach } = field;
+  const yEnd = Math.min(by + BLOCK, side);
+  for (let bx = 0; bx < side; bx += BLOCK) {
+    const xEnd = Math.min(bx + BLOCK, side);
+    const segments = surface.near(bx, by, xEnd - 1, yEnd - 1, reach);
+    if (segments.length === 0) continue;
+    for (let y = by; y < yEnd; y++) for (let x = bx; x < xEnd; x++) writeCorner(field, surface.atAmong(segments, x, y, reach), y * side + x);
+  }
 }
 
 function writeCorner(field: CornerField, point: SurfacePoint | null, k: number): void {
@@ -78,29 +92,52 @@ function cellIsSeam(field: CornerField, k: number): boolean {
 }
 
 export function seamField(field: CornerField, farthest: number): SeamField {
+  return finishSteps(seamFieldSteps(field, farthest));
+}
+
+export function* seamFieldSteps(field: CornerField, farthest: number): Generator<void, SeamField> {
   const { side } = field;
   const marked = seamCells(field);
-  const distance = Float32Array.from(marked, (m) => (m ? 0 : farthest));
-  const relax = (k: number, from: number, step: number) => {
-    if (distance[from] + step < distance[k]) distance[k] = distance[from] + step;
-  };
-  for (let y = 0; y < side; y++)
-    for (let x = 0; x < side; x++) {
-      const k = y * side + x;
-      if (x > 0) relax(k, k - 1, 1);
-      if (y > 0) relax(k, k - side, 1);
-      if (x > 0 && y > 0) relax(k, k - side - 1, DIAGONAL);
-      if (x + 1 < side && y > 0) relax(k, k - side + 1, DIAGONAL);
-    }
-  for (let y = side - 1; y >= 0; y--)
-    for (let x = side - 1; x >= 0; x--) {
-      const k = y * side + x;
-      if (x + 1 < side) relax(k, k + 1, 1);
-      if (y + 1 < side) relax(k, k + side, 1);
-      if (x + 1 < side && y + 1 < side) relax(k, k + side + 1, DIAGONAL);
-      if (x > 0 && y + 1 < side) relax(k, k + side - 1, DIAGONAL);
-    }
+  yield;
+  const distance = new Float32Array(marked.length).fill(farthest);
+  for (let k = 0; k < marked.length; k++) if (marked[k]) distance[k] = 0;
+  yield* inSeamBands(side, (y) => relaxRowFromBefore(distance, side, y));
+  yield;
+  yield* inSeamBands(side, (n) => relaxRowFromAfter(distance, side, side - 1 - n));
   return { side, distance };
+}
+
+function* inSeamBands(rows: number, run: (row: number) => void): Generator<void, void> {
+  for (let row = 0; row < rows; row++) {
+    if (row > 0 && row % SEAM_BAND_ROWS === 0) yield;
+    run(row);
+  }
+}
+
+function relax(distance: Float32Array, k: number, from: number, step: number): void {
+  if (distance[from] + step < distance[k]) distance[k] = distance[from] + step;
+}
+
+function relaxRowFromBefore(distance: Float32Array, side: number, y: number): void {
+  for (let x = 0; x < side; x++) {
+    const k = y * side + x;
+    if (x > 0) relax(distance, k, k - 1, 1);
+    if (y === 0) continue;
+    relax(distance, k, k - side, 1);
+    if (x > 0) relax(distance, k, k - side - 1, DIAGONAL);
+    if (x + 1 < side) relax(distance, k, k - side + 1, DIAGONAL);
+  }
+}
+
+function relaxRowFromAfter(distance: Float32Array, side: number, y: number): void {
+  for (let x = side - 1; x >= 0; x--) {
+    const k = y * side + x;
+    if (x + 1 < side) relax(distance, k, k + 1, 1);
+    if (y + 1 === side) continue;
+    relax(distance, k, k + side, 1);
+    if (x + 1 < side) relax(distance, k, k + side + 1, DIAGONAL);
+    if (x > 0) relax(distance, k, k + side - 1, DIAGONAL);
+  }
 }
 
 export function seamDistanceAt(seams: SeamField, x: number, y: number): number {

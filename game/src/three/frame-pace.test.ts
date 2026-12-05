@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PERF } from '../data/perf';
 import type { WebGLRenderer } from 'three';
-import { AutoScale, FramePace, PACE_FRAMES, PACE_SLICE_MS, RenderScaler } from './frame-pace';
+import { AutoScale, cappedPixelRatio, FramePace, PACE_FRAMES, PACE_SLICE_MS, RenderScaler } from './frame-pace';
 
 describe('FramePace', () => {
   it('has no numbers before the first frame', () => {
@@ -135,6 +135,14 @@ describe('auto render scale', () => {
     for (let i = 0; i < 60; i++) scale.noteFrame(30);
     expect(scale.decide(WINDOW)).toBe(false);
     expect(scale.factor()).toBe(1);
+  });
+});
+
+describe('the pixel ratio cap', () => {
+  it('caps a dense screen and leaves a lighter one as it is', () => {
+    expect(cappedPixelRatio(3, 2)).toBe(2);
+    expect(cappedPixelRatio(1.5, 2)).toBe(1.5);
+    expect(cappedPixelRatio(3, Infinity)).toBe(3);
   });
 });
 

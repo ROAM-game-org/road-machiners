@@ -1,15 +1,13 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
-import net from 'node:net';
 import os from 'node:os';
 import { chromium } from 'playwright';
 import { launchChromium } from './gpu.mjs';
+import { buildGame, startPreview } from './served-build.mjs';
 import { allocationReport, profileReport } from './perf-profile.mjs';
 import { budgetsFor, bundleProblems, checkBudgets, compare, gateLines, gateSummary, landedFrom, landInto, LOAD_SHARE_MAX, OTHERS_CPU_SHARE_MAX, summary, trustProblems } from './perf-report.mjs';
 
 const CHROMIUM_FLAGS = ['--disable-gpu-vsync', '--disable-frame-rate-limit', '--mute-audio'];
-const BUILD_TIMEOUT_MS = 300000;
-const SERVER_TIMEOUT_MS = 30000;
 const BENCH_TIMEOUT_MS = 1200000;
 const POLL_MS = 1000;
 const PROGRESS_MS = 30000;
@@ -69,58 +67,12 @@ function commitName() {
   return `${git('rev-parse', '--short', 'HEAD')}${dirty ? '-dirty' : ''}`;
 }
 
-const VITE = ['node_modules/vite/bin/vite.js'];
-
-function buildGame(commit, profile) {
+function buildPerfGame(commit, profile) {
   const outDir = `tmp/perf-dist-${commit}${profile ? '-profile' : ''}`;
-  const unminified = profile ? ['--minify', 'false'] : [];
-  execFileSync(process.execPath, [...VITE, 'build', '--outDir', outDir, '--emptyOutDir', '--manifest', ...unminified], { stdio: 'inherit', timeout: BUILD_TIMEOUT_MS });
+  buildGame(outDir, ['--manifest', ...(profile ? ['--minify', 'false'] : [])]);
   const problems = bundleProblems(readJson(`${outDir}/.vite/manifest.json`));
   if (problems.length) throw new Error(`Bundle check failed: ${problems.join('; ')}`);
   return outDir;
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
-
-async function waitForServer(url, child) {
-  const deadline = Date.now() + SERVER_TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`vite preview exited with code ${child.exitCode}`);
-    if (await reachable(url)) return;
-    await sleep(POLL_MS / 4);
-  }
-  throw new Error(`vite preview did not answer at ${url} in ${SERVER_TIMEOUT_MS / 1000} s`);
-}
-
-async function reachable(url) {
-  try {
-    return (await fetch(url)).ok;
-  } catch {
-    return false;
-  }
-}
-
-async function startPreview(outDir) {
-  const port = await freePort();
-  const child = spawn(process.execPath, [...VITE, 'preview', '--outDir', outDir, '--host', '127.0.0.1', '--port', String(port), '--strictPort'], { stdio: 'inherit' });
-  process.on('exit', () => child.kill());
-  const url = `http://127.0.0.1:${port}/`;
-  try {
-    await waitForServer(url, child);
-  } catch (error) {
-    child.kill();
-    throw error;
-  }
-  return { url, stop: () => child.kill() };
 }
 
 async function windowsBusyCores() {
@@ -356,7 +308,7 @@ async function measure(base, budget, commit, { profile, quick, capped, shots, sc
 
 async function servedBase(args, commit) {
   if (args.url) return { base: args.url, stop: () => {} };
-  const preview = await startPreview(buildGame(commit, args.profile));
+  const preview = await startPreview(buildPerfGame(commit, args.profile));
   return { base: preview.url, stop: preview.stop };
 }
 

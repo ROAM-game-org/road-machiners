@@ -7,6 +7,7 @@ import { siteGap } from "../sim/sites";
 import { type AtlasKey, type GroundTiles } from "../sim/terrain";
 import { basinUnder, isTerritory } from "../sim/territory";
 import { type Vec } from "../sim/vec";
+import { holdArray } from "../memory-ledger";
 import { hash2 } from "./noise";
 import { PAL, mix, shade } from "./palette";
 import { drawnTrackLines, trackEdgeAt } from "./roadPaint";
@@ -133,6 +134,7 @@ export function lookTypes(t: GroundTiles): Uint8Array {
   const cached = lookCache.get(t);
   if (cached) return cached;
   const result = floodLook(t, () => false);
+  holdArray("ground.looks", result);
   lookCache.set(t, result);
   return result;
 }
@@ -145,6 +147,7 @@ export function groundLooks(t: GroundTiles): Uint8Array {
   const lines = drawnTrackLines(atlasOf(t));
   const covered = (tile: number) => t.types[tile] === "track" && trackEdgeAt(lines, { x: (tile % t.size) + 0.5, y: Math.floor(tile / t.size) + 0.5 }) < TRACK_COVER_TILES;
   const result = lines.length === 0 ? lookTypes(t) : floodLook(t, covered);
+  holdArray("ground.looks", result);
   groundLookCache.set(t, result);
   return result;
 }
@@ -162,6 +165,8 @@ export function yardLook(t: GroundTiles): YardLook {
   if (cached) return cached;
   const fade = yardFade(t);
   const look = { fade, natural: floodLook(t, (i) => fade[i] > 0) };
+  holdArray("ground.yard", look.fade);
+  holdArray("ground.yard", look.natural);
   yardCache.set(t, look);
   return look;
 }
@@ -543,6 +548,8 @@ export function groundBakeFits(t: GroundTiles, side: number, bake: GroundBake): 
 }
 
 export function adoptGroundBake(t: GroundTiles, bake: GroundBake): void {
+  holdArray("ground.looks", bake.look);
+  holdArray("ground.glass", bake.glass);
   lookCache.set(t, bake.look);
   glassBakes.set(t, bake.glass);
   pixelBakes.set(t, bake.pixels);

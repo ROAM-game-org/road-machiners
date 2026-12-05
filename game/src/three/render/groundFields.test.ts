@@ -3,7 +3,8 @@ import { drawnHalf, roadRuns, type RoadRun } from '../../render/roadPaint';
 import { atlasOf } from '../../sim/atlas';
 import { dist, polylineDist, type Vec } from '../../sim/vec';
 import { TEST_MAP } from '../../test/map';
-import { roadBakeOf, roadFieldTexture } from './groundFields';
+import { roadBakeOf, roadFieldTexture, TILE_LAYERS, tileTexture } from './groundFields';
+import { memory } from '../../memory-ledger';
 import { paintRoadWear, WEAR_NEUTRAL } from '../../render/roadWear';
 import { FRAME_TEAR, seamCells } from '../../render/roadSeams';
 import { TERRAIN_MARGIN } from '../../render/groundPaint';
@@ -168,3 +169,27 @@ function hash(a: number, b: number, c: number, d: number): number {
   h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
   return (h >>> 8) / 16777216;
 }
+
+describe('the ground tile texture', () => {
+  const plainMaterials = () => new Uint8Array(terrain.size * terrain.size);
+
+  it('holds one layer without the block cache, never readies the blocks and drops its copy at upload', async () => {
+    const tiles = tileTexture(terrain, plainMaterials(), false);
+    const copy = tiles.texture.image.data as Uint8Array;
+    expect([tiles.texture.image.depth, copy.byteLength]).toEqual([1, terrain.size * terrain.size * 4]);
+    expect(memory.isHeld(copy)).toBe(true);
+    await tiles.filled;
+    tiles.texture.onUpdate?.(tiles.texture);
+    expect(tiles.ready.value).toBe(false);
+    expect(tiles.texture.image.data).toBeNull();
+    expect(memory.isHeld(copy)).toBe(false);
+  });
+
+  it('holds every layer with the block cache and readies the blocks once they are written', async () => {
+    const tiles = tileTexture(terrain, plainMaterials(), true);
+    expect(tiles.texture.image.depth).toBe(TILE_LAYERS);
+    expect(tiles.ready.value).toBe(false);
+    await tiles.filled;
+    expect(tiles.ready.value).toBe(true);
+  });
+});

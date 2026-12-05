@@ -89,9 +89,7 @@ async function inSlot(launch) {
 }
 
 export async function launchChromium(chromium, options = {}) {
-  const run = await inSlot(() => process.env.PLAYTEST_FORCE_SOFTWARE === "1"
-    ? launchSoftware(chromium, options, "GPU browser crashed in the preceding attempt")
-    : launched(chromium, options));
+  const run = await inSlot(() => launched(chromium, options));
   if (run.software) warnSoftware(run.renderer);
   else console.log(`renderer ${run.renderer}`);
   return run;

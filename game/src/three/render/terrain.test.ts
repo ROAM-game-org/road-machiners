@@ -136,12 +136,23 @@ describe('ground triangle split', () => {
 
 describe('ground texture side', () => {
   it('keeps the highway ground at its texel density', () => {
-    expect(groundSide(HIGHWAY.size)).toBe(2709);
-    expect(groundSide(HIGHWAY.size) / (HIGHWAY.size + 20)).toBeCloseTo(groundSide(600) / 620, 2);
+    expect(groundSide(HIGHWAY.size, 'desktop')).toBe(2709);
+    expect(groundSide(HIGHWAY.size, 'desktop') / (HIGHWAY.size + 20)).toBeCloseTo(groundSide(600, 'desktop') / 620, 2);
   });
 
   it('caps the Icarus ground at the texture floor', () => {
-    expect(groundSide(REGION.size)).toBe(2048);
+    expect(groundSide(REGION.size, 'desktop')).toBe(2048);
+  });
+
+  it('halves the ground side on a handheld', () => {
+    expect(groundSide(REGION.size, 'handheld')).toBe(1024);
+    expect(groundSide(HIGHWAY.size, 'handheld')).toBe(1354);
+  });
+
+  it('keeps the half side on lean and quarters it on floor', () => {
+    expect(groundSide(REGION.size, 'lean')).toBe(1024);
+    expect(groundSide(REGION.size, 'floor')).toBe(512);
+    expect(groundSide(HIGHWAY.size, 'floor')).toBe(677);
   });
 });
 
@@ -182,7 +193,7 @@ describe('ground tile blocks', () => {
 describe('groundTexture', () => {
   it('draws a baked ground from the bake bytes with the filters the canvas had, with no copy', () => {
     const terrain = { ...t };
-    const side = groundSide(terrain.size);
+    const side = groundSide(terrain.size, 'desktop');
     const pixels = new Uint8ClampedArray(side * side * 4);
     const tiles = terrain.size * terrain.size;
     adoptGroundBake(terrain, { pixels, glass: new Uint8Array(tiles), look: new Uint8Array(tiles) });

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { firstFramePieces, groundTextures, type FirstFrameHost } from './world-views';
 import { runStepped } from './render/stepped';
+import { ownTexture } from './render/upload-once';
 
 function fakeTexture(name: string): THREE.Texture {
   return { isTexture: true, name } as unknown as THREE.Texture;
@@ -21,9 +22,15 @@ describe('the first frame boot pieces', () => {
     const events: string[] = [];
     const textures: [string, THREE.Texture][] = [['heights', fakeTexture('heights')], ['tints', fakeTexture('tints')]];
 
-    await runStepped(firstFramePieces(textures, recordingHost(events)), async (piece) => {
-      events.push(`mark ${piece}`);
-    });
+    await runStepped(
+      firstFramePieces(textures, recordingHost(events)),
+      async (piece) => {
+        events.push(`mark ${piece}`);
+      },
+      async () => {
+        events.push('slice');
+      },
+    );
 
     expect(events).toEqual([
       'mark uploading heights',
@@ -37,6 +44,19 @@ describe('the first frame boot pieces', () => {
       'mark drawing the first frame',
       'draw first frame',
     ]);
+  });
+
+  it('skips the textures their own boot step already uploaded', async () => {
+    const events: string[] = [];
+    const built = ownTexture(new THREE.DataTexture(new Uint8Array(4), 1, 1), 'test.built');
+    built.name = 'built';
+    built.needsUpdate = true;
+    built.onUpdate?.(built);
+    const textures: [string, THREE.Texture][] = [['built', built], ['tints', fakeTexture('tints')]];
+
+    await runStepped(firstFramePieces(textures, recordingHost(events)), async (piece) => void events.push(`mark ${piece}`), async () => undefined);
+
+    expect(events.slice(0, 2)).toEqual(['mark uploading tints', 'upload tints']);
   });
 
   it('uploads only the textures among the ground uniforms and extras', () => {
