@@ -66,24 +66,32 @@ type TerrainEntry = { nav: TerrainNav; layers: Map<string, NavLayer>; tileKeys: 
 const terrains = new WeakMap<Terrain, TerrainEntry>();
 let nextLayerId = 1;
 
-function sizeOf(value: unknown, seen: Set<object>): number {
-  if (typeof value !== 'object' || value === null || seen.has(value)) return 0;
-  seen.add(value);
-  if (ArrayBuffer.isView(value)) return value.byteLength;
-  return value instanceof CellPages ? value.bytes() : 0;
+function groundBytes(e: TerrainEntry): number {
+  const nav = e.nav;
+  const arrays = [nav.cliffTile, nav.tileCost, nav.flatCost, nav.roadTile, nav.openTile, nav.roadShy, nav.steep, nav.slopeX, nav.slopeY, e.tileKeys];
+  return arrays.reduce((sum, a) => sum + (a?.byteLength ?? 0), 0) + (e.summary?.keys.buffer.byteLength ?? 0);
 }
 
-function fieldBytes(holder: object, seen: Set<object>): number {
-  return Object.values(holder).reduce((sum: number, value) => sum + sizeOf(value, seen), 0);
+function layerBytes(layer: NavLayer): number {
+  const g = layer.grid;
+  return layer.blocked.bytes() + layer.marks.bytes() + g.local.bytes() + g.built.byteLength + g.first.byteLength + g.pieces.comp.byteLength + (climbNeeds.get(layer)?.byteLength ?? 0);
+}
+
+function droppableBytes(e: TerrainEntry): number {
+  let bytes = e.nav.slow.bytes();
+  for (const counts of e.nav.climbBlocks.values()) bytes += counts.byteLength;
+  for (const layer of e.layers.values()) bytes += layerBytes(layer);
+  return bytes;
 }
 
 export function navBytes(t: Terrain): number {
   const entry = terrains.get(t);
-  if (!entry) return 0;
-  const seen = new Set<object>();
-  let bytes = fieldBytes(entry.nav, seen) + sizeOf(entry.tileKeys, seen);
-  for (const layer of entry.layers.values()) bytes += fieldBytes(layer, seen) + fieldBytes(layer.grid, seen);
-  return bytes;
+  return entry ? groundBytes(entry) + droppableBytes(entry) : 0;
+}
+
+export function droppableNavBytes(t: Terrain): number {
+  const entry = terrains.get(t);
+  return entry ? droppableBytes(entry) : 0;
 }
 
 function terrainEntry(t: Terrain) {
@@ -778,7 +786,7 @@ function neighbourCell(n: number, x: number, y: number): number {
 
 export type Berth = { x: number; y: number; r: number };
 
-export type Taste = { seed: number; side: number; values: Float32Array | null; shy: Float32Array | null; night: Float32Array | null; cut: Float32Array | null; size: number; climb: number; slope: Slope | null; counts: Uint8Array | null; berths: Berth[] | null };
+export type Taste = { seed: number; side: number; values: Float32Array | null; shy: Float32Array | null; night: NightBox | null; cut: Uint8Array | null; size: number; climb: number; slope: Slope | null; counts: Uint8Array | null; berths: Berth[] | null };
 
 type Slope = { x: Int8Array; y: Int8Array; limit2: number };
 
@@ -811,43 +819,45 @@ export function offRoadTaste(taste: Taste, nav: TerrainNav): Taste {
   return { ...taste, shy: nav.roadShy, size: nav.size };
 }
 
-const cutMasks = new WeakMap<TerrainNav, Float32Array>();
+const OPEN_CUT = Math.fround(REGION.navigation.shortcutCost / REGION.navigation.offRoadCost);
 
 export function cutTaste(taste: Taste, nav: TerrainNav): Taste {
-  let mask = cutMasks.get(nav);
-  if (!mask) {
-    mask = cutMask(nav);
-    cutMasks.set(nav, mask);
-  }
-  return { ...taste, cut: mask, size: nav.size };
+  return { ...taste, cut: nav.openTile, size: nav.size };
 }
 
-function cutMask(nav: TerrainNav): Float32Array {
-  const open = REGION.navigation.shortcutCost / REGION.navigation.offRoadCost;
-  const mask = new Float32Array(nav.size * nav.size);
-  for (let i = 0; i < mask.length; i++) mask[i] = nav.openTile[i] === 1 ? open : 1;
-  return mask;
+function cutAt(open: Uint8Array, i: number): number {
+  return open[i] === 1 ? OPEN_CUT : 1;
 }
 
 export type NightZone = { center: Vec; reach: number; cost: number; inside: (x: number, y: number) => boolean };
 
-const nightMasks = new WeakMap<TerrainNav, Float32Array>();
+export type NightBox = { x0: number; y0: number; w: number; h: number; values: Float32Array };
+
+const nightBoxes = new WeakMap<NightZone, NightBox>();
 
 export function nightTaste(taste: Taste, nav: TerrainNav, zone: NightZone): Taste {
-  let mask = nightMasks.get(nav);
-  if (!mask) {
-    mask = nightMask(nav, zone);
-    nightMasks.set(nav, mask);
+  let box = nightBoxes.get(zone);
+  if (!box) {
+    box = nightBox(zone);
+    nightBoxes.set(zone, box);
   }
-  return { ...taste, night: mask, size: nav.size };
+  return { ...taste, night: box, size: nav.size };
 }
 
-function nightMask(nav: TerrainNav, zone: NightZone): Float32Array {
-  const mask = new Float32Array(nav.size * nav.size).fill(1);
-  const lo = (v: number) => Math.max(0, Math.floor(v - zone.reach));
-  const hi = (v: number) => Math.min(nav.size - 1, Math.ceil(v + zone.reach));
-  for (let y = lo(zone.center.y); y <= hi(zone.center.y); y++) for (let x = lo(zone.center.x); x <= hi(zone.center.x); x++) if (zone.inside(x + 0.5, y + 0.5)) mask[y * nav.size + x] = zone.cost;
-  return mask;
+function nightBox(zone: NightZone): NightBox {
+  const x0 = Math.floor(zone.center.x - zone.reach);
+  const y0 = Math.floor(zone.center.y - zone.reach);
+  const w = Math.ceil(zone.center.x + zone.reach) - x0 + 1;
+  const h = Math.ceil(zone.center.y + zone.reach) - y0 + 1;
+  const values = new Float32Array(w * h).fill(1);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (zone.inside(x0 + x + 0.5, y0 + y + 0.5)) values[y * w + x] = zone.cost;
+  return { x0, y0, w, h, values };
+}
+
+function nightAt(box: NightBox, size: number, x: number, y: number): number {
+  const tx = Math.min(size - 1, Math.max(0, Math.floor(x))) - box.x0;
+  const ty = Math.min(size - 1, Math.max(0, Math.floor(y))) - box.y0;
+  return tx >= 0 && ty >= 0 && tx < box.w && ty < box.h ? box.values[ty * box.w + tx] : 1;
 }
 
 export function berthTaste(taste: Taste, berths: Berth[]): Taste {
@@ -930,7 +940,7 @@ export function tasteAt(t: Taste, x: number, y: number): number {
 }
 
 function noisy(t: Taste, cost: number, x: number, y: number): number {
-  const c = cost * tasteAt(t, x, y) * (t.night ? t.night[tileIndex(t.size, x, y)] : 1) * (t.cut ? t.cut[tileIndex(t.size, x, y)] : 1) * (t.berths && inBerth(t.berths, x, y) ? NPC_BEHAVIOR.berthCost : 1);
+  const c = cost * tasteAt(t, x, y) * (t.night ? nightAt(t.night, t.size, x, y) : 1) * (t.cut ? cutAt(t.cut, tileIndex(t.size, x, y)) : 1) * (t.berths && inBerth(t.berths, x, y) ? NPC_BEHAVIOR.berthCost : 1);
   return t.shy ? c * t.shy[tileIndex(t.size, x, y)] : c;
 }
 

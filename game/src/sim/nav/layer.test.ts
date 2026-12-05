@@ -10,14 +10,41 @@ import { route } from '../path';
 import type { Obstacle } from '../types';
 import { dist, type Vec } from '../vec';
 import { stampOverlay } from './astar';
-import { CELL, CLEARANCE, climbTaste, cutTaste, dynamicBlockers, makeTaste, navBytes, navLayer, tasteAt, tasted, tastedAlong, tastedCoarse, tasteKey, tasteOf, terrainNav, tileIndex } from './layer';
-import { editableTerrain, emptyWorld, npcBrain } from '../testkit';
+import { buildCellsAround, CELL, CLEARANCE, climbTaste, cutTaste, droppableNavBytes, dynamicBlockers, makeTaste, navBytes, navLayer, nightTaste, type NightZone, tasteAt, tasted, tastedAlong, tastedCoarse, tasteKey, tasteOf, terrainNav, tileIndex } from './layer';
+import { editableTerrain, emptyWorld, flatTerrain, npcBrain } from '../testkit';
 import { newWorld } from '../world';
 import { TEST_MAP } from '../../test/map';
 import { budget } from '../../test/budget';
 import { defaultSetup } from '../settings';
 
 const { scale, strength } = REGION.navigation.taste;
+
+const SMALL_SIDE = 128;
+
+function tilesWhere(size: number, differs: (x: number, y: number) => boolean): number[] {
+  const out: number[] = [];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (differs(x, y)) out.push(y * size + x);
+  return out;
+}
+
+const OWNED_ELSEWHERE = new Set(['statics', 'decks', 'cells']);
+
+function typedBytes(roots: object[]): number {
+  const seen = new Set<object>();
+  let bytes = 0;
+  const visit = (value: unknown): void => {
+    if (typeof value !== 'object' || value === null || seen.has(value)) return;
+    seen.add(value);
+    if (ArrayBuffer.isView(value)) {
+      bytes += value.byteLength;
+      return;
+    }
+    if (value instanceof Map) return value.forEach((v) => visit(v));
+    for (const [key, v] of Object.entries(value)) if (!OWNED_ELSEWHERE.has(key)) visit(v);
+  };
+  roots.forEach(visit);
+  return bytes;
+}
 
 const ROOF_EDGE = 1e-9;
 
@@ -141,11 +168,56 @@ describe('cut taste', () => {
     expect(tasted(cut, 10, 50.5, 20.5)).toBe(tasted(plain, 10, 50.5, 20.5));
   });
 
-  it('builds the mask once per terrain and keeps cut routes apart in the cache', () => {
+  it('prices every tile as the old whole-map cut mask did', () => {
+    const t = flatTerrain(SMALL_SIDE);
+    t.types.forEach((_, i) => (t.types[i] = i % 7 < 3 ? 'road' : 'hardpan'));
+    const n = terrainNav(t);
+    const plain = makeTaste(3, n.size);
+    const cut = cutTaste(plain, n);
+    const mask = oldCutMask(n);
+    expect(tilesWhere(n.size, (x, y) => tasted(cut, 10, x + 0.5, y + 0.5) !== 10 * tasteAt(plain, x + 0.5, y + 0.5) * mask[y * n.size + x])).toEqual([]);
+  });
+
+  it('reads the open tiles in place and keeps cut routes apart in the cache', () => {
     const n = nav();
     const plain = makeTaste(3, n.size);
     expect(cutTaste(plain, n).cut).toBe(cutTaste(plain, n).cut);
     expect(tasteKey(cutTaste(plain, n))).not.toBe(tasteKey(plain));
+  });
+});
+
+function oldCutMask(nav: ReturnType<typeof terrainNav>): Float32Array {
+  const open = REGION.navigation.shortcutCost / REGION.navigation.offRoadCost;
+  const mask = new Float32Array(nav.size * nav.size);
+  for (let i = 0; i < mask.length; i++) mask[i] = nav.openTile[i] === 1 ? open : 1;
+  return mask;
+}
+
+function oldNightMask(nav: ReturnType<typeof terrainNav>, zone: NightZone): Float32Array {
+  const mask = new Float32Array(nav.size * nav.size).fill(1);
+  const lo = (v: number) => Math.max(0, Math.floor(v - zone.reach));
+  const hi = (v: number) => Math.min(nav.size - 1, Math.ceil(v + zone.reach));
+  for (let y = lo(zone.center.y); y <= hi(zone.center.y); y++) for (let x = lo(zone.center.x); x <= hi(zone.center.x); x++) if (zone.inside(x + 0.5, y + 0.5)) mask[y * nav.size + x] = zone.cost;
+  return mask;
+}
+
+describe('night taste', () => {
+  const zoneAt = (center: Vec, reach: number): NightZone => ({ center, reach, cost: 1.7, inside: (x, y) => Math.hypot(x - center.x, y - center.y) < reach });
+
+  it('prices every tile as the old whole-map night mask did, also for a zone over the map edge', () => {
+    const nav = terrainNav(flatTerrain(SMALL_SIDE));
+    const plain = makeTaste(5, nav.size);
+    for (const zone of [zoneAt({ x: 60.3, y: 41.7 }, 12.5), zoneAt({ x: 3, y: nav.size - 2 }, 9)]) {
+      const night = nightTaste(plain, nav, zone);
+      const mask = oldNightMask(nav, zone);
+      expect(tilesWhere(nav.size, (x, y) => tasted(night, 1, x + 0.5, y + 0.5) !== tasteAt(plain, x + 0.5, y + 0.5) * mask[y * nav.size + x])).toEqual([]);
+    }
+  });
+
+  it('holds a box the size of the zone, not the map', () => {
+    const nav = terrainNav(flatTerrain(SMALL_SIDE));
+    const night = nightTaste(makeTaste(5, nav.size), nav, zoneAt({ x: 60, y: 40 }, 5));
+    expect(night.night!.values.length).toBeLessThan(13 * 13);
   });
 });
 
@@ -284,5 +356,18 @@ describe('the bytes the nav holds for a terrain', () => {
 
     expect(oneLayer).toBeGreaterThan(terrainOnly);
     expect(twoLayers - oneLayer).toBeLessThan(oneLayer);
+  });
+
+  it('counts every typed array the nav of a terrain and its layers hold, after routes and a warm', () => {
+    const w = emptyWorld();
+    const terrain = editableTerrain(w);
+    for (let i = 0; i < terrain.types.length; i++) terrain.types[i] = i % terrain.size < 6 ? 'road' : 'sand';
+    route(w, { x: 20, y: 20 }, { x: 90, y: 70 }, 0.9, []);
+    route(w, { x: 20, y: 20 }, { x: 90, y: 70 }, 0.55, []);
+    climbTaste(null, terrainNav(terrain), 0.2);
+    while (buildCellsAround(terrain, { x: 40, y: 40 }, Infinity, 1, [0.9, 0.55]));
+    const held = [terrainNav(terrain), navLayer(terrain, w.obstacles, 0.9), navLayer(terrain, w.obstacles, 0.55)];
+    expect(navBytes(terrain)).toBe(typedBytes(held));
+    expect(droppableNavBytes(terrain)).toBeLessThan(navBytes(terrain));
   });
 });
