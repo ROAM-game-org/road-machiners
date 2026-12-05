@@ -198,7 +198,7 @@ const loseAndRestore = async (page, mode, shot, check, problems) => {
   for (const e of errors) problems.push(`${mode} after a restored context: page error ${e.split('\n')[0]}`);
 };
 
-export async function checkNightGround(page, { mode, shot, bootLimitMs, turnLimitMs, nightTurns }) {
+export async function checkNightGround(page, { mode, shot, bootLimitMs, turnLimitMs, nightTurns, atNight = async () => {} }) {
   const problems = [];
   const check = async (step) => {
     await settle(page);
@@ -217,6 +217,7 @@ export async function checkNightGround(page, { mode, shot, bootLimitMs, turnLimi
     await playNightTurns(page, nightTurns, turnLimitMs);
     await check('night turns');
   }
+  await atNight();
   await loseAndRestore(page, mode, shot, check, problems);
   await page.screenshot({ path: shot.replace(/\.png$/, '-restored.png') });
   await reloadPage(page);

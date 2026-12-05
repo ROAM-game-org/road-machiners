@@ -248,6 +248,9 @@ const nightProblems = await checkNightGround(page, {
   bootLimitMs: BOOT_LIMIT_MS,
   turnLimitMs: TURN_LIMIT_MS,
   nightTurns: software ? 0 : NIGHT_TURNS,
+  atNight: async () => {
+    overrunLines = overrunVerdict(await overrunReading(page));
+  },
 });
 
 const reload = async () => {
