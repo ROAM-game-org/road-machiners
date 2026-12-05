@@ -23,6 +23,8 @@ import { drawGround, drawnGroundPieces, landUniforms, readGroundCache, writeGrou
 import { NIGHT_POOLS } from "./lightPools";
 import type { RenderScope } from "./scope";
 import { uploadOnce } from './upload-once';
+import { MEMORY_TIERS, type MemoryTierId } from '../../data/perf';
+import { sessionTier } from '../memory-tier';
 import { finishSteps, streamKind } from '../../perf';
 
 const S = PHYSICS.metersPerTile;
@@ -31,9 +33,13 @@ const DENSITY_REFERENCE_TILES = 600;
 const GROUND_PIXELS_PER_TILE = TEXTURE_SIDE / (DENSITY_REFERENCE_TILES + 2 * TERRAIN_MARGIN);
 export const TERRAIN_CHUNK = 32;
 
-export function groundSide(size: number): number {
+export function groundSide(size: number, tier: MemoryTierId): number {
+  return Math.round(fullGroundSide(size) / MEMORY_TIERS[tier].groundSideDivisor);
+}
+
+function fullGroundSide(size: number): number {
   if (size > HIGHWAY.size) return TEXTURE_SIDE;
-  return Math.round(GROUND_PIXELS_PER_TILE * (size + 2 * TERRAIN_MARGIN));
+  return GROUND_PIXELS_PER_TILE * (size + 2 * TERRAIN_MARGIN);
 }
 
 function mapCanvas(mapSize: number, side: number): PaintCanvas {
@@ -56,7 +62,7 @@ export function groundTexture(w: World): THREE.Texture {
 }
 
 function paintTexture(w: World): THREE.Texture {
-  const side = groundSide(w.size);
+  const side = groundSide(w.size, sessionTier());
   const terrain = w.terrain;
   const baked = takeBakedPixels(terrain);
   const texture = baked ? bakedTexture(baked, side) : new THREE.CanvasTexture(paintedGroundCanvas(terrain, side));
@@ -94,7 +100,7 @@ function bakedTexture(pixels: Uint8ClampedArray, side: number): THREE.DataTextur
 function landformTexture(w: World): THREE.CanvasTexture | null {
   if (!atlasOf(w.terrain).landforms) return null;
   const terrain = w.terrain;
-  const side = groundSide(w.size);
+  const side = groundSide(w.size, sessionTier());
   const texture = new THREE.CanvasTexture(landformCanvas(terrain, side));
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.flipY = false;

@@ -9,7 +9,7 @@ function memory(initial: Record<string, string> = {}) {
 
 describe("graphics settings", () => {
   it("default to today's look with empty storage", () => {
-    const g = loadGraphicsSettings(memory());
+    const g = loadGraphicsSettings(memory(), "full");
     expect([g.shadows.value(), g.antialias.value(), g.dust.value(), g.clouds.value(), g.blur.value()]).toEqual(["full", "on", "full", "full", "on"]);
     expect(sunShadowSize("full")).toBe(4096);
     expect(spotShadowsOn(true, "full")).toBe(true);
@@ -20,26 +20,31 @@ describe("graphics settings", () => {
   });
 
   it("falls back to the default on unknown stored values", () => {
-    const g = loadGraphicsSettings(memory({ "roam.gfx.shadows": "ultra", "roam.gfx.dust": "" }));
+    const g = loadGraphicsSettings(memory({ "roam.gfx.shadows": "ultra", "roam.gfx.dust": "" }), "full");
     expect(g.shadows.value()).toBe("full");
     expect(g.dust.value()).toBe("full");
   });
 
   it("refuses a value outside its list and keeps the old one", () => {
-    const g = loadGraphicsSettings(memory());
+    const g = loadGraphicsSettings(memory(), "full");
     expect(() => g.shadows.set("ultra" as never)).toThrow();
     expect(g.shadows.value()).toBe("full");
   });
 
   it("saves a pick, tells subscribers and reloads it", () => {
     const store = memory();
-    const g = loadGraphicsSettings(store);
+    const g = loadGraphicsSettings(store, "full");
     const seen: string[] = [];
     g.shadows.subscribe((v) => seen.push(v));
     g.shadows.set("low");
     g.shadows.set("low");
     expect(seen).toEqual(["low"]);
-    expect(loadGraphicsSettings(store).shadows.value()).toBe("low");
+    expect(loadGraphicsSettings(store, "full").shadows.value()).toBe("low");
+  });
+
+  it("starts shadows at the device's default, and a stored pick still wins", () => {
+    expect(loadGraphicsSettings(memory(), "low").shadows.value()).toBe("low");
+    expect(loadGraphicsSettings(memory({ "roam.gfx.shadows": "full" }), "low").shadows.value()).toBe("full");
   });
 
   it("lowers shadow work without removing every light", () => {

@@ -53,9 +53,9 @@ export interface GraphicsSettings {
   blur: ChoiceSetting<Switch>;
 }
 
-export function loadGraphicsSettings(storage: SettingStore | null): GraphicsSettings {
+export function loadGraphicsSettings(storage: SettingStore | null, shadowDefault: ShadowQuality): GraphicsSettings {
   return {
-    shadows: new ChoiceSetting<ShadowQuality>("roam.gfx.shadows", ["full", "low", "off"], "full", storage),
+    shadows: new ChoiceSetting<ShadowQuality>("roam.gfx.shadows", ["full", "low", "off"], shadowDefault, storage),
     antialias: new ChoiceSetting<Switch>("roam.gfx.antialias", ["on", "off"], "on", storage),
     dust: new ChoiceSetting<Detail>("roam.gfx.dust", ["full", "light"], "full", storage),
     clouds: new ChoiceSetting<Detail>("roam.gfx.clouds", ["full", "light"], "full", storage),
@@ -63,11 +63,11 @@ export function loadGraphicsSettings(storage: SettingStore | null): GraphicsSett
   };
 }
 
-let active = loadGraphicsSettings(null);
+let active = loadGraphicsSettings(null, "full");
 let runningAntialias: Switch = "on";
 
-export function installGraphicsSettings(storage: SettingStore): GraphicsSettings {
-  active = loadGraphicsSettings(storage);
+export function installGraphicsSettings(storage: SettingStore, shadowDefault: ShadowQuality): GraphicsSettings {
+  active = loadGraphicsSettings(storage, shadowDefault);
   runningAntialias = active.antialias.value();
   return active;
 }

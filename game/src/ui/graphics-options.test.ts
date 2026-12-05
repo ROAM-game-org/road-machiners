@@ -23,7 +23,7 @@ function find(node: FakeNode, test: (n: FakeNode) => boolean): FakeNode[] {
 
 beforeEach(() => {
   vi.stubGlobal("document", { createElement: (tag: string) => new FakeNode(tag), createTextNode: () => new FakeNode("#text") });
-  installGraphicsSettings({ getItem: () => null, setItem: () => undefined });
+  installGraphicsSettings({ getItem: () => null, setItem: () => undefined }, "full");
 });
 
 describe("graphics rows in Options", () => {

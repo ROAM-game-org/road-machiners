@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GroundBake } from "../render/groundPaint";
 import { packTypes } from "../sim/terrain";
 import { TEST_MAP } from "../test/map";
 import { startGroundBaker, type GroundBakerParts } from "./ground-off-thread";
+import { installMemoryTier } from "./memory-tier";
+import { groundSide } from "./render/terrain";
 
 vi.mock("../render/groundPaint", async (original) => ({
   ...(await original<typeof import("../render/groundPaint")>()),
@@ -49,6 +51,21 @@ function parts(cached: GroundBake | null, useCache = true) {
 }
 
 describe("the ground baker", () => {
+  afterEach(() => void installMemoryTier("desktop"));
+
+  it("bakes a handheld ground at its own side and caches it apart from the desktop one", async () => {
+    installMemoryTier("handheld");
+    const { fake, workers, writes } = parts(null);
+
+    const baking = startGroundBaker(fake)(TEST_MAP.terrain, "k", noStep);
+    await baking.baked;
+    baking.keep();
+
+    const side = groundSide(TEST_MAP.terrain.size, "handheld");
+    expect((workers[0].posted[0] as { side: number }).side).toBe(side);
+    expect(writes).toEqual([`k|${side}`]);
+  });
+
   it("sends the worker the tile types, size and atlas and no heights", async () => {
     const { fake, workers } = parts(null);
 
@@ -83,7 +100,7 @@ describe("the ground baker", () => {
     expect(workers).toHaveLength(1);
     expect(workers[0].posted).toHaveLength(1);
     expect(workers[0].terminated).toBe(true);
-    expect(writes).toEqual(["k"]);
+    expect(writes).toEqual([`k|${groundSide(TEST_MAP.terrain.size, "desktop")}`]);
     expect(written).toEqual([bake]);
   });
 
