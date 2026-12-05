@@ -1,0 +1,375 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { freemem } from 'node:os';
+import { chromium, webkit } from 'playwright';
+import { takeBrowserSlot } from './browser-slot.mjs';
+import { launchChromium } from './gpu.mjs';
+
+const MB = 1024 * 1024;
+const ATTACH_SETTLE_MS = 500;
+const THREAD_ANSWER_MS = 30000;
+
+export const PROCESS = {
+  webkit: /(WebKit|WPE)(Web|GPU|Network)Process/,
+  chromium: /chrom/i,
+};
+
+export function readBudget() {
+  return JSON.parse(readFileSync(new URL('./boot-memory-budget.json', import.meta.url), 'utf8'));
+}
+
+function pids() {
+  return readdirSync('/proc').filter((dir) => /^\d+$/.test(dir));
+}
+
+function parentOf(pid) {
+  const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+  return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
+}
+
+export function ownProcesses(parents, root) {
+  const own = new Set();
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [pid, parent] of parents) {
+      if (own.has(pid) || (parent !== root && !own.has(parent))) continue;
+      own.add(pid);
+      grew = true;
+    }
+  }
+  return own;
+}
+
+function processTree() {
+  const parents = new Map();
+  for (const pid of pids()) {
+    try {
+      parents.set(Number(pid), parentOf(pid));
+    } catch {}
+  }
+  return parents;
+}
+
+function engineProcess(engine, pid) {
+  const command = readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+  if (!PROCESS[engine].test(command)) return null;
+  const rss = Number(readFileSync(`/proc/${pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)[1]) / 1024;
+  const page = engine === 'webkit' ? /WebProcess/.test(command) : /--type=renderer/.test(command);
+  return { pid, rss, page };
+}
+
+function readEngineProcess(engine, pid) {
+  try {
+    return engineProcess(engine, pid);
+  } catch {
+    return null;
+  }
+}
+
+export function processMemory(engine, { own = false } = {}) {
+  const mine = own ? ownProcesses(processTree(), process.pid) : null;
+  const candidates = mine ? pids().filter((pid) => mine.has(Number(pid))) : pids();
+  return candidates.map((pid) => readEngineProcess(engine, pid)).filter(Boolean);
+}
+
+export function pagePeak(engine) {
+  return Math.max(0, ...processMemory(engine, { own: true }).filter((p) => p.page).map((p) => p.rss));
+}
+
+function threadOf(url, usage) {
+  return { url, heapMb: usage.usedSize / MB, buffersMb: (usage.backingStorageSize ?? 0) / MB };
+}
+
+function childChannel(cdp) {
+  const children = [];
+  const waiting = new Map();
+  let serial = 0;
+  cdp.on('Target.attachedToTarget', (event) => children.push(event));
+  cdp.on('Target.receivedMessageFromTarget', (event) => {
+    const message = JSON.parse(event.message);
+    waiting.get(message.id)?.(message);
+    waiting.delete(message.id);
+  });
+  const send = async (child, method) => {
+    const id = ++serial;
+    const answer = new Promise((resolve, reject) => {
+      waiting.set(id, resolve);
+      setTimeout(() => reject(new Error(`${child.targetInfo.url} did not answer ${method} in ${THREAD_ANSWER_MS} ms`)), THREAD_ANSWER_MS);
+    });
+    await cdp.send('Target.sendMessageToTarget', { sessionId: child.sessionId, message: JSON.stringify({ id, method }) });
+    const message = await answer;
+    if (message.error) throw new Error(`${child.targetInfo.url} refused ${method}: ${message.error.message}`);
+    return message.result;
+  };
+  return { children, send };
+}
+
+export async function threadMemory(page) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const channel = childChannel(cdp);
+    await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: false });
+    await new Promise((resolve) => setTimeout(resolve, ATTACH_SETTLE_MS));
+    await cdp.send('HeapProfiler.collectGarbage');
+    const threads = [threadOf(page.url(), await cdp.send('Runtime.getHeapUsage'))];
+    for (const child of channel.children.filter((c) => c.targetInfo.type === 'worker')) {
+      await channel.send(child, 'HeapProfiler.collectGarbage');
+      threads.push(threadOf(child.targetInfo.url, await channel.send(child, 'Runtime.getHeapUsage')));
+    }
+    return threads;
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
+}
+
+function threadName(url) {
+  const path = url.split('?')[0];
+  return path.slice(path.lastIndexOf('/') + 1) || path;
+}
+
+export function tabVerdict(samples, budgetMb) {
+  const lines = [];
+  let peakMb = 0;
+  for (const { when, threads } of samples) {
+    const totalMb = threads.reduce((sum, t) => sum + t.heapMb + t.buffersMb, 0);
+    peakMb = Math.max(peakMb, totalMb);
+    lines.push(`tab memory ${when}: ${Math.round(totalMb)} MB in ${threads.length} threads`);
+    for (const t of threads) lines.push(`  ${threadName(t.url)}: heap ${Math.round(t.heapMb)} MB, buffers ${Math.round(t.buffersMb)} MB`);
+  }
+  const ok = peakMb <= budgetMb;
+  if (!ok) lines.push(`tab memory peak ${Math.round(peakMb)} MB is over the ${budgetMb} MB budget`);
+  return { ok, peakMb: Math.round(peakMb), lines };
+}
+
+export const DEATH = {
+  crashed: 'page crashed',
+  gone: 'browser gone',
+  error: 'page error',
+  gpu: 'GPU context lost',
+  hang: 'hang',
+  crashScreen: 'crash screen',
+};
+
+const SAMPLE_MS = 2000;
+const DETAIL_LINES = 6;
+
+function installProbes() {
+  const report = (kind, value) => {
+    try {
+      window.__pageHealthReport(kind, value);
+    } catch {}
+  };
+  window.addEventListener('webglcontextlost', () => {
+    if ((window.__expectedContextLosses ?? 0) > 0) {
+      window.__expectedContextLosses--;
+      return;
+    }
+    report('gpu', 'a WebGL context was lost');
+  }, true);
+  if (!PerformanceObserver.supportedEntryTypes?.includes('longtask')) return;
+  let longest = 0;
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) {
+      if (entry.duration <= longest) continue;
+      longest = entry.duration;
+      report('longtask', Math.round(longest));
+    }
+  }).observe({ type: 'longtask', buffered: true });
+}
+
+function shortDetail(text) {
+  return String(text).split('\n').slice(0, DETAIL_LINES).join('\n');
+}
+
+export async function watchPage(page, engine) {
+  const deaths = [];
+  let lastMb = 0;
+  let longestTaskMs = engine === 'chromium' ? 0 : null;
+  const record = (kind, detail) => deaths.push({ kind, at: Date.now(), detail: shortDetail(detail), mb: lastMb });
+  const sample = () => {
+    const mb = pagePeak(engine);
+    if (mb > 0) lastMb = Math.round(mb);
+  };
+  const browser = page.context().browser();
+  const onGone = () => record(DEATH.gone, 'the browser disconnected while the page was open');
+  page.on('crash', () => record(DEATH.crashed, 'the renderer process died'));
+  browser?.on('disconnected', onGone);
+  page.on('pageerror', (error) => record(DEATH.error, error.stack ?? error.message));
+  page.on('console', (message) => message.type() === 'error' && record(DEATH.error, `console: ${message.text()}`));
+  await page.exposeBinding('__pageHealthReport', (_source, kind, value) => {
+    if (kind === 'gpu') record(DEATH.gpu, value);
+    if (kind === 'longtask') longestTaskMs = Math.max(longestTaskMs ?? 0, value);
+  });
+  await page.addInitScript(installProbes);
+  const timer = setInterval(sample, SAMPLE_MS);
+  sample();
+  return {
+    hang: (what, limitMs, detail = '') => record(DEATH.hang, `${what} did not finish within ${limitMs} ms${detail ? `: ${detail}` : ''}`),
+    note: (kind, detail) => record(kind, detail),
+    deaths: () => [...deaths],
+    dead: () => deaths.some((d) => d.kind === DEATH.crashed || d.kind === DEATH.gone),
+    lastMb: () => lastMb,
+    longestTaskMs: () => longestTaskMs,
+    stop: () => {
+      clearInterval(timer);
+      browser?.off('disconnected', onGone);
+    },
+  };
+}
+
+export function expectContextLoss(page) {
+  return page.evaluate(() => {
+    window.__expectedContextLosses = (window.__expectedContextLosses ?? 0) + 1;
+  });
+}
+
+export function hostFreeMb() {
+  return Math.round(freemem() / MB);
+}
+
+function where(engine, mb, freeMb) {
+  return `${engine}, page process ${mb} MB, host free ${freeMb} MB`;
+}
+
+export function healthVerdict(run, limits, { gateLongTask }) {
+  const lines = run.deaths.map((death) => `${death.kind}: ${death.detail} (${where(run.engine, death.mb, run.hostFreeMb)})`);
+  const at = `(${where(run.engine, run.lastMb, run.hostFreeMb)})`;
+  if (run.peakMb > run.budgetMb) lines.push(`tab memory: ${run.engine} peak ${run.peakMb} MB is over the ${run.budgetMb} MB budget ${at}`);
+  const longTask = run.longestTaskMs !== null && run.longestTaskMs > limits.longTaskMs;
+  if (gateLongTask && longTask) lines.push(`long task: the longest main-thread task took ${run.longestTaskMs} ms, over the ${limits.longTaskMs} ms limit ${at}`);
+  const task = run.longestTaskMs === null ? `${run.engine} measures no long tasks` : `${run.engine} longest main-thread task ${run.longestTaskMs} ms`;
+  return { ok: lines.length === 0, lines, notes: [`${task}, ${where(run.engine, run.lastMb, run.hostFreeMb).slice(run.engine.length + 2)}`] };
+}
+
+const TURN_KEY = '#ui .hud-radio .play-key';
+const RUN_BOOT_LIMIT_MS = 400000;
+const RUN_TURN_LIMIT_MS = 120000;
+const RUN_SAMPLE_MS = 200;
+
+export const RUN_DEFAULTS = { width: 1280, height: 720, menuWaitMs: 20000, idleS: 60, turns: 3 };
+
+async function launch(engine) {
+  if (engine === 'chromium') return launchChromium(chromium, {});
+  const release = await takeBrowserSlot();
+  try {
+    const browser = await webkit.launch();
+    browser.on('disconnected', release);
+    return { browser };
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
+async function playTurns(page, turns) {
+  const key = page.locator(TURN_KEY);
+  await key.waitFor({ state: 'attached', timeout: RUN_TURN_LIMIT_MS });
+  const ready = await key.getAttribute('aria-label');
+  const labelIs = (args) => document.querySelector(args.selector)?.getAttribute('aria-label') === args.label;
+  const labelIsNot = (args) => document.querySelector(args.selector)?.getAttribute('aria-label') !== args.label;
+  for (let turn = 0; turn < turns; turn++) {
+    await page.waitForFunction(labelIs, { selector: TURN_KEY, label: ready }, { timeout: RUN_TURN_LIMIT_MS });
+    await page.keyboard.press('Space');
+    await page.waitForFunction(labelIsNot, { selector: TURN_KEY, label: ready }, { timeout: 5000 }).catch(() => {});
+    await page.waitForFunction(labelIs, { selector: TURN_KEY, label: ready }, { timeout: RUN_TURN_LIMIT_MS });
+  }
+}
+
+function stepPeaksOf(samples, marks) {
+  const starts = [...marks.keys()].sort((a, b) => a - b);
+  const peaks = {};
+  for (const { at, rss } of samples) {
+    const started = starts.filter((start) => start <= at).pop();
+    if (started === undefined) continue;
+    const step = marks.get(started);
+    peaks[step] = Math.max(peaks[step] ?? 0, Math.round(rss));
+  }
+  return peaks;
+}
+
+function readShown() {
+  return document.querySelector('#boot .boot-stage')?.textContent?.replace(/\d+ of \d+/, '').trim().slice(0, 24) || 'playing';
+}
+
+function readMark() {
+  for (const key of Object.keys(window.sessionStorage)) if (key.endsWith('.boot-mark')) return window.sessionStorage.getItem(key);
+  return null;
+}
+
+export function noteStop(watch, error, waiting) {
+  if (watch.dead()) return;
+  if (error?.name === 'TimeoutError') watch.hang(waiting.what, waiting.limitMs, error.message.split('\n')[0]);
+  else watch.note(DEATH.error, `the run stopped while it waited for ${waiting.what}: ${error?.stack ?? error}`);
+}
+
+function noteMark(marks, saved) {
+  const parsed = JSON.parse(saved ?? 'null');
+  if (parsed && typeof parsed === 'object') marks.set(parsed.startedAt, parsed.step);
+}
+
+export async function playOneRun(engine, url, options = {}) {
+  const { width, height, menuWaitMs, idleS, turns } = { ...RUN_DEFAULTS, ...options };
+  const { browser } = await launch(engine);
+  const context = await browser.newContext({ viewport: { width, height } });
+  const page = await context.newPage();
+  const watch = await watchPage(page, engine);
+  let loads = 0;
+  page.on('load', () => loads++);
+  let stage = 'menu';
+  let peak = 0;
+  let menuMb = 0;
+  const peaks = {};
+  const samples = [];
+  const marks = new Map();
+  const timer = setInterval(() => {
+    if (stage === 'menu') return;
+    const rss = pagePeak(engine);
+    samples.push({ at: Date.now(), rss });
+    peak = Math.max(peak, rss);
+    peaks[stage] = Math.max(peaks[stage] ?? 0, Math.round(rss));
+  }, RUN_SAMPLE_MS);
+  const stageTimer = setInterval(async () => {
+    try {
+      const shown = await page.evaluate(readShown);
+      if (stage !== 'idle' && stage !== 'menu') stage = shown;
+      noteMark(marks, await page.evaluate(readMark));
+    } catch {}
+  }, 300);
+  const startedAt = Date.now();
+  let waiting = { what: 'the start menu', limitMs: RUN_BOOT_LIMIT_MS };
+  try {
+    await page.goto(url);
+    await page.waitForSelector('#ui .start-menu', { state: 'visible', timeout: RUN_BOOT_LIMIT_MS });
+    await page.waitForTimeout(menuWaitMs);
+    menuMb = pagePeak(engine);
+    stage = 'new game';
+    waiting = { what: 'the boot from New game', limitMs: RUN_BOOT_LIMIT_MS };
+    await page.locator('#ui .start-menu').getByText('New game').click();
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await page.waitForFunction(() => document.getElementById('boot') === null, null, { timeout: RUN_BOOT_LIMIT_MS });
+    stage = 'playing';
+    waiting = { what: `${turns} turns`, limitMs: RUN_TURN_LIMIT_MS };
+    await playTurns(page, turns);
+    stage = 'idle';
+    waiting = { what: `${idleS} s idle`, limitMs: 0 };
+    await new Promise((resolve) => setTimeout(resolve, idleS * 1000));
+    if (await page.locator('.crash-screen').count()) watch.note(DEATH.crashScreen, 'the crash screen showed');
+  } catch (error) {
+    noteStop(watch, error, waiting);
+  }
+  clearInterval(timer);
+  clearInterval(stageTimer);
+  watch.stop();
+  await browser.close();
+  return {
+    menuMb: Math.round(menuMb),
+    peakMb: Math.round(peak),
+    peaks,
+    stepPeaks: stepPeaksOf(samples, marks),
+    loads,
+    deaths: watch.deaths(),
+    lastMb: watch.lastMb(),
+    longestTaskMs: watch.longestTaskMs(),
+    seconds: Math.round((Date.now() - startedAt) / 1000),
+  };
+}

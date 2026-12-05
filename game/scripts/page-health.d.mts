@@ -1,0 +1,16 @@
+export type Thread = { url: string; heapMb: number; buffersMb: number };
+export type Sample = { when: string; threads: Thread[] };
+export type Budget = { bootMb: number; runMb: number; chromiumRunMb: number; tabMb: number; longTaskMs: number };
+export type Engine = 'chromium' | 'webkit';
+export type Death = { kind: string; at: number; detail: string; mb: number };
+export type HealthRun = { engine: Engine; deaths: Death[]; peakMb: number; budgetMb: number; longestTaskMs: number | null; lastMb: number; hostFreeMb: number };
+export type HealthLimits = { longTaskMs: number };
+export const PROCESS: Record<Engine, RegExp>;
+export const DEATH: { crashed: string; gone: string; error: string; gpu: string; hang: string; crashScreen: string };
+export function readBudget(): Budget;
+export function ownProcesses(parents: Map<number, number>, root: number): Set<number>;
+export function processMemory(engine: Engine, options?: { own?: boolean }): { pid: string; rss: number; page: boolean }[];
+export function pagePeak(engine: Engine): number;
+export function threadMemory(page: unknown): Promise<Thread[]>;
+export function tabVerdict(samples: Sample[], budgetMb: number): { ok: boolean; peakMb: number; lines: string[] };
+export function healthVerdict(run: HealthRun, limits: HealthLimits, options: { gateLongTask: boolean }): { ok: boolean; lines: string[]; notes: string[] };

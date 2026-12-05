@@ -9,9 +9,6 @@ const SETTLE_MS = 20000;
 const NIGHT_SETTLE_MS = 45000;
 const DAY_TURNS = 1;
 const TURN_LIMIT_MS = 600000;
-const ATTEMPTS = 3;
-const PAUSE_MS = 30000;
-const CRASHED = /crashed|boot screen stayed up/;
 
 const countLinks = () => {
   window.__links = { linked: 0, failed: [] };
@@ -62,7 +59,7 @@ async function playHardened(page, url, bootLimitMs, errors) {
   return problems;
 }
 
-async function tryHardenedFirefox(url, { bootLimitMs }) {
+export async function checkHardenedFirefox(url, { bootLimitMs }) {
   const browser = await firefox.launch({ headless: true, env: { ...process.env, ...SOFTWARE_GL }, firefoxUserPrefs: { ...HARDENED_PREFS, 'media.volume_scale': '0.0' } });
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   if (bootLimitMs === 0) page.setDefaultTimeout(0);
@@ -77,15 +74,4 @@ async function tryHardenedFirefox(url, { bootLimitMs }) {
   } finally {
     await browser.close();
   }
-}
-
-export async function checkHardenedFirefox(url, options) {
-  let problems = [];
-  for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-    problems = await tryHardenedFirefox(url, options);
-    if (!problems.some((p) => CRASHED.test(p))) return problems;
-    console.log(`Hardened Firefox crashed on attempt ${attempt}.`);
-    await new Promise((done) => setTimeout(done, PAUSE_MS * attempt));
-  }
-  return problems;
 }

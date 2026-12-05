@@ -1,115 +1,26 @@
-import { chromium, webkit } from 'playwright';
-import { launchChromium } from './gpu.mjs';
-import { pagePeak, PROCESS, processMemory, readBudget } from './tab-memory.mjs';
+import { healthVerdict, hostFreeMb, playOneRun, PROCESS, processMemory, readBudget, RUN_DEFAULTS } from './page-health.mjs';
 
 const checkOnly = process.argv.includes('--check');
 const args = process.argv.slice(2).filter((arg) => arg !== '--check');
 const url = args[0] ?? (checkOnly ? 'http://localhost:4173/' : undefined);
 if (!url) throw new Error('Usage: node scripts/boot-memory.mjs <url> [runs] [width] [height] [menuWaitMs], or --check');
 const runs = Number(args[1] ?? 3);
-const width = Number(args[2] ?? 1280);
-const height = Number(args[3] ?? 720);
-const MENU_WAIT_MS = Number(args[4] ?? process.env.BOOT_MEMORY_MENU_WAIT_MS ?? 20000);
+const width = Number(args[2] ?? RUN_DEFAULTS.width);
+const height = Number(args[3] ?? RUN_DEFAULTS.height);
+const MENU_WAIT_MS = Number(args[4] ?? process.env.BOOT_MEMORY_MENU_WAIT_MS ?? RUN_DEFAULTS.menuWaitMs);
 const BUDGET = readBudget();
 const RUN_BUDGET_MB = Number(process.env.BOOT_MEMORY_WEBKIT_MB ?? BUDGET.runMb);
 const ENGINES = (process.env.BOOT_MEMORY_ENGINES ?? 'webkit,chromium').split(',').filter((engine) => engine in PROCESS);
 const CHROMIUM_BUDGET_MB = Number(process.env.BOOT_MEMORY_CHROMIUM_MB ?? BUDGET.chromiumRunMb);
-const TURNS = 3;
-const IDLE_S = Number(process.env.BOOT_MEMORY_IDLE_S ?? 60);
-const SAMPLE_MS = 200;
-const BOOT_TIMEOUT_MS = 400000;
-const TURN_TIMEOUT_MS = 120000;
+const TURNS = RUN_DEFAULTS.turns;
+const IDLE_S = Number(process.env.BOOT_MEMORY_IDLE_S ?? RUN_DEFAULTS.idleS);
 const GONE_WAIT_MS = 8000;
 
-for (const [name, mb] of Object.entries({ bootMb: BUDGET.bootMb, runMb: RUN_BUDGET_MB, chromiumRunMb: CHROMIUM_BUDGET_MB, tabMb: BUDGET.tabMb })) {
-  if (!(mb > 0)) throw new Error(`boot-memory-budget.json has no positive ${name}`);
+for (const [name, value] of Object.entries({ bootMb: BUDGET.bootMb, runMb: RUN_BUDGET_MB, chromiumRunMb: CHROMIUM_BUDGET_MB, tabMb: BUDGET.tabMb, longTaskMs: BUDGET.longTaskMs })) {
+  if (!(value > 0)) throw new Error(`boot-memory-budget.json has no positive ${name}`);
 }
 if (![runs, width, height, MENU_WAIT_MS].every((n) => Number.isFinite(n) && n >= 0)) throw new Error(`boot-memory got a bad number in ${args.slice(1).join(' ')}`);
 if (checkOnly) process.exit(0);
-
-async function launch(engine) {
-  if (engine === 'webkit') return { browser: await webkit.launch() };
-  return launchChromium(chromium, {});
-}
-
-const TURN_KEY = '#ui .hud-radio .play-key';
-
-async function playTurns(page) {
-  const key = page.locator(TURN_KEY);
-  await key.waitFor({ state: 'attached', timeout: TURN_TIMEOUT_MS });
-  const ready = await key.getAttribute('aria-label');
-  for (let turn = 0; turn < TURNS; turn++) {
-    await page.waitForFunction((args) => document.querySelector(args.selector)?.getAttribute('aria-label') === args.label, { selector: TURN_KEY, label: ready }, { timeout: TURN_TIMEOUT_MS });
-    await page.keyboard.press('Space');
-    await page.waitForFunction((args) => document.querySelector(args.selector)?.getAttribute('aria-label') !== args.label, { selector: TURN_KEY, label: ready }, { timeout: 5000 }).catch(() => {});
-    await page.waitForFunction((args) => document.querySelector(args.selector)?.getAttribute('aria-label') === args.label, { selector: TURN_KEY, label: ready }, { timeout: TURN_TIMEOUT_MS });
-  }
-}
-
-async function oneRun(engine) {
-  const { browser } = await launch(engine);
-  const context = await browser.newContext({ viewport: { width, height } });
-  const page = await context.newPage();
-  let loads = 0;
-  page.on('load', () => loads++);
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message.slice(0, 200)));
-  page.on('crash', () => errors.push('PAGE CRASHED'));
-  await page.goto(url);
-  await page.waitForSelector('#ui .start-menu', { state: 'visible', timeout: BOOT_TIMEOUT_MS });
-  await page.waitForTimeout(MENU_WAIT_MS);
-  const menuMb = pagePeak(engine);
-  let stage = 'new game';
-  let peak = 0;
-  const peaks = {};
-  const samples = [];
-  const marks = new Map();
-  const timer = setInterval(() => {
-    const rss = pagePeak(engine);
-    samples.push({ at: Date.now(), rss });
-    peak = Math.max(peak, rss);
-    peaks[stage] = Math.max(peaks[stage] ?? 0, Math.round(rss));
-  }, SAMPLE_MS);
-  const stageTimer = setInterval(async () => {
-    try {
-      const shown = await page.evaluate(() => document.querySelector('#boot .boot-stage')?.textContent?.replace(/\d+ of \d+/, '').trim().slice(0, 24) || 'playing');
-      if (stage !== 'idle') stage = shown;
-      const mark = await page.evaluate(() => {
-        for (const key of Object.keys(window.sessionStorage)) if (key.endsWith('.boot-mark')) return window.sessionStorage.getItem(key);
-        return null;
-      });
-      const parsed = mark ? JSON.parse(mark) : null;
-      if (parsed && typeof parsed === 'object') marks.set(parsed.startedAt, parsed.step);
-    } catch {}
-  }, 300);
-  try {
-    await page.locator('#ui .start-menu').getByText('New game').click();
-    await page.getByRole('button', { name: 'Start', exact: true }).click();
-    await page.waitForFunction(() => document.getElementById('boot') === null, null, { timeout: BOOT_TIMEOUT_MS });
-    stage = 'playing';
-    await playTurns(page);
-    stage = 'idle';
-    await new Promise((resolve) => setTimeout(resolve, IDLE_S * 1000));
-  } catch (error) {
-    errors.push(error.message.slice(0, 200));
-  }
-  clearInterval(timer);
-  clearInterval(stageTimer);
-  await browser.close();
-  return { menuMb: Math.round(menuMb), peakMb: Math.round(peak), peaks, stepPeaks: stepPeaksOf(samples, marks), loads, errors };
-}
-
-function stepPeaksOf(samples, marks) {
-  const starts = [...marks.keys()].sort((a, b) => a - b);
-  const peaks = {};
-  for (const { at, rss } of samples) {
-    const started = starts.filter((start) => start <= at).pop();
-    if (started === undefined) continue;
-    const step = marks.get(started);
-    peaks[step] = Math.max(peaks[step] ?? 0, Math.round(rss));
-  }
-  return peaks;
-}
 
 async function gone(engine, before) {
   const deadline = Date.now() + GONE_WAIT_MS;
@@ -132,7 +43,7 @@ for (const engine of ENGINES) {
   const before = new Set(processMemory(engine).map((p) => p.pid));
   const results = [];
   for (let run = 0; run < runs; run++) {
-    const result = await oneRun(engine);
+    const result = await playOneRun(engine, url, { width, height, menuWaitMs: MENU_WAIT_MS, idleS: IDLE_S });
     console.log(engine, `run ${run + 1}`, JSON.stringify(result));
     results.push(result);
     const left = await gone(engine, before);
@@ -143,7 +54,9 @@ for (const engine of ENGINES) {
   console.log(`${engine} median peak before the first turn (boot steps only): ${bootPeak} MB`);
   console.log(`${engine} median peak from New game to ${TURNS} turns and ${IDLE_S} s idle: ${peak} MB (menu ${median(results.map((r) => r.menuMb))} MB)`);
   for (const result of results) {
-    if (result.errors.length > 0) problems.push(`${engine}: ${result.errors.join(' | ')}`);
+    const health = healthVerdict({ ...result, engine, hostFreeMb: hostFreeMb(), budgetMb: Infinity }, BUDGET, { gateLongTask: false });
+    console.log(health.notes.join('\n'));
+    problems.push(...health.lines);
     if (result.loads !== 1) problems.push(`${engine}: the page loaded ${result.loads} times, so New game reloaded it`);
   }
   if (engine === 'webkit') {
