@@ -13,8 +13,28 @@ export const PROCESS = {
   chromium: /chrom/i,
 };
 
+const PHONE_MARGIN = 0.8;
+
+export function checkBudget(budget) {
+  const kills = budget.phoneKills ?? [];
+  if (kills.length === 0) throw new Error('boot-memory-budget.json has no phoneKills, so phoneMb has no measured phone death behind it');
+  const smallest = Math.min(...kills.map((kill) => kill.mb));
+  if (budget.phoneMb > smallest * PHONE_MARGIN) throw new Error(`phoneMb ${budget.phoneMb} is over 80% of the smallest phone kill reading ${smallest} MB`);
+  return budget;
+}
+
 export function readBudget() {
-  return JSON.parse(readFileSync(new URL('./boot-memory-budget.json', import.meta.url), 'utf8'));
+  return checkBudget(JSON.parse(readFileSync(new URL('./boot-memory-budget.json', import.meta.url), 'utf8')));
+}
+
+export const PHONE_SHAPES = {
+  landscape: { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
+  portrait: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true },
+};
+
+export function peakStep(stepPeaks) {
+  const top = Object.entries(stepPeaks).sort((a, b) => b[1] - a[1])[0];
+  return top ? { step: top[0], mb: top[1] } : null;
 }
 
 function pids() {
@@ -231,10 +251,15 @@ function where(engine, mb, freeMb) {
   return `${engine}, page process ${mb} MB, host free ${freeMb} MB`;
 }
 
+function peakStepText(run) {
+  const top = run.stepPeaks ? peakStep(run.stepPeaks) : null;
+  return top ? ` in "${top.step}"` : '';
+}
+
 export function healthVerdict(run, limits, { gateLongTask }) {
   const lines = run.deaths.map((death) => `${death.kind}: ${death.detail} (${where(run.engine, death.mb, run.hostFreeMb)})`);
   const at = `(${where(run.engine, run.lastMb, run.hostFreeMb)})`;
-  if (run.peakMb > run.budgetMb) lines.push(`tab memory: ${run.engine} peak ${run.peakMb} MB is over the ${run.budgetMb} MB budget ${at}`);
+  if (run.peakMb > run.budgetMb) lines.push(`tab memory: ${run.engine} peak ${run.peakMb} MB${peakStepText(run)} is over the ${run.budgetMb} MB budget ${at}`);
   const longTask = run.longestTaskMs !== null && run.longestTaskMs > limits.longTaskMs;
   if (gateLongTask && longTask) lines.push(`long task: the longest main-thread task took ${run.longestTaskMs} ms, over the ${limits.longTaskMs} ms limit ${at}`);
   const task = run.longestTaskMs === null ? `${run.engine} measures no long tasks` : `${run.engine} longest main-thread task ${run.longestTaskMs} ms`;
@@ -262,6 +287,7 @@ async function launch(engine) {
 }
 
 async function playTurns(page, turns) {
+  if (turns === 0) return;
   const key = page.locator(TURN_KEY);
   await key.waitFor({ state: 'attached', timeout: RUN_TURN_LIMIT_MS });
   const ready = await key.getAttribute('aria-label');
@@ -275,16 +301,28 @@ async function playTurns(page, turns) {
   }
 }
 
-function stepPeaksOf(samples, marks) {
+export function stepSamplesOf(samples, marks) {
   const starts = [...marks.keys()].sort((a, b) => a - b);
-  const peaks = {};
-  for (const { at, rss } of samples) {
+  const stepped = [];
+  for (const { at, rss, stage } of samples) {
     const started = starts.filter((start) => start <= at).pop();
     if (started === undefined) continue;
-    const step = marks.get(started);
-    peaks[step] = Math.max(peaks[step] ?? 0, Math.round(rss));
+    stepped.push({ at, step: marks.get(started) ?? stage, mb: Math.round(rss) });
   }
+  return stepped;
+}
+
+function stepPeaksOf(stepped) {
+  const peaks = {};
+  for (const { step, mb } of stepped) peaks[step] = Math.max(peaks[step] ?? 0, mb);
   return peaks;
+}
+
+function readRenderer() {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl) return 'no WebGL 2';
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
 }
 
 function readShown() {
@@ -304,13 +342,24 @@ export function noteStop(watch, error, waiting) {
 
 function noteMark(marks, saved) {
   const parsed = JSON.parse(saved ?? 'null');
-  if (parsed && typeof parsed === 'object') marks.set(parsed.startedAt, parsed.step);
+  if (parsed && typeof parsed === 'object') {
+    marks.set(parsed.startedAt, parsed.step);
+    return;
+  }
+  const last = [...marks.keys()].sort((a, b) => a - b).pop();
+  if (last !== undefined && marks.get(last) !== null) marks.set(Date.now(), null);
+}
+
+function contextOptions({ shape, width, height }) {
+  if (!shape) return { viewport: { width, height } };
+  if (!PHONE_SHAPES[shape]) throw new Error(`playOneRun got an unknown shape ${shape}; use one of ${Object.keys(PHONE_SHAPES).join(', ')}`);
+  return PHONE_SHAPES[shape];
 }
 
 export async function playOneRun(engine, url, options = {}) {
-  const { width, height, menuWaitMs, idleS, turns } = { ...RUN_DEFAULTS, ...options };
+  const { width, height, menuWaitMs, idleS, turns, shape } = { ...RUN_DEFAULTS, ...options };
   const { browser } = await launch(engine);
-  const context = await browser.newContext({ viewport: { width, height } });
+  const context = await browser.newContext(contextOptions({ shape, width, height }));
   const page = await context.newPage();
   const watch = await watchPage(page, engine);
   let loads = 0;
@@ -324,7 +373,7 @@ export async function playOneRun(engine, url, options = {}) {
   const timer = setInterval(() => {
     if (stage === 'menu') return;
     const rss = pagePeak(engine);
-    samples.push({ at: Date.now(), rss });
+    samples.push({ at: Date.now(), rss, stage });
     peak = Math.max(peak, rss);
     peaks[stage] = Math.max(peaks[stage] ?? 0, Math.round(rss));
   }, RUN_SAMPLE_MS);
@@ -336,6 +385,7 @@ export async function playOneRun(engine, url, options = {}) {
     } catch {}
   }, 300);
   const startedAt = Date.now();
+  let renderer = 'unknown';
   let waiting = { what: 'the start menu', limitMs: RUN_BOOT_LIMIT_MS };
   try {
     await page.goto(url);
@@ -348,6 +398,7 @@ export async function playOneRun(engine, url, options = {}) {
     await page.getByRole('button', { name: 'Start', exact: true }).click();
     await page.waitForFunction(() => document.getElementById('boot') === null, null, { timeout: RUN_BOOT_LIMIT_MS });
     stage = 'playing';
+    renderer = await page.evaluate(readRenderer).catch(() => renderer);
     waiting = { what: `${turns} turns`, limitMs: RUN_TURN_LIMIT_MS };
     await playTurns(page, turns);
     stage = 'idle';
@@ -361,11 +412,14 @@ export async function playOneRun(engine, url, options = {}) {
   clearInterval(stageTimer);
   watch.stop();
   await browser.close();
+  const stepped = stepSamplesOf(samples, marks);
   return {
     menuMb: Math.round(menuMb),
     peakMb: Math.round(peak),
     peaks,
-    stepPeaks: stepPeaksOf(samples, marks),
+    stepPeaks: stepPeaksOf(stepped),
+    samples: stepped,
+    renderer,
     loads,
     deaths: watch.deaths(),
     lastMb: watch.lastMb(),

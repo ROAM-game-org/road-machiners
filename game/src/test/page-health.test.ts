@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { DEATH, healthVerdict, ownProcesses, readBudget, tabVerdict } from '../../scripts/page-health.mjs';
+import { checkBudget, DEATH, healthVerdict, ownProcesses, peakStep, PHONE_SHAPES, readBudget, stepSamplesOf, tabVerdict } from '../../scripts/page-health.mjs';
 
 function thread(url: string, heapMb: number, buffersMb: number) {
   return { url, heapMb, buffersMb };
@@ -79,9 +79,64 @@ describe('boot-memory', () => {
     for (const key of ['bootMb', 'runMb', 'chromiumRunMb', 'tabMb', 'longTaskMs'] as const) expect(budget[key]).toBeGreaterThan(0);
   });
 
+  it('holds the phone limit at or under 80% of every measured phone kill', () => {
+    const budget = readBudget();
+    expect(budget.phoneKills.length).toBeGreaterThan(0);
+    for (const kill of budget.phoneKills) expect(budget.phoneMb).toBeLessThanOrEqual(kill.mb * 0.8);
+  });
+
   it('loads, parses its arguments and reads its budgets without a browser', () => {
     const run = spawnSync(process.execPath, ['scripts/boot-memory.mjs', '--check'], { encoding: 'utf8' });
     expect(run.stderr).toBe('');
     expect(run.status).toBe(0);
+  });
+});
+
+const KILL = { build: '2.151.0+bf8cc3d8a', report: 1833, step: 'baking the ground', seconds: 6, shape: 'landscape' as const };
+
+function budgetWith(phoneMb: number, kills: number[]) {
+  return { bootMb: 1, runMb: 1, chromiumRunMb: 1, tabMb: 1, longTaskMs: 1, phoneMb, phoneKills: kills.map((mb) => ({ ...KILL, mb })) };
+}
+
+describe('checkBudget', () => {
+  it('accepts a phone limit at 80% of the smallest kill reading', () => {
+    expect(checkBudget(budgetWith(1600, [2000, 2500])).phoneMb).toBe(1600);
+  });
+
+  it('refuses a phone limit over 80% of the smallest kill reading', () => {
+    expect(() => checkBudget(budgetWith(1601, [2500, 2000]))).toThrow('phoneMb 1601 is over 80% of the smallest phone kill reading 2000 MB');
+  });
+
+  it('refuses a phone limit with no kill reading behind it', () => {
+    expect(() => checkBudget(budgetWith(1000, []))).toThrow('boot-memory-budget.json has no phoneKills');
+  });
+});
+
+describe('PHONE_SHAPES', () => {
+  it('holds the iPhone 14 screen the reports came from, both ways round', () => {
+    expect(PHONE_SHAPES.landscape).toEqual({ viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+    expect(PHONE_SHAPES.portrait.viewport).toEqual({ width: 390, height: 844 });
+  });
+});
+
+describe('peakStep', () => {
+  it('names the step with the highest reading', () => {
+    expect(peakStep({ 'baking the ground': 1700, 'running the first turn in the turn worker': 2600, idle: 2400 })).toEqual({ step: 'running the first turn in the turn worker', mb: 2600 });
+  });
+
+  it('gives nothing for a run with no step readings', () => {
+    expect(peakStep({})).toBeNull();
+  });
+});
+
+describe('stepSamplesOf', () => {
+  it('files each reading under the boot step marked last before it, and under the stage once the mark is gone', () => {
+    const marks = new Map<number, string | null>([[100, 'baking the ground'], [200, 'running the first turn in the turn worker'], [300, null]]);
+    const samples = [{ at: 50, rss: 700.4, stage: 'new game' }, { at: 150, rss: 1500, stage: 'new game' }, { at: 250, rss: 2000, stage: 'playing' }, { at: 350, rss: 2100, stage: 'idle' }];
+    expect(stepSamplesOf(samples, marks)).toEqual([
+      { at: 150, step: 'baking the ground', mb: 1500 },
+      { at: 250, step: 'running the first turn in the turn worker', mb: 2000 },
+      { at: 350, step: 'idle', mb: 2100 },
+    ]);
   });
 });
