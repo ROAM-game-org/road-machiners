@@ -6,6 +6,8 @@ import { gunzipSync } from 'node:zlib';
 const NEW_KINDS = { PageDied: 'died', StartLeft: 'left', PageDiscarded: 'discarded' };
 const OLD_NAMES = new Set(['BootUnfinished', 'AfterBootDied']);
 const TOKEN = /(?:died in|left in|page of \S+ in) (boot|play)\/[a-z]+\/(\S+?)(?:\.| with)/;
+const SLOW_START = 'SlowStart';
+const FROZE = /froze the page for ([\d.]+) s in (?:boot|play)\/[a-z]+\/(\S+?)\./;
 const OLD_STEP = /in the step: (.+?), started from:/;
 const LAST_ANSWER = /The page last answered (\d+) s before it stopped/;
 const MEMORY = /Memory: (\d+) of/;
@@ -59,6 +61,16 @@ export function readDeath(report) {
   return shape ? { ...shape, ...signsOf(report) } : null;
 }
 
+function frozeIn(message) {
+  const found = message.match(FROZE);
+  return found ? { step: found[2].replaceAll('-', ' '), seconds: Number(found[1]) } : { step: null, seconds: null };
+}
+
+export function readSlowStart(report) {
+  if (report?.error?.name !== SLOW_START) return null;
+  return { ...frozeIn(String(report.error.message)), engine: engineOf(String(report.userAgent ?? '')) };
+}
+
 function answerBucket(seconds) {
   if (seconds === null) return 'unknown';
   if (seconds < 10) return 'under 10 s';
@@ -83,8 +95,14 @@ function countLine(label, values) {
   return `${label}: ${ranked.map(([value, count]) => `${value} ${count}`).join(', ')}`;
 }
 
-export function censusOf(deaths, unread) {
+function slowLines(slow) {
+  if (slow.length === 0) return ['slow starts 0'];
+  return [`slow starts ${slow.length}, not deaths`, countLine('slow step', slow.map((start) => start.step ?? 'unknown')), countLine('slow engine', slow.map((start) => start.engine))];
+}
+
+export function censusOf(deaths, unread, slow = []) {
   return [
+    ...slowLines(slow),
     `deaths ${deaths.length}, unread ${unread}`,
     countLine('kind', deaths.map((death) => death.kind)),
     countLine('phase', deaths.map((death) => death.phase ?? 'unknown')),
@@ -108,12 +126,12 @@ function readReport(path) {
 export function readFolder(folder) {
   const reports = readdirSync(folder).map((name) => readReport(join(folder, name)));
   const read = reports.filter((report) => report !== undefined);
-  return { files: reports.length, unread: reports.length - read.length, deaths: read.map(readDeath).filter(Boolean) };
+  return { files: reports.length, unread: reports.length - read.length, deaths: read.map(readDeath).filter(Boolean), slow: read.map(readSlowStart).filter(Boolean) };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const folder = process.argv[2];
   if (!folder) throw new Error('Usage: npm run deaths -- <folder of report .json.gz files>');
-  const { deaths, unread } = readFolder(folder);
-  console.log(censusOf(deaths, unread).join('\n'));
+  const { deaths, unread, slow } = readFolder(folder);
+  console.log(censusOf(deaths, unread, slow).join('\n'));
 }
