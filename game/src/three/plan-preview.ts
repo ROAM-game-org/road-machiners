@@ -1,7 +1,7 @@
 import type { DriveSnapshot } from "../phys/drive";
 import type { PlanFrames } from "../phys/plan";
 import type { PreviewRequest, PreviewResponse, SentObstacles } from "../phys/turn";
-import { holdArray } from "../memory-ledger";
+import { holdArray, memory } from "../memory-ledger";
 import { mergePerf } from "../perf";
 import { PAL } from "../render/palette";
 import { orderThrottle, playerOrder } from "../sim/steering";
@@ -33,14 +33,22 @@ export class PlanPreparation {
     const latest: Latest = { world, ready: null };
     this.latest = latest;
     holdArray("phys.snapshot", drive.snapshot);
+    const letGo = () => {
+      if (memory.isHeld(drive.snapshot)) memory.release(drive.snapshot);
+    };
     this.sim.submit({
       lane: "preview",
       terrain: world.terrain,
       build: (id, obstacles, terrain) => previewRequest({ world, drive, meId }, id, obstacles, terrain),
       answer: (response) => {
+        letGo();
         if ("preview" in response) this.receive(latest, response);
       },
-      fail: (message) => reportError(workerError(message)),
+      fail: (message) => {
+        letGo();
+        reportError(workerError(message));
+      },
+      dropped: letGo,
     });
   }
 

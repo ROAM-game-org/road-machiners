@@ -9,6 +9,7 @@ import { perfSnapshot, resetPerf } from "../perf";
 import { emptyWorld } from "../sim/testkit";
 import type { World } from "../sim/types";
 import { setMoveOrder } from "../sim/world";
+import { memory } from "../memory-ledger";
 import { noteError, reportError } from "./crash";
 import { PAL } from "../render/palette";
 import { firstTurnColor, PlanPreparation, throttleColor } from "./plan-preview";
@@ -122,6 +123,19 @@ it("posts only the newest of the requests made while a preview is running, and d
   worker.answer(1, answer);
   expect(plans.take(changed)).toBeNull();
   expect(plans.take(last)).toBe(answer);
+});
+
+it("holds each snapshot only until its request is answered or superseded", () => {
+  const plans = new PlanPreparation(new SimWorker());
+  const drives = [drive, driveSnapshotOf(world), driveSnapshotOf(world)];
+  plans.request(world, drives[0], world.player.vehicleId);
+  plans.request(moved(), drives[1], world.player.vehicleId);
+  plans.request(world, drives[2], world.player.vehicleId);
+  expect(drives.map((d) => memory.isHeld(d.snapshot))).toEqual([true, false, true]);
+  TestWorker.latest.answer(0, plan(true));
+  expect(memory.isHeld(drives[0].snapshot)).toBe(false);
+  TestWorker.latest.answer(1, plan(true));
+  expect(memory.isHeld(drives[2].snapshot)).toBe(false);
 });
 
 it("merges the worker's perf counters", () => {
