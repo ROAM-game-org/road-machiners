@@ -1,0 +1,77 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { afterEach, describe, expect, it } from 'vitest';
+import { censusOf, readDeath, readFolder } from '../../scripts/page-deaths.mjs';
+
+const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15';
+const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0';
+
+function report(name: string, message: string, userAgent = CHROME) {
+  return { error: { name, message }, userAgent, build: 'abc1234', version: '2.1.0' };
+}
+
+const DIED = report('PageDied', 'The page of 2.1.0 died in play/new/starting-the-turn-worker with no unload. The next start came 28 s after the step began. The page last answered 28 s before it stopped. The longest gap between two answers was 2 s. Memory: 1840 of 4096 MB, device 8 GB.');
+const LEFT = report('StartLeft', 'The start of 2.1.0 was left in boot/menu/building-the-crest. It ended with page-hide 0 s into the step and never finished. The page last answered 4 s before it stopped. The longest gap between two answers was 3 s.', SAFARI);
+const DISCARDED = report('PageDiscarded', 'The browser discarded the page of 2.1.0 in boot/slot/building-the-tiles. The next start came 40 s after the step began.', FIREFOX);
+const OLD_CLOSED = report('BootUnfinished', 'The last start of 2.0.0 did not finish. It died in the step: building the first cells, started from: new. The page was closed or reloaded 6 s into the step. The page last answered 6 s before it stopped.');
+const OLD_HIDDEN = report('BootUnfinished', 'The last start of 2.0.0 did not finish. It died in the step: building the HUD, started from: menu. The page was hidden 2 s into the step and never came back to finish it.');
+const OLD_DIED = report('AfterBootDied', 'The game of 2.0.0 died after its start finished, in the step: starting the turn worker, started from: new. The page stopped with no unload; the next start came 30 s after the step began. The page last answered 70 s before it stopped. Memory: 2600 of 4096 MB, device 8 GB.');
+
+describe('reading one death from a report', () => {
+  it('reads each new kind with its phase, step and engine', () => {
+    expect(readDeath(DIED)).toEqual({ kind: 'died', phase: 'play', step: 'starting the turn worker', engine: 'chromium', build: 'abc1234', beatAgeS: 28, memoryMb: 1840 });
+    expect(readDeath(LEFT)).toEqual({ kind: 'left', phase: 'boot', step: 'building the crest', engine: 'webkit', build: 'abc1234', beatAgeS: 4, memoryMb: null });
+    expect(readDeath(DISCARDED)).toEqual({ kind: 'discarded', phase: 'boot', step: 'building the tiles', engine: 'firefox', build: 'abc1234', beatAgeS: null, memoryMb: null });
+  });
+
+  it('sorts the old messages by how they ended', () => {
+    expect(readDeath(OLD_CLOSED)).toMatchObject({ kind: 'left', phase: 'boot', step: 'building the first cells' });
+    expect(readDeath(OLD_HIDDEN)).toMatchObject({ kind: 'left', phase: 'boot', step: 'building the HUD' });
+    expect(readDeath(OLD_DIED)).toMatchObject({ kind: 'died', phase: 'play', step: 'starting the turn worker', beatAgeS: 70, memoryMb: 2600 });
+  });
+
+  it('reads no death from other errors or player reports', () => {
+    expect(readDeath(report('TypeError', 'x is undefined'))).toBeNull();
+    expect(readDeath({ context: {}, kind: 'bug', text: 'my truck froze' })).toBeNull();
+  });
+});
+
+describe('the death census', () => {
+  let folder = '';
+  afterEach(() => rmSync(folder, { recursive: true, force: true }));
+
+  function write(name: string, body: unknown) {
+    writeFileSync(join(folder, name), gzipSync(JSON.stringify(body)));
+  }
+
+  it('counts every report file once and the broken ones as unread', () => {
+    folder = mkdtempSync(join(tmpdir(), 'page-deaths-'));
+    write('a.json.gz', DIED);
+    write('b.json.gz', LEFT);
+    write('c.json.gz', DISCARDED);
+    write('d.json.gz', OLD_CLOSED);
+    write('e.json.gz', OLD_HIDDEN);
+    write('f.json.gz', OLD_DIED);
+    write('g.json.gz', { context: {}, kind: 'bug', text: 'my truck froze' });
+    writeFileSync(join(folder, 'h.json.gz'), 'not gzip');
+
+    const { deaths, files, unread } = readFolder(folder);
+
+    expect(files).toBe(8);
+    expect(unread).toBe(1);
+    expect(deaths).toHaveLength(6);
+    expect(censusOf(deaths, unread)).toEqual([
+      'deaths 6, unread 1',
+      'kind: left 3, died 2, discarded 1',
+      'phase: boot 4, play 2',
+      'step: starting the turn worker 2, building the crest 1, building the tiles 1, building the first cells 1, building the HUD 1',
+      'engine: chromium 4, webkit 1, firefox 1',
+      'build: abc1234 6',
+      'last answer: under 10 s 2, unknown 2, 10 to 60 s 1, over 60 s 1',
+      'memory: unknown 4, 1500 to 2000 MB 1, 2500 to 3000 MB 1',
+    ]);
+  });
+});

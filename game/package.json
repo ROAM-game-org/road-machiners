@@ -36,6 +36,7 @@
     "combat": "vite-node scripts/combat.mjs",
     "combat:highway": "vite-node scripts/highway-combat.mjs",
     "error:replay": "vite-node scripts/error-replay.mjs --",
+    "deaths": "node scripts/page-deaths.mjs",
     "loadouts": "vite-node scripts/loadouts.mjs",
     "stretch:atlas": "node scripts/stretch-atlas.mjs",
     "traffic": "vite-node scripts/traffic.mjs",
