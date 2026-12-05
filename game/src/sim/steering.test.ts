@@ -2,7 +2,7 @@ import { RULES } from "../data/rules";
 import { describe, expect, it } from "vitest";
 import { climbGrade, vehicleStats } from "./stats";
 import { REGION } from "../data/region";
-import { CELL, climbNeed, navLayer } from "./nav/layer";
+import { CELL, climbReach, navLayer } from "./nav/layer";
 import { chassisDef } from "../data/chassis";
 import { backsToDestination, clickOrder, clickSetSpeed, zoneSpeedOf, parkedVehicles, setDown, setDownSpot, setSpeedTarget, settleSetSpeed, orderSpeed, throttleFor, throughSpeed, zoneAt, zoneEdges, zoneHalfAngle, zonePace, zoneSpeed, orderThrottle, playerOrder } from "./steering";
 import { DEG, dist } from "./vec";
@@ -218,7 +218,7 @@ describe("setting a stranded truck down", () => {
     expect(dist(spot, { x: 60, y: 60 })).toBeGreaterThan(4);
     const layer = navLayer(w.terrain, w.obstacles, vehicleStats(w, me).radius);
     const steps = Math.floor(climbGrade(w, me) / REGION.navigation.climbStep + 1e-9);
-    expect(climbNeed(layer)[Math.floor(spot.y / CELL) * layer.n + Math.floor(spot.x / CELL)]).toBeLessThanOrEqual(steps);
+    expect(climbReach(layer, steps)(Math.floor(spot.y / CELL) * layer.n + Math.floor(spot.x / CELL))).toBe(true);
   });
 
   it("keeps the truck's spot on a slope it can climb", () => {

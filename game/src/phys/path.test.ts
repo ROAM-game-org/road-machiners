@@ -9,8 +9,6 @@ import { endTurn, setMoveOrder } from '../sim/world';
 import { buildDrive, freeDrive, GROUND, initPhysics, type Drive } from './drive';
 import { physicsMove } from './turn';
 import { budget } from '../test/budget';
-import { climbNeedOnRoads, navLayer } from '../sim/nav/layer';
-import { vehicleStats } from '../sim/stats';
 import { reusedWorld } from '../test/world-cache';
 import { START_KITS } from '../data/start';
 import { defaultSetup } from '../sim/settings';
@@ -20,9 +18,6 @@ import { TEST_MAP } from '../test/map';
 
 beforeAll(async () => {
   await initPhysics();
-  const world = playerOnlyWorld(1337);
-  const player = world.vehicles.find((v) => v.id === world.player.vehicleId)!;
-  climbNeedOnRoads(navLayer(world.terrain, world.obstacles, vehicleStats(world, player).radius));
 });
 
 function play(w: World, max: number, afterTurn: (w: World) => boolean = () => false): World {

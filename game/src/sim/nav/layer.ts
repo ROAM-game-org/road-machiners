@@ -42,6 +42,7 @@ export type TerrainNav = {
   slopeY: Int8Array;
   decks: DeckSet;
   climbBlocks: Map<number, Uint8Array>;
+  hasRoad: boolean;
 };
 
 export const COARSE = 8;
@@ -74,7 +75,7 @@ function groundBytes(e: TerrainEntry): number {
 
 function layerBytes(layer: NavLayer): number {
   const g = layer.grid;
-  return layer.blocked.bytes() + layer.marks.bytes() + g.local.bytes() + g.built.byteLength + g.first.byteLength + g.pieces.comp.byteLength + (climbNeeds.get(layer)?.byteLength ?? 0);
+  return layer.blocked.bytes() + layer.marks.bytes() + g.local.bytes() + g.built.byteLength + g.first.byteLength + g.pieces.comp.byteLength + climbAnswerBytes(layer);
 }
 
 function droppableBytes(e: TerrainEntry): number {
@@ -99,7 +100,7 @@ function terrainEntry(t: Terrain) {
   if (!e) {
     const n = Math.ceil(t.size / CELL);
     const tiles = tileLayers(t);
-    e = { nav: { size: t.size, n, ...tiles, slow: slowPages(t.size, n, tiles.tileCost), decks: atlasOf(t).decks, climbBlocks: new Map() }, layers: new Map(), tileKeys: null, summary: t.routes ? readSummary(t, t.routes) : null };
+    e = { nav: { size: t.size, n, ...tiles, hasRoad: tiles.roadTile.includes(1), slow: slowPages(t.size, n, tiles.tileCost), decks: atlasOf(t).decks, climbBlocks: new Map() }, layers: new Map(), tileKeys: null, summary: t.routes ? readSummary(t, t.routes) : null };
     terrains.set(t, e);
   }
   return e;
@@ -698,21 +699,72 @@ function ringCells(m: number, cx: number, cy: number, ring: number): number[] {
 export const NO_CLIMB = 255;
 const STEEP_TOLERANCE = 1e-4;
 const CLIMB_NEIGHBOURS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-const climbNeeds = new WeakMap<NavLayer, Uint8Array | null>();
+const UNKNOWN = 0;
+const REACHES = 1;
+const STRANDED = 2;
+const climbAnswers = new WeakMap<NavLayer, Map<number, CellPages<Uint8Array>>>();
 
-export function climbNeed(layer: NavLayer): Uint8Array {
-  const need = climbNeedOnRoads(layer);
-  if (need === null) throw new Error('climbNeed: the nav layer has no free road cell');
-  return need;
+export function climbReach(layer: NavLayer, steps: number): (cell: number) => boolean {
+  if (!layer.hasRoad) return () => true;
+  const answers = climbAnswersOf(layer, steps);
+  return (cell) => {
+    const known = answers.at(cell);
+    return (known === UNKNOWN ? floodToRoad(layer, steps, answers, cell) : known) === REACHES;
+  };
 }
 
-export function climbNeedOnRoads(layer: NavLayer): Uint8Array | null {
-  const hit = climbNeeds.get(layer);
-  if (hit !== undefined) return hit;
-  ensureAll(layer.cells);
-  const need = floodClimb(layer);
-  climbNeeds.set(layer, need);
-  return need;
+function climbAnswersOf(layer: NavLayer, steps: number): CellPages<Uint8Array> {
+  let bySteps = climbAnswers.get(layer);
+  if (!bySteps) {
+    bySteps = new Map();
+    climbAnswers.set(layer, bySteps);
+  }
+  let answers = bySteps.get(steps);
+  if (!answers) {
+    answers = bytePages(layer.n);
+    bySteps.set(steps, answers);
+  }
+  return answers;
+}
+
+function climbAnswerBytes(layer: NavLayer): number {
+  let bytes = 0;
+  for (const answers of climbAnswers.get(layer)?.values() ?? []) bytes += answers.bytes();
+  return bytes;
+}
+
+function passable(layer: NavLayer, steps: number, cell: number): boolean {
+  return !blockedAt(layer, cell) && stepOf(layer, cell) <= steps;
+}
+
+function floodToRoad(layer: NavLayer, steps: number, answers: CellPages<Uint8Array>, start: number): number {
+  const visited = [start];
+  answers.set(start, STRANDED);
+  let answer = passable(layer, steps, start) ? STRANDED : UNKNOWN;
+  for (let head = 0; answer === STRANDED && head < visited.length; head++) answer = floodStep(layer, steps, answers, visited, visited[head]);
+  const settled = answer === UNKNOWN ? STRANDED : answer;
+  for (const c of visited) answers.set(c, settled);
+  return settled;
+}
+
+function floodStep(layer: NavLayer, steps: number, answers: CellPages<Uint8Array>, visited: number[], c: number): number {
+  return onRoad(layer, c) ? REACHES : spreadFrom(layer, steps, answers, visited, c);
+}
+
+function spreadFrom(layer: NavLayer, steps: number, answers: CellPages<Uint8Array>, visited: number[], c: number): number {
+  const n = layer.n;
+  const cx = c % n;
+  const cy = (c - cx) / n;
+  for (const [dx, dy] of CLIMB_NEIGHBOURS) {
+    const next = neighbourCell(n, cx + dx, cy + dy);
+    if (next < 0) continue;
+    const known = answers.at(next);
+    if (known === REACHES) return REACHES;
+    if (known !== UNKNOWN || !passable(layer, steps, next)) continue;
+    answers.set(next, STRANDED);
+    visited.push(next);
+  }
+  return STRANDED;
 }
 
 function stepOf(layer: NavLayer, cell: number): number {
@@ -723,61 +775,10 @@ function stepOf(layer: NavLayer, cell: number): number {
   return Math.min(NO_CLIMB - 1, Math.ceil(steep / REGION.navigation.climbStep - STEEP_TOLERANCE));
 }
 
-function floodClimb(layer: NavLayer): Uint8Array | null {
-  const need = new Uint8Array(layer.n * layer.n).fill(NO_CLIMB);
-  const steps = stepsOf(layer);
-  const buckets: number[][] = Array.from({ length: NO_CLIMB }, () => []);
-  seedRoadCells(layer, steps, need, buckets);
-  if (!buckets.some((b) => b.length > 0)) return null;
-  for (let level = 0; level < NO_CLIMB; level++) floodLevel(layer, steps, need, buckets, level);
-  return need;
-}
-
-function stepsOf(layer: NavLayer): Uint8Array {
-  const n = layer.n;
-  const steps = new Uint8Array(n * n);
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const c = y * n + x;
-      steps[c] = layer.blocked.atXY(x, y) === 1 ? NO_CLIMB : stepOf(layer, c);
-    }
-  return steps;
-}
-
 function onRoad(layer: NavLayer, c: number): boolean {
   const x = ((c % layer.n) + 0.5) * CELL;
   const y = (Math.floor(c / layer.n) + 0.5) * CELL;
   return layer.roadTile[tileIndex(layer.size, x, y)] === 1;
-}
-
-function seedRoadCells(layer: NavLayer, steps: Uint8Array, need: Uint8Array, buckets: number[][]): void {
-  for (let c = 0; c < need.length; c++) {
-    if (steps[c] === NO_CLIMB || !onRoad(layer, c)) continue;
-    need[c] = steps[c];
-    buckets[steps[c]].push(c);
-  }
-}
-
-function floodLevel(layer: NavLayer, steps: Uint8Array, need: Uint8Array, buckets: number[][], level: number): void {
-  const queue = buckets[level];
-  while (queue.length > 0) {
-    const c = queue.pop() as number;
-    if (need[c] === level) relaxAround(layer, steps, need, buckets, c, level);
-  }
-}
-
-function relaxAround(layer: NavLayer, steps: Uint8Array, need: Uint8Array, buckets: number[][], c: number, level: number): void {
-  const n = layer.n;
-  const cx = c % n;
-  const cy = (c - cx) / n;
-  for (const [dx, dy] of CLIMB_NEIGHBOURS) {
-    const next = neighbourCell(n, cx + dx, cy + dy);
-    if (next < 0 || steps[next] === NO_CLIMB) continue;
-    const through = Math.max(level, steps[next]);
-    if (through >= need[next]) continue;
-    need[next] = through;
-    buckets[through].push(next);
-  }
 }
 
 function neighbourCell(n: number, x: number, y: number): number {
