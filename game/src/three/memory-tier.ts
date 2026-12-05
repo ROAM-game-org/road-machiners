@@ -1,4 +1,4 @@
-import { MEMORY_TIERS, type MemoryTier, type MemoryTierId } from '../data/perf';
+import { SESSION_SHAPES, type SessionShape, type MemoryTierId } from '../data/perf';
 
 export function memoryTier(media: (query: string) => boolean, touchPoints: number, params: URLSearchParams): MemoryTierId {
   if (params.get('tier') === 'handheld') return 'handheld';
@@ -7,15 +7,15 @@ export function memoryTier(media: (query: string) => boolean, touchPoints: numbe
 
 let session: MemoryTierId = 'desktop';
 
-export function installMemoryTier(tier: MemoryTierId): MemoryTier {
+export function installMemoryTier(tier: MemoryTierId): SessionShape {
   session = tier;
-  return MEMORY_TIERS[tier];
+  return SESSION_SHAPES[tier];
 }
 
 export function sessionTier(): MemoryTierId {
   return session;
 }
 
-export function sessionShape(): MemoryTier {
-  return MEMORY_TIERS[session];
+export function sessionShape(): SessionShape {
+  return SESSION_SHAPES[session];
 }

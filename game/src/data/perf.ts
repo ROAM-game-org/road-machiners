@@ -16,28 +16,142 @@ export type MemoryTierId = 'desktop' | 'handheld';
 
 export type ShadowDefault = 'full' | 'low';
 
-export type MemoryTier = {
+export type ReferenceScreen = { width: number; height: number; pixelRatio: number };
+
+export type SessionShape = {
   groundSideDivisor: 1 | 2;
   shadowDefault: ShadowDefault;
   pixelRatioCap: number;
   budgetsMb: Record<MemoryCategory, number>;
+  untrackedMb: number;
+  heapMb: number;
+  longTaskMs: number;
+  referenceScreen: ReferenceScreen;
 };
 
 export type HandheldKill = { build: string; report: number; step: string; totalMb: number };
 
-export const MEMORY_TIERS: Record<MemoryTierId, MemoryTier> = {
+const UNTRACKED_MB = 64;
+const HEAP_MB = 1188;
+const LONG_TASK_MS = 4500;
+
+export const SESSION_SHAPES: Record<MemoryTierId, SessionShape> = {
   desktop: {
     groundSideDivisor: 1,
     shadowDefault: 'full',
     pixelRatioCap: Infinity,
     budgetsMb: { gpu: 600, arrays: 300, sound: 300, worker: 250 },
+    untrackedMb: UNTRACKED_MB,
+    heapMb: HEAP_MB,
+    longTaskMs: LONG_TASK_MS,
+    referenceScreen: { width: 1280, height: 720, pixelRatio: 1 },
   },
   handheld: {
     groundSideDivisor: 2,
     shadowDefault: 'low',
     pixelRatioCap: 2,
     budgetsMb: { gpu: 600, arrays: 250, sound: 300, worker: 250 },
+    untrackedMb: UNTRACKED_MB,
+    heapMb: HEAP_MB,
+    longTaskMs: LONG_TASK_MS,
+    referenceScreen: { width: 844, height: 390, pixelRatio: 2 },
   },
+};
+
+export const SESSION_MARKS = [
+  'loading physics and models',
+  'loading the map',
+  'loading the save',
+  'building the renderer',
+  'reading the ground cache',
+  'baking the ground',
+  'painting the ground texture',
+  'reading the ground looks',
+  'painting the road mask',
+  'blending the ground surround',
+  'building the road field',
+  'building the ground tiles',
+  'painting the landforms',
+  'shaping the land',
+  'building the crest',
+  'starting the game',
+  'building the scopes',
+  'building the ground material',
+  'building the fog',
+  'building the site lights',
+  'placing the props',
+  'placing the scatter',
+  'building the first cells',
+  'building the HUD',
+  'painting the minimap',
+  'uploading',
+  'compiling the shaders',
+  'drawing the ground cache',
+  'drawing the first frame',
+  'running',
+  'blocks filled',
+] as const;
+
+export type SessionMark = (typeof SESSION_MARKS)[number];
+
+export type ShareUnit = 'tile' | 'corner' | 'groundTexel' | 'screenPixel' | 'songSecond' | 'fixed';
+
+export type MemoryShare = { category: MemoryCategory; per: ShareUnit; bytes: number; from: SessionMark; to: SessionMark | 'end' };
+
+const MIB = 1024 * 1024;
+const MIPPED = 4 / 3;
+const ROAD_PICTURE_BYTES = 2048 * 2048 * 4;
+const ROAD_DETAIL_BYTES = 256 * 256 * 4;
+const ROAD_TONE_BYTES = 0.03 * MIB;
+const POOL_PICTURE_BYTES = 4 * MIB;
+
+export const MEMORY_SHARES: Record<string, MemoryShare> = {
+  'gpu.canvas': { category: 'gpu', per: 'screenPixel', bytes: 36, from: 'loading physics and models', to: 'end' },
+  'gpu.targets': { category: 'gpu', per: 'screenPixel', bytes: 17, from: 'building the renderer', to: 'end' },
+  'gpu.textures': { category: 'gpu', per: 'fixed', bytes: 181 * MIB, from: 'building the renderer', to: 'end' },
+  'gpu.buffers': { category: 'gpu', per: 'fixed', bytes: 11 * MIB, from: 'building the renderer', to: 'end' },
+  'ground.baked': { category: 'gpu', per: 'groundTexel', bytes: 4 * MIPPED, from: 'uploading', to: 'end' },
+  'ground.roadMask': { category: 'gpu', per: 'fixed', bytes: ROAD_PICTURE_BYTES, from: 'uploading', to: 'end' },
+  'ground.surround': { category: 'gpu', per: 'tile', bytes: 2, from: 'uploading', to: 'end' },
+  'ground.roadField': { category: 'gpu', per: 'corner', bytes: 16, from: 'uploading', to: 'end' },
+  'ground.roadWear': { category: 'gpu', per: 'fixed', bytes: ROAD_PICTURE_BYTES, from: 'uploading', to: 'end' },
+  'ground.roadDetail': { category: 'gpu', per: 'fixed', bytes: ROAD_DETAIL_BYTES * MIPPED, from: 'uploading', to: 'end' },
+  'ground.roadTone': { category: 'gpu', per: 'fixed', bytes: ROAD_TONE_BYTES, from: 'uploading', to: 'end' },
+  'ground.tiles': { category: 'gpu', per: 'tile', bytes: 12, from: 'uploading', to: 'end' },
+  'ground.landform': { category: 'gpu', per: 'groundTexel', bytes: 4 * MIPPED, from: 'uploading', to: 'end' },
+  'ground.halfslopes': { category: 'gpu', per: 'corner', bytes: 4, from: 'uploading', to: 'end' },
+  'ground.crest': { category: 'gpu', per: 'corner', bytes: 8, from: 'uploading', to: 'end' },
+  'lights.pools': { category: 'gpu', per: 'fixed', bytes: POOL_PICTURE_BYTES, from: 'uploading', to: 'end' },
+  'ground.bake.unsaved': { category: 'arrays', per: 'groundTexel', bytes: 4, from: 'baking the ground', to: 'end' },
+  'ground.baked.copy': { category: 'arrays', per: 'groundTexel', bytes: 4, from: 'painting the ground texture', to: 'uploading' },
+  'ground.looks': { category: 'arrays', per: 'tile', bytes: 2, from: 'reading the ground cache', to: 'end' },
+  'ground.glass': { category: 'arrays', per: 'tile', bytes: 1, from: 'reading the ground cache', to: 'end' },
+  'ground.yard': { category: 'arrays', per: 'tile', bytes: 5, from: 'reading the ground looks', to: 'end' },
+  'ground.roadMask.copy': { category: 'arrays', per: 'fixed', bytes: ROAD_PICTURE_BYTES, from: 'painting the road mask', to: 'uploading' },
+  'ground.tiles.copy': { category: 'arrays', per: 'tile', bytes: 12, from: 'building the ground tiles', to: 'blocks filled' },
+  'ground.surround.copy': { category: 'arrays', per: 'tile', bytes: 2, from: 'blending the ground surround', to: 'uploading' },
+  'ground.roadField.copy': { category: 'arrays', per: 'corner', bytes: 16, from: 'building the road field', to: 'uploading' },
+  'ground.roadWear.copy': { category: 'arrays', per: 'fixed', bytes: ROAD_PICTURE_BYTES, from: 'building the road field', to: 'uploading' },
+  'ground.roadDetail.copy': { category: 'arrays', per: 'fixed', bytes: ROAD_DETAIL_BYTES, from: 'building the road field', to: 'end' },
+  'ground.roadTone.copy': { category: 'arrays', per: 'fixed', bytes: ROAD_TONE_BYTES, from: 'building the road field', to: 'end' },
+  'ground.landform.copy': { category: 'arrays', per: 'groundTexel', bytes: 4, from: 'painting the landforms', to: 'uploading' },
+  'ground.landformForm': { category: 'arrays', per: 'corner', bytes: 4, from: 'shaping the land', to: 'end' },
+  'ground.halfslopes.copy': { category: 'arrays', per: 'corner', bytes: 4, from: 'shaping the land', to: 'uploading' },
+  'ground.crest.copy': { category: 'arrays', per: 'corner', bytes: 8, from: 'building the crest', to: 'uploading' },
+  'world.explored': { category: 'arrays', per: 'tile', bytes: 1, from: 'building the fog', to: 'end' },
+  'fog.grids': { category: 'arrays', per: 'tile', bytes: 4, from: 'building the fog', to: 'end' },
+  'lights.pools.map': { category: 'arrays', per: 'fixed', bytes: 16 * MIB, from: 'building the site lights', to: 'end' },
+  'lights.pools.copy': { category: 'arrays', per: 'fixed', bytes: POOL_PICTURE_BYTES, from: 'building the site lights', to: 'end' },
+  'scatter.tiles': { category: 'arrays', per: 'tile', bytes: 2, from: 'placing the scatter', to: 'end' },
+  'geometry.copy': { category: 'arrays', per: 'fixed', bytes: 10 * MIB, from: 'building the scopes', to: 'end' },
+  'page.terrain': { category: 'arrays', per: 'tile', bytes: 18, from: 'running', to: 'end' },
+  'phys.snapshot': { category: 'arrays', per: 'corner', bytes: 4, from: 'running', to: 'end' },
+  'sound.bank': { category: 'sound', per: 'fixed', bytes: 37 * MIB, from: 'loading physics and models', to: 'end' },
+  'sound.music': { category: 'sound', per: 'fixed', bytes: 24 * MIB, from: 'running', to: 'end' },
+  'music.kit': { category: 'sound', per: 'songSecond', bytes: 0.71 * MIB, from: 'running', to: 'end' },
+  'worker.bake': { category: 'worker', per: 'groundTexel', bytes: 8, from: 'baking the ground', to: 'baking the ground' },
+  'worker.terrain': { category: 'worker', per: 'tile', bytes: 18, from: 'running', to: 'end' },
+  'worker.nav': { category: 'worker', per: 'tile', bytes: 40, from: 'running', to: 'end' },
 };
 
 export const HANDHELD_KILLS: readonly HandheldKill[] = [];

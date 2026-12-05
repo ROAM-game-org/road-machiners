@@ -23,7 +23,7 @@ import { drawGround, drawnGroundPieces, landUniforms, readGroundCache, writeGrou
 import { NIGHT_POOLS } from "./lightPools";
 import type { RenderScope } from "./scope";
 import { uploadOnce } from './upload-once';
-import { MEMORY_TIERS, type MemoryTierId } from '../../data/perf';
+import { SESSION_SHAPES, type MemoryTierId } from '../../data/perf';
 import { sessionTier } from '../memory-tier';
 import { finishSteps, streamKind } from '../../perf';
 
@@ -34,7 +34,7 @@ const GROUND_PIXELS_PER_TILE = TEXTURE_SIDE / (DENSITY_REFERENCE_TILES + 2 * TER
 export const TERRAIN_CHUNK = 32;
 
 export function groundSide(size: number, tier: MemoryTierId): number {
-  return Math.round(fullGroundSide(size) / MEMORY_TIERS[tier].groundSideDivisor);
+  return Math.round(fullGroundSide(size) / SESSION_SHAPES[tier].groundSideDivisor);
 }
 
 function fullGroundSide(size: number): number {

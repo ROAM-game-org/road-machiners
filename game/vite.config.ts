@@ -2,7 +2,7 @@ import { defineConfig, type Plugin } from 'vite'
 import { readdirSync, statSync } from 'node:fs'
 import { gameVersion } from './src/version'
 import { publicHashes } from './src/public-files'
-import { MEMORY_TIERS } from './src/data/perf'
+import { SESSION_SHAPES } from './src/data/perf'
 import { packLayout, writePacks, type PackLayout } from './scripts/public-packs.mjs'
 import { typedMatrices, typedMatricesWhilePrebundling } from './scripts/typed-matrices.mjs'
 
@@ -40,7 +40,7 @@ function itchUpload(): Plugin {
 }
 
 function memoryBudgets(): Plugin {
-  const budgets = Object.fromEntries(Object.entries(MEMORY_TIERS).map(([tier, shape]) => [tier, shape.budgetsMb]))
+  const budgets = Object.fromEntries(Object.entries(SESSION_SHAPES).map(([tier, shape]) => [tier, shape.budgetsMb]))
   return {
     name: 'memory-budgets',
     apply: 'build',

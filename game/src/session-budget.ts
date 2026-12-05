@@ -1,0 +1,81 @@
+import SONGS from './data/combat-songs.json';
+import { MEMORY_SHARES, SESSION_MARKS, type MemoryShare, type SessionMark, type SessionShape, type ShareUnit } from './data/perf';
+import { MEMORY_CATEGORIES, type MemoryCategory } from './memory-ledger';
+
+export type SessionUnits = { tiles: number; corners: number; groundSide: number; screenPixels: number; songSeconds: number };
+
+export type OwnerMb = { owner: string; mb: number };
+
+export type FitRow = { mark: SessionMark; category: MemoryCategory; mb: number; budgetMb: number; top: OwnerMb[] };
+
+export type LiveCategory = { bytes: number; owners: string[] };
+
+const MB = 1024 * 1024;
+const FIT_TOP = 3;
+
+export function unitsOf(shape: SessionShape, mapSide: number, groundSide: number, longestSongS: number): SessionUnits {
+  const screen = shape.referenceScreen;
+  return {
+    tiles: mapSide * mapSide,
+    corners: (mapSide + 1) * (mapSide + 1),
+    groundSide,
+    screenPixels: screen.width * screen.height * screen.pixelRatio * screen.pixelRatio,
+    songSeconds: longestSongS,
+  };
+}
+
+function unitCount(per: ShareUnit, units: SessionUnits): number {
+  if (per === 'tile') return units.tiles;
+  if (per === 'corner') return units.corners;
+  if (per === 'groundTexel') return units.groundSide * units.groundSide;
+  if (per === 'screenPixel') return units.screenPixels;
+  if (per === 'songSecond') return units.songSeconds;
+  return 1;
+}
+
+export function shareOf(owner: string): MemoryShare | undefined {
+  return Object.hasOwn(MEMORY_SHARES, owner) ? MEMORY_SHARES[owner] : undefined;
+}
+
+export function shareBytes(owner: string, units: SessionUnits): number {
+  const share = shareOf(owner);
+  if (!share) throw new Error(`${owner} has no memory share in MEMORY_SHARES`);
+  return Math.ceil(share.bytes * unitCount(share.per, units));
+}
+
+export function markIndex(mark: SessionMark | 'end'): number {
+  return mark === 'end' ? SESSION_MARKS.length : SESSION_MARKS.indexOf(mark);
+}
+
+export function spanHolds(share: MemoryShare, at: number): boolean {
+  return markIndex(share.from) <= at && at <= markIndex(share.to);
+}
+
+export function liveAt(mark: SessionMark, units: SessionUnits): Map<MemoryCategory, LiveCategory> {
+  const at = markIndex(mark);
+  const live = new Map<MemoryCategory, LiveCategory>(MEMORY_CATEGORIES.map((category) => [category, { bytes: 0, owners: [] }]));
+  for (const [owner, share] of Object.entries(MEMORY_SHARES)) {
+    if (!spanHolds(share, at)) continue;
+    const category = live.get(share.category)!;
+    category.bytes += shareBytes(owner, units);
+    category.owners.push(owner);
+  }
+  return live;
+}
+
+function topOf(owners: readonly string[], units: SessionUnits): OwnerMb[] {
+  return owners
+    .map((owner) => ({ owner, mb: shareBytes(owner, units) / MB }))
+    .sort((a, b) => b.mb - a.mb)
+    .slice(0, FIT_TOP);
+}
+
+export function fitOf(shape: SessionShape, units: SessionUnits): FitRow[] {
+  return SESSION_MARKS.flatMap((mark) =>
+    [...liveAt(mark, units)].map(([category, live]) => ({ mark, category, mb: live.bytes / MB, budgetMb: shape.budgetsMb[category], top: topOf(live.owners, units) })),
+  );
+}
+
+export function longestSong(): number {
+  return Math.max(...Object.values(SONGS).map((song) => song.length));
+}
