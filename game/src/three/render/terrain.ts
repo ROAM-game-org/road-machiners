@@ -22,6 +22,7 @@ import { runNow, type Piece } from "./stepped";
 import { drawGround, drawnGroundPieces, landUniforms, readGroundCache, writeGroundCache, type DrawnGround, type GroundCacheUniforms } from "./groundShader";
 import { NIGHT_POOLS } from "./lightPools";
 import type { RenderScope } from "./scope";
+import { ownTexture } from './upload-once';
 import { finishSteps, streamKind } from '../../perf';
 
 const S = PHYSICS.metersPerTile;
@@ -61,7 +62,7 @@ function paintTexture(w: World): THREE.Texture {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.flipY = false;
   texture.magFilter = THREE.NearestFilter;
-  return texture;
+  return ownTexture(texture, 'ground.baked');
 }
 
 function paintedGroundCanvas(w: World, side: number): HTMLCanvasElement {
@@ -86,7 +87,7 @@ function landformTexture(w: World): THREE.CanvasTexture | null {
   const texture = new THREE.CanvasTexture(c.ctx.canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.flipY = false;
-  return texture;
+  return ownTexture(texture, 'ground.landform');
 }
 
 export function groundUvPerMeter(size: number): number {

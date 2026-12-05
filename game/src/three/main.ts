@@ -57,6 +57,8 @@ import { RunLog } from './run-log';
 import { autosaveSlot, jumpToQuest, listSaves, questJumpOf, requestBoot, takeBootRequest, type BootRequest, type LegacyAutosave, type NewRequest, type QuestJump, type SlotId } from './save-slots';
 import { GpuContext } from './gpu-context';
 import { gameGl, openWebGL } from './webgl';
+import { tapSurface } from './gl-tap';
+import { memory } from '../memory-ledger';
 import { followInterfaceBlur } from '../ui/graphics-options';
 import { contextAntialias, installGraphicsSettings } from '../ui/graphics-settings';
 import { carriedSave, rescueSave } from './save-rescue';
@@ -319,6 +321,9 @@ const reporter = ERROR_REPORT_URL && !benchMode ? new ErrorReporter(ERROR_REPORT
 if (reporter) onReport((err) => void reporter.report(err));
 if (unfinishedBoot) noteError(unfinishedReport(unfinishedBoot, Date.now(), wasDiscarded(document)));
 const surface = openWebGL(document.createElement('canvas'), gameGl(contextAntialias() === 'on'));
+const gpuTap = tapSurface(surface, memory);
+const memoryProbe = { snapshot: () => memory.snapshot(), peak: () => memory.peak(), textures: () => gpuTap.textureCount() };
+if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('probe')) (window as unknown as { __ROAM__?: object }).__ROAM__ = { memory: memoryProbe };
 const gpu = new GpuContext(surface.canvas, surface.context, reportError);
 const mixer = new Mixer(MIX);
 if (!benchMode) mixer.unlockOn(window);
@@ -332,10 +337,10 @@ sounds.lend(filesOf(MUSIC_SOUNDS));
 const soundPlayer = new SoundPlayer(mixer, sounds, SOUNDS);
 installControlSounds(document, (cue) => soundPlayer.play(cue, { pan: 0, gain: 1 }, 0));
 startBank(mixer.ctx, Object.fromEntries(CONTROL_CUES.map((id) => [id, SOUNDS[id]])), soundOptions, sounds).loaded.catch(reportError);
-const musicShelf = new MusicShelf(sounds, bankTrackLoader(mixer.ctx, soundOptions, (err) => reportMusicFault(err)), (err) => reportMusicFault(err));
+const musicShelf = new MusicShelf(sounds, bankTrackLoader(mixer.ctx, { ...soundOptions, owner: 'sound.music' }, (err) => reportMusicFault(err)), (err) => reportMusicFault(err));
 let bankSettled!: () => void;
 const afterBank = new Promise<void>((resolve) => (bankSettled = resolve));
-const kitLoader = bankKitLoader(mixer.ctx, { expectedBytes: SFX_BYTES, support: soundOptions.support }, (err) => reportMusicFault(err));
+const kitLoader = bankKitLoader(mixer.ctx, { owner: 'music.kit', expectedBytes: SFX_BYTES, support: soundOptions.support }, (err) => reportMusicFault(err));
 const music = new CombatMusic(mixer.ctx, mixer.input('music'), (name) => afterBank.then(() => kitLoader(name)), Math.random, (err) => reportMusicFault(err));
 const loading = Promise.all([
   boot.track('physics', initPhysics()),
@@ -422,7 +427,7 @@ afterBoot(boot.finish().then(() => markPlaying(window.sessionStorage, saveKey)),
 }).catch(reportError);
 if (benchMode) void afterBank.then(() => runBenchMode(game));
 if (import.meta.env.DEV) {
-  (window as any).__ROAM__ = Object.assign(game, { language, buildAllCells: () => game.streamer.buildAll(), pad });
+  (window as any).__ROAM__ = Object.assign(game, { language, buildAllCells: () => game.streamer.buildAll(), pad, memory: memoryProbe });
   (window as any).__ROAM_PERF__ = { snapshot: perfSnapshot, reset: resetPerf };
 }
 

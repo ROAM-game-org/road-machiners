@@ -8,6 +8,7 @@ export class CellPages<A extends PageArray> {
   private readonly across: number;
   private readonly pages: (A | undefined)[];
   private held = 0;
+  private heldBytes = 0;
 
   constructor(
     readonly side: number,
@@ -81,9 +82,14 @@ export class CellPages<A extends PageArray> {
     return this.held;
   }
 
+  bytes(): number {
+    return this.heldBytes;
+  }
+
   release(): void {
     this.pages.fill(undefined);
     this.held = 0;
+    this.heldBytes = 0;
   }
 
   releaseOver(maxPages: number): void {
@@ -112,6 +118,7 @@ export class CellPages<A extends PageArray> {
     if (this.filler !== null) this.filler(page, (x >> this.shift) << this.shift, (y >> this.shift) << this.shift);
     this.pages[p] = page;
     this.held++;
+    this.heldBytes += page.byteLength;
     return page;
   }
 

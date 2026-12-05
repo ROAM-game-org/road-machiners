@@ -10,7 +10,7 @@ import { route } from '../path';
 import type { Obstacle } from '../types';
 import { dist, type Vec } from '../vec';
 import { stampOverlay } from './astar';
-import { CELL, CLEARANCE, climbTaste, cutTaste, dynamicBlockers, makeTaste, navLayer, tasteAt, tasted, tastedAlong, tastedCoarse, tasteKey, tasteOf, terrainNav, tileIndex } from './layer';
+import { CELL, CLEARANCE, climbTaste, cutTaste, dynamicBlockers, makeTaste, navBytes, navLayer, tasteAt, tasted, tastedAlong, tastedCoarse, tasteKey, tasteOf, terrainNav, tileIndex } from './layer';
 import { editableTerrain, emptyWorld, npcBrain } from '../testkit';
 import { newWorld } from '../world';
 import { TEST_MAP } from '../../test/map';
@@ -265,5 +265,24 @@ describe('prop footprints', () => {
     w.obstacles = [{ ...ruin, yaw: 1 }];
 
     expect(navLayer(w.terrain, w.obstacles, radius).id).not.toBe(before);
+  });
+});
+
+describe('the bytes the nav holds for a terrain', () => {
+  it('holds nothing for a terrain it never built and counts a shared array once across layers', () => {
+    const w = emptyWorld();
+    const terrain = editableTerrain(w);
+    expect(navBytes(terrain)).toBe(0);
+    const nav = terrainNav(terrain);
+    const terrainOnly = navBytes(terrain);
+    expect(terrainOnly).toBeGreaterThanOrEqual(nav.tileCost.byteLength + nav.steep.byteLength);
+
+    navLayer(terrain, w.obstacles, CLEARANCE);
+    const oneLayer = navBytes(terrain);
+    navLayer(terrain, w.obstacles, CLEARANCE * 2);
+    const twoLayers = navBytes(terrain);
+
+    expect(oneLayer).toBeGreaterThan(terrainOnly);
+    expect(twoLayers - oneLayer).toBeLessThan(oneLayer);
   });
 });

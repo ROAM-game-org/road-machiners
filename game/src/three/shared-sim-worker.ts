@@ -1,5 +1,6 @@
-import { postLabel, SentObstacles, type IdleFailure, type PreviewRequest, type PreviewResponse, type TerrainReady, type TerrainRequest, type TurnRequest, type TurnResponse } from "../phys/turn";
+import { postLabel, SentObstacles, terrainBytes, type IdleFailure, type PreviewRequest, type PreviewResponse, type TerrainReady, type TerrainRequest, type TurnRequest, type TurnResponse } from "../phys/turn";
 import { timed } from "../perf";
+import { memory } from "../memory-ledger";
 import { packedBuffers, packTerrain, type PackedTerrain } from "../sim/terrain";
 import type { World } from "../sim/types";
 import { noteError, reportError } from "./crash";
@@ -105,6 +106,7 @@ export class SimWorker {
     const worker = this.ensureWorker();
     const id = ++this.serial;
     const packed = this.terrainSent === job.terrain ? null : packTerrain(job.terrain);
+    if (!memory.isHeld(job.terrain)) memory.hold("page.terrain", "arrays", job.terrain, terrainBytes(job.terrain));
     const { request, transfer } = timed(`send-${job.lane}-split`, () => job.build(id, this.obstacles, packed));
     const sent = [...transfer, ...(packed ? packedBuffers(packed) : [])];
     timed(postLabel(`send-${job.lane}-post`, request), () => worker.postMessage(request, sent));
@@ -135,8 +137,13 @@ export class SimWorker {
     this.load.loaded();
     this.running = null;
     if ("error" in response) running.job.fail(response.error);
-    else running.job.answer(response);
+    else this.settle(running.job, response);
     this.pump();
+  }
+
+  private settle(job: SimJob, response: SimAnswer): void {
+    if ("memory" in response && response.memory) memory.setWorker(response.memory);
+    job.answer(response);
   }
 
   private settleTerrain(): void {

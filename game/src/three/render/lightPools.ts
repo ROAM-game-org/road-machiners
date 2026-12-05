@@ -5,6 +5,7 @@ import { fortressOutline, fortressFootprint, fortressPieces } from '../../sim/fo
 import type { Site } from '../../sim/sites';
 import { pointInPolygon, type Vec } from '../../sim/vec';
 import { placeInWorld } from './worldPlace';
+import { ownTexture } from './upload-once';
 import { finishSteps } from '../../perf';
 
 const S = PHYSICS.metersPerTile;
@@ -160,7 +161,7 @@ export class NightPools {
     texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     this.map = map;
-    this.uniforms.poolMap.value = texture;
+    this.uniforms.poolMap.value = ownTexture(texture, 'lights.pools');
     this.uniforms.poolSpan.value = worldSize * S;
   }
 

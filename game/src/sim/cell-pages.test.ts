@@ -81,3 +81,16 @@ describe('a grid kept one page per cell', () => {
     expect(() => new CellPages(SIDE, 30, (length) => new Uint8Array(length), 0)).toThrow(/power of two/);
   });
 });
+
+describe('the bytes a paged grid holds', () => {
+  it('grows by one page of elements per opened page and drops to zero on release', () => {
+    const grid = new CellPages(SIDE, PAGE, (length) => new Float32Array(length), 0);
+    grid.setXY(1, 1, 1);
+    grid.setXY(SIDE - 1, SIDE - 1, 1);
+    expect(grid.bytes()).toBe(2 * PAGE * PAGE * 4);
+
+    grid.release();
+
+    expect(grid.bytes()).toBe(0);
+  });
+});

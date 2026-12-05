@@ -16,6 +16,7 @@ import type { Terrain } from "../../sim/terrain";
 import { fieldTurns } from "./groundFieldTurns";
 import { sliced } from "./stepped";
 import { finishSteps } from "../../perf";
+import { ownTexture } from './upload-once';
 import { SURROUND_CELL_TILES, surroundTexture } from "./groundSurround";
 
 const S = PHYSICS.metersPerTile;
@@ -39,20 +40,20 @@ export function* groundFieldPieces(newMask: () => PaintCanvas, t: Terrain, shelt
   yield "painting the road mask";
   const mask = newMask();
   paintRoadMask(mask, atlasOf(t), roadHoles(t));
-  const roadMask = maskTexture(mask);
+  const roadMask = ownTexture(maskTexture(mask), 'ground.roadMask');
   const pixel = S / mask.res / PIXEL_SPLIT;
   yield "building the ground tiles";
   const { tiles, materials } = tilesOf(t);
   yield "blending the ground surround";
-  const surround = surroundTexture(materials, t.size);
+  const surround = ownTexture(surroundTexture(materials, t.size), 'ground.surround');
   yield "building the road field";
   yield* sliced(roadBakeSteps(t));
-  const roadField = roadFieldTexture(t);
-  const roadWear = yield* sliced(wearTextureSteps(mask, t));
+  const roadField = ownTexture(roadFieldTexture(t), 'ground.roadField');
+  const roadWear = ownTexture(yield* sliced(wearTextureSteps(mask, t)), 'ground.roadWear');
   const uniforms = {
     roadMask: { value: roadMask },
-    roadDetail: { value: imageTexture(paintRoadDetail(), THREE.NearestFilter, THREE.SRGBColorSpace) },
-    roadTone: { value: imageTexture(paintRoadTone(), THREE.LinearFilter, THREE.NoColorSpace) },
+    roadDetail: { value: ownTexture(imageTexture(paintRoadDetail(), THREE.NearestFilter, THREE.SRGBColorSpace), 'ground.roadDetail') },
+    roadTone: { value: ownTexture(imageTexture(paintRoadTone(), THREE.LinearFilter, THREE.NoColorSpace), 'ground.roadTone') },
     facetSide: { value: S },
     roadField: { value: roadField },
     heightSide: { value: t.size + 1 },
@@ -100,7 +101,7 @@ function tileTexture(t: Terrain, shown: Uint8Array, materials: Uint8Array): { te
     data[tile * 4 + TILE_GLASS] = glass[tile];
     data[tile * 4 + TILE_FIELD_TURN] = turns[tile];
   }
-  const texture = linear(new THREE.DataArrayTexture(data, t.size, t.size, TILE_LAYERS));
+  const texture = ownTexture(linear(new THREE.DataArrayTexture(data, t.size, t.size, TILE_LAYERS)), 'ground.tiles');
   const ready = { value: false };
   const filled = fillBlocksLater(materials, t.size, texture, ready);
   filled.catch(() => undefined);

@@ -3,6 +3,7 @@ import type { ObstacleSync, PreviewRequest, SentObstacles, TurnRequest } from ".
 import type { PackedTerrain } from "../sim/terrain";
 import { emptyWorld } from "../sim/testkit";
 import type { World } from "../sim/types";
+import { memory } from "../memory-ledger";
 import { noteError, reportError } from "./crash";
 import { SimWorker, type SimJob, type SimLane } from "./shared-sim-worker";
 
@@ -201,4 +202,15 @@ it("gives up after the download tries with one download failure, drops its jobs 
   expect(workers).toHaveLength(6);
   expect(log).toEqual(["turn dropped", "preview dropped"]);
   expect(sim.isIdle()).toBe(false);
+});
+
+it("passes the memory the sim worker reports to the page ledger and holds the page terrain once", () => {
+  sim.submit(job("turn", "turn"));
+  const id = latest().posted[0].id;
+  latest().reply({ id, turn: {}, obstacles: { kind: "same" }, perf: {}, memory: { bytes: 3 * 1024 * 1024, top: [{ owner: "worker.nav", mb: 3 }] }, sentAt: 0 });
+  sim.submit(job("turn", "next"));
+
+  expect(memory.snapshot().workerMb).toBe(3);
+  expect(memory.isHeld(world.terrain)).toBe(true);
+  expect(memory.ownerBytes().get("page.terrain")?.bytes).toBe((world.terrain.heights.length + world.terrain.types.length) * 8);
 });

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { holdArray, ownTexture } from './upload-once';
 import { blurredHeights } from "../../sim/surface";
 
 export const LANDFORM_BLUR_TILES = 1.5;
@@ -56,12 +57,14 @@ export class GroundLandform {
     halfSlopes: Uint16Array,
     grid: { side: number; metersPerTile: number },
   ) {
+    holdArray('ground.landformFields', form);
+    holdArray('ground.landformFields', detail);
     const texture = new THREE.DataTexture(halfSlopes, grid.side, grid.side, THREE.RGFormat, THREE.HalfFloatType);
     texture.magFilter = THREE.LinearFilter;
     texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     this.uniforms = {
-      groundLandform: { value: texture },
+      groundLandform: { value: ownTexture(texture, 'ground.halfslopes') },
       groundLandformSide: { value: grid.side },
       groundLandformTileMeters: { value: grid.metersPerTile },
     };

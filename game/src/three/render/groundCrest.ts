@@ -3,6 +3,7 @@ import type { Terrain } from "../../sim/terrain";
 import { TUNING } from "./inkTuning";
 import { groundLandformSteps, halfFloatSteps, type GroundLandform } from "./groundLandform";
 import { finishSteps } from "../../perf";
+import { ownTexture } from './upload-once';
 import { sliced, type Piece } from "./stepped";
 
 const CREST_REACH_TILES = 4;
@@ -386,7 +387,7 @@ export class GroundCrest {
     texture.minFilter = THREE.NearestFilter;
     texture.needsUpdate = true;
     this.uniforms.groundCrest.value.dispose();
-    this.uniforms.groundCrest.value = texture;
+    this.uniforms.groundCrest.value = ownTexture(texture, 'ground.crest');
     this.uniforms.groundCrestReady.value = 1;
     this.built = fold;
     this.pending = false;

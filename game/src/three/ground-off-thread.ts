@@ -3,6 +3,7 @@ import { packTypes, type Terrain } from "../sim/terrain";
 import { reportError } from "./crash";
 import { readGroundCache, writeGroundCache } from "./ground-cache";
 import { groundSide } from "./render/terrain";
+import { memory } from "../memory-ledger";
 import { workerFailure } from "./worker-load";
 
 export type GroundBaking = { baked: Promise<void>; keep: () => void };
@@ -44,11 +45,13 @@ export function startGroundBaker(parts: GroundBakerParts = REAL_PARTS): (terrain
       return new Promise((resolve) => {
         const worker = parts.openWorker();
         if (!worker) return resolve();
+        memory.hold("worker.bake", "worker", worker, bakeWorkerBytes(side));
         let finished = false;
         const finish = (bake: GroundBake | null): void => {
           if (finished) return;
           finished = true;
           worker.terminate();
+          memory.release(worker);
           fresh = bake;
           adopt(bake);
           resolve();
@@ -78,6 +81,12 @@ export function startGroundBaker(parts: GroundBakerParts = REAL_PARTS): (terrain
     });
     return { baked, keep: writeFresh };
   };
+}
+
+const BAKE_COPIES = 2;
+
+export function bakeWorkerBytes(side: number): number {
+  return side * side * 4 * BAKE_COPIES;
 }
 
 function openWorker(): Worker | null {

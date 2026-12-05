@@ -31,7 +31,7 @@ function reply(over: Record<string, unknown> = {}, data: ArrayBuffer = body(SIZE
 }
 const ok = reply();
 const real = { length: 100, numberOfChannels: 1 } as unknown as AudioBuffer;
-const silent = { sampleRate: 100, state: 'suspended', createBuffer: (_c: number, length: number) => ({ length, duration: length / 100 }) };
+const silent = { sampleRate: 100, state: 'suspended', createBuffer: (_c: number, length: number) => ({ length, duration: length / 100, numberOfChannels: 1 }) };
 
 function ctxOf(decode: (data: ArrayBuffer) => Promise<AudioBuffer>) {
   return { ...silent, decodeAudioData: decode } as unknown as BaseAudioContext;
@@ -71,7 +71,7 @@ describe('loadBank', () => {
   });
 
   it('gives a file that never decodes the buffer of a decoded sibling', async () => {
-    const good = { id: 'good' } as unknown as AudioBuffer;
+    const good = { id: 'good', length: 100, numberOfChannels: 1 } as unknown as AudioBuffer;
     const fetch = vi.fn(async (url: string) => {
       return reply({}, tagged(url));
     });
@@ -359,7 +359,7 @@ describe('reportFailures', () => {
 
 describe('loadBank with a browser that refuses Ogg Opus', () => {
   const MANY = { m: { files: Array.from({ length: 20 }, (_, i) => `f${i}.ogg`) } } as unknown as Record<string, Cue>;
-  const good = { id: 'good' } as unknown as AudioBuffer;
+  const good = { id: 'good', length: 100, numberOfChannels: 1 } as unknown as AudioBuffer;
   const served = (url: string) => reply({}, tagged(url));
   const refusing = (refused: string) =>
     ctxOf(async (data) => {
