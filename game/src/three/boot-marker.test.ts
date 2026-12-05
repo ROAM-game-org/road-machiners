@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { beat, clearMark, deathKindOf, markMemory, markPlaying, markStep, markWaiting, pageMemory, PageDied, StartLeft, startUnfinished, takeUnfinished, type UnfinishedBoot, unfinishedReport, wasDiscarded, watchBootEnd } from './boot-marker';
+import { FrameGaps } from '../session-budget';
+import { beat, clearMark, deathKindOf, markMemory, markPlaying, markStep, markWaiting, pageMemory, PageDied, SlowStart, slowStartOf, StartLeft, startUnfinished, takeUnfinished, watchBootFrames, type UnfinishedBoot, unfinishedReport, wasDiscarded, watchBootEnd } from './boot-marker';
 
 const later = () => undefined;
 
@@ -554,11 +555,120 @@ describe('how an unfinished start ended', () => {
       expect(boot.message(60_000)).toContain('The longest gap between two answers was 12 s.');
     });
 
+    it('takes the longest gap between two frames once frames have run', () => {
+      const boot = watched();
+      markStep(boot.storage, 'roam', 'building the tiles', 'new', '2.1.0', 0, later, undefined, 1_400);
+      beat(boot.storage, 'roam', 17_000, {}, 6_200);
+
+      expect(boot.message(60_000)).toContain('The longest gap between two answers was 6 s.');
+    });
+
     it('ignores a mark with a gap it cannot read', () => {
       const boot = watched();
       boot.storage.setItem('roam.boot-mark', JSON.stringify({ step: 'running', request: 'new', version: '2.1.0', gapMs: 'long' }));
 
       expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
     });
+  });
+});
+
+describe('a slow start', () => {
+  const boot = { request: 'new', version: '2.1.0' };
+
+  it('names the step, the slowest piece and what the page held', () => {
+    const held = { gpuMb: 300, arraysMb: 200, soundMb: 100, workerMb: 150, peakMb: 760 };
+    const report = new SlowStart({ ms: 6_240, step: 'building the road field', piece: 'building the ground tiles' }, { ...boot, held });
+
+    expect(report.name).toBe('SlowStart');
+    expect(report.message).toBe('The start of 2.1.0 froze the page for 6.2 s in boot/new/building-the-road-field. The slowest piece in it was building the ground tiles. Held: 300 MB on the GPU, 200 MB in arrays, 100 MB of sound, 150 MB in the worker, peak 760 MB.');
+  });
+
+  it('files only a gap over the main-thread limit', () => {
+    expect(slowStartOf({ ms: 4_500, step: 'baking the ground' }, 4_500, boot)).toBeNull();
+    expect(slowStartOf(null, 4_500, boot)).toBeNull();
+    expect(slowStartOf({ ms: 6_000, step: 'baking the ground', piece: 'baking the ground' }, 4_500, boot)?.message).toBe('The start of 2.1.0 froze the page for 6.0 s in boot/new/baking-the-ground.');
+  });
+
+  it('is never one of the death kinds', () => {
+    const report = slowStartOf({ ms: 6_000, step: 'baking the ground' }, 4_500, boot);
+
+    expect(report).not.toBeInstanceOf(PageDied);
+    expect(report).not.toBeInstanceOf(StartLeft);
+  });
+});
+
+function host() {
+  let next: ((now: number) => void) | null = null;
+  let hidden: (() => void) | null = null;
+  let visible = true;
+  return {
+    host: {
+      requestAnimationFrame: (run: (now: number) => void) => void (next = run),
+      visible: () => visible,
+      onHidden: (run: () => void) => void (hidden = run),
+    },
+    paint: (now: number) => {
+      const run = next;
+      next = null;
+      run?.(now);
+    },
+    hide: () => {
+      visible = false;
+      hidden?.();
+    },
+    show: () => void (visible = true),
+    waiting: () => next !== null,
+  };
+}
+
+describe('the boot frames', () => {
+  it('measures each gap between painted frames under the step it began in', () => {
+    const gaps = new FrameGaps();
+    const page = host();
+    let step = 'loading the map';
+    watchBootFrames(gaps, () => step, page.host, () => 0);
+
+    page.paint(0);
+    step = 'baking the ground';
+    page.paint(16);
+    page.paint(5_016);
+
+    expect(gaps.longest()).toEqual({ ms: 5_000, step: 'baking the ground' });
+  });
+
+  it('leaves the time the tab was hidden out of every gap', () => {
+    const gaps = new FrameGaps();
+    const page = host();
+    watchBootFrames(gaps, () => 'baking the ground', page.host, () => 0);
+
+    page.paint(0);
+    page.hide();
+    page.show();
+    page.paint(60_000);
+    page.paint(60_016);
+
+    expect(gaps.longest()).toEqual({ ms: 16, step: 'baking the ground' });
+  });
+
+  it('asks for no frame once stopped', () => {
+    const page = host();
+    const frames = watchBootFrames(new FrameGaps(), () => 'running', page.host, () => 0);
+
+    frames.stop();
+    page.paint(0);
+
+    expect(page.waiting()).toBe(false);
+  });
+
+  it('times a piece with no name under the current step', () => {
+    const gaps = new FrameGaps();
+    const page = host();
+    const frames = watchBootFrames(gaps, () => 'building the renderer', page.host, () => 0);
+
+    page.paint(0);
+    frames.timer.took('', 5_000);
+    page.paint(5_100);
+
+    expect(gaps.longest()).toEqual({ ms: 5_100, step: 'building the renderer', piece: 'building the renderer' });
   });
 });

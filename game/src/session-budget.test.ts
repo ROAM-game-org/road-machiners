@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { LONGEST_MUSIC_TRACK_S, MEMORY_SHARES, SESSION_MARKS, SESSION_SHAPES, type MemoryTierId } from './data/perf';
 import { MEMORY_CATEGORIES, MemoryLedger, type MemoryCategory } from './memory-ledger';
-import { fitOf, liveAt, longestSong, SessionBudget, shareBytes, unitsOf, type FitRow, type SessionUnits } from './session-budget';
+import { fitOf, FrameGaps, liveAt, longestSong, SessionBudget, shareBytes, unitsOf, type FitRow, type SessionUnits } from './session-budget';
 import { expectNoOverruns } from './session-budget-testing';
 import { groundSide } from './three/render/terrain';
 
@@ -257,5 +257,56 @@ describe('SessionBudget', () => {
       budget.open(SESSION_SHAPES.desktop, UNITS, ledger);
       budget.mark('constructor');
     }).not.toThrow();
+  });
+});
+
+describe('FrameGaps', () => {
+  it('keeps the longest gap between two frames with the step it began in', () => {
+    const gaps = new FrameGaps();
+    gaps.frame(0, true, 'loading the map');
+    gaps.frame(16, true, 'loading the map');
+    gaps.frame(6_016, true, 'building the road field');
+    gaps.frame(6_032, true, 'building the road field');
+
+    expect(gaps.longest()).toEqual({ ms: 6_000, step: 'loading the map' });
+  });
+
+  it('gives nothing before two frames have run', () => {
+    const gaps = new FrameGaps();
+    gaps.frame(0, true, 'loading the map');
+
+    expect(gaps.longest()).toBeNull();
+  });
+
+  it('skips the time the page was hidden', () => {
+    const gaps = new FrameGaps();
+    gaps.frame(0, true, 'loading the map');
+    gaps.hide();
+    gaps.frame(30_000, true, 'baking the ground');
+    gaps.frame(30_016, false, 'baking the ground');
+    gaps.frame(50_000, true, 'baking the ground');
+    gaps.frame(50_100, true, 'baking the ground');
+
+    expect(gaps.longest()).toEqual({ ms: 100, step: 'baking the ground' });
+  });
+
+  it('names the slowest piece that ran inside the gap', () => {
+    const gaps = new FrameGaps();
+    gaps.frame(0, true, 'building the road field');
+    gaps.piece('building the road field', 900);
+    gaps.piece('building the ground tiles', 4_800);
+    gaps.frame(5_800, true, 'building the ground tiles');
+
+    expect(gaps.longest()).toEqual({ ms: 5_800, step: 'building the road field', piece: 'building the ground tiles' });
+  });
+
+  it('keeps the longest gap of each step, longest first', () => {
+    const gaps = new FrameGaps();
+    gaps.frame(0, true, 'a');
+    gaps.frame(100, true, 'b');
+    gaps.frame(400, true, 'b');
+    gaps.frame(600, true, 'c');
+
+    expect(gaps.steps()).toEqual([{ ms: 300, step: 'b' }, { ms: 100, step: 'a' }]);
   });
 });

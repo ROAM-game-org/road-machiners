@@ -75,19 +75,45 @@ export function sessionVerdict(ledger, shape) {
   return [...noReading, ...ledgerVerdict(ledger.peaks(), shape.budgetsMb), ...overrunVerdict(ledger.overruns())];
 }
 
+const GAP_TABLE_ROWS = 5;
+
+function slowestPieceText({ step, piece }) {
+  return piece && piece !== step ? ` (slowest piece "${piece}")` : '';
+}
+
+function gapText(gap) {
+  return `${gap.ms} ms in "${gap.step}"${slowestPieceText(gap)}`;
+}
+
+export function gapTable(gaps) {
+  if (gaps.length === 0) return ['  no frame gap measured'];
+  return gaps.slice(0, GAP_TABLE_ROWS).map((gap) => `  ${gapText(gap)}`);
+}
+
+export function gapVerdict(gaps, shape) {
+  const longest = gaps[0];
+  return longest && longest.ms > shape.longTaskMs ? [`main thread: the longest boot frame gap took ${gapText(longest)}, over the ${shape.longTaskMs} ms longTaskMs of the session shape`] : [];
+}
+
+export async function gapReading(page) {
+  return page.evaluate(() => window.__ROAM__?.memory?.gaps?.() ?? []);
+}
+
 export function ledgerSampler() {
   const snapshots = [];
   let overruns = [];
+  let gaps = [];
   const sample = async (page) => {
     const reading = await page.evaluate(() => {
       const probe = window.__ROAM__?.memory;
-      return probe ? { snapshot: { ...probe.snapshot(), tops: probe.tops() }, overruns: probe.overruns?.() ?? [] } : null;
+      return probe ? { snapshot: { ...probe.snapshot(), tops: probe.tops() }, overruns: probe.overruns(), gaps: probe.gaps() } : null;
     });
     if (!reading) return;
     snapshots.push(reading.snapshot);
     overruns = reading.overruns;
+    gaps = reading.gaps;
   };
-  return { sample, peaks: () => ledgerPeaks(snapshots), count: () => snapshots.length, overruns: () => overruns };
+  return { sample, peaks: () => ledgerPeaks(snapshots), count: () => snapshots.length, overruns: () => overruns, gaps: () => gaps };
 }
 
 export const PHONE_SHAPES = {

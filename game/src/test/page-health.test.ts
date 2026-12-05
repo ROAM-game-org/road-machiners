@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readSessionShape } from '../../scripts/memory-budgets.mjs';
-import { coverageVerdict, DEATH, healthVerdict, ledgerPeaks, ledgerVerdict, overrunVerdict, ownProcesses, peakStep, PHONE_SHAPES, sessionVerdict, stepSamplesOf, tabVerdict, type LedgerSampler, type LedgerSnapshot, type Overrun } from '../../scripts/page-health.mjs';
+import { coverageVerdict, DEATH, gapTable, gapVerdict, healthVerdict, ledgerPeaks, ledgerVerdict, overrunVerdict, ownProcesses, peakStep, PHONE_SHAPES, sessionVerdict, stepSamplesOf, tabVerdict, type LedgerSampler, type LedgerSnapshot, type Overrun } from '../../scripts/page-health.mjs';
 import { sourceSessionShape, tierOfUrl } from '../../scripts/session-shape.mjs';
 import { SESSION_SHAPES } from '../data/perf';
 
@@ -156,7 +156,7 @@ describe('overrunVerdict', () => {
 });
 
 function sampler(snapshots: LedgerSnapshot[], overruns: Overrun[]): LedgerSampler {
-  return { sample: async () => {}, peaks: () => ledgerPeaks(snapshots), count: () => snapshots.length, overruns: () => overruns };
+  return { sample: async () => {}, peaks: () => ledgerPeaks(snapshots), count: () => snapshots.length, overruns: () => overruns, gaps: () => [] };
 }
 
 describe('sessionVerdict', () => {
@@ -171,6 +171,24 @@ describe('sessionVerdict', () => {
 
   it('fails a run the ledger never read', () => {
     expect(sessionVerdict(sampler([], []), SESSION_SHAPES.handheld)).toEqual(['the ledger gave no reading, so the probe is missing from the build']);
+  });
+});
+
+describe('the boot frame gaps', () => {
+  const gaps = [{ ms: 5_200, step: 'building the road field', piece: 'building the ground tiles' }, { ms: 900, step: 'baking the ground', piece: 'baking the ground' }];
+
+  it('fails the longest gap over the shape and names its step and slowest piece', () => {
+    expect(gapVerdict(gaps, { longTaskMs: 4_500 })).toEqual(['main thread: the longest boot frame gap took 5200 ms in "building the road field" (slowest piece "building the ground tiles"), over the 4500 ms longTaskMs of the session shape']);
+  });
+
+  it('passes gaps within the shape and a run with no gap', () => {
+    expect(gapVerdict(gaps, { longTaskMs: 5_200 })).toEqual([]);
+    expect(gapVerdict([], { longTaskMs: 4_500 })).toEqual([]);
+  });
+
+  it('prints the longest gaps one per line', () => {
+    expect(gapTable(gaps)).toEqual(['  5200 ms in "building the road field" (slowest piece "building the ground tiles")', '  900 ms in "baking the ground"']);
+    expect(gapTable([])).toEqual(['  no frame gap measured']);
   });
 });
 

@@ -6,7 +6,7 @@ import { checkHighwayNightInSoftware, checkNightGround, collectGarbage, NIGHT_TU
 import { checkHardenedFirefox } from './firefox-floor.mjs';
 import { playUrl } from './game-url.mjs';
 import { watchStalls } from './stall-watch.mjs';
-import { coverageVerdict, DEATH, healthVerdict, hostFreeMb, ledgerReading, noteStop, overrunReading, overrunVerdict, tabVerdict, threadMemory, watchPage } from './page-health.mjs';
+import { coverageVerdict, DEATH, gapReading, gapTable, gapVerdict, healthVerdict, hostFreeMb, ledgerReading, noteStop, overrunReading, overrunVerdict, tabVerdict, threadMemory, watchPage } from './page-health.mjs';
 import { sourceSessionShape } from './session-shape.mjs';
 import { phonePass } from './phone-pass.mjs';
 
@@ -68,12 +68,16 @@ progress('the game booted');
 waitFor('the tab memory after the first frame');
 const coverageLines = [];
 let overrunLines = [];
+let gapLines = [];
 const sampleMemory = async (when) => {
   const threads = await threadMemory(page);
   const coverage = coverageVerdict({ threads, ...(await ledgerReading(page)) }, shape.untrackedMb);
   console.log(`ledger coverage ${when}: ${coverage.untrackedMb} MB of array buffers outside the ledger`);
   coverageLines.push(...coverage.lines.map((line) => `${line} ${when}`));
   overrunLines = overrunVerdict(await overrunReading(page));
+  const gaps = await gapReading(page);
+  console.log(`main thread ${when}, longest boot frame gaps:\n${gapTable(gaps).join('\n')}`);
+  gapLines = fpsGate ? gapVerdict(gaps, shape) : [];
   return { when, threads };
 };
 const memorySamples = [await sampleMemory('after the first frame')];
@@ -264,7 +268,7 @@ const chromiumHealth = chromiumVerdict();
 console.log(chromiumHealth.notes.join('\n'));
 watch.stop();
 await browser.close();
-const tabLines = [...chromiumHealth.lines, ...memory.over, ...coverageLines, ...overrunLines];
+const tabLines = [...chromiumHealth.lines, ...memory.over, ...coverageLines, ...overrunLines, ...gapLines];
 if (tabLines.length > 0) await fail(tabLines);
 process.off('uncaughtException', failOnStop);
 process.off('unhandledRejection', failOnStop);

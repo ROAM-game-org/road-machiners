@@ -151,4 +151,46 @@ export class SessionBudget {
   }
 }
 
+export type FrameGap = { ms: number; step: string; piece?: string };
+
+type SlowPiece = { piece: string; ms: number };
+
+export class FrameGaps {
+  private last: number | null = null;
+  private stepAtLast = '';
+  private slowest: SlowPiece | null = null;
+  private readonly byStep = new Map<string, FrameGap>();
+
+  frame(now: number, visible: boolean, step: string): void {
+    if (!visible) return this.hide();
+    if (this.last !== null) this.close(now - this.last);
+    this.last = now;
+    this.stepAtLast = step;
+    this.slowest = null;
+  }
+
+  hide(): void {
+    this.last = null;
+    this.slowest = null;
+  }
+
+  piece(piece: string, ms: number): void {
+    if (this.last !== null && ms > (this.slowest?.ms ?? -1)) this.slowest = { piece, ms };
+  }
+
+  longest(): FrameGap | null {
+    return this.steps()[0] ?? null;
+  }
+
+  steps(): FrameGap[] {
+    return [...this.byStep.values()].sort((a, b) => b.ms - a.ms);
+  }
+
+  private close(ms: number): void {
+    const gap: FrameGap = { ms: Math.round(ms), step: this.stepAtLast, ...(this.slowest && { piece: this.slowest.piece }) };
+    const known = this.byStep.get(gap.step);
+    if (!known || gap.ms > known.ms) this.byStep.set(gap.step, gap);
+  }
+}
+
 export const session = new SessionBudget();

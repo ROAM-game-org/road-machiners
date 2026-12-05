@@ -1,3 +1,6 @@
+import type { FrameGaps } from '../session-budget';
+import type { PieceTimer } from './render/stepped';
+
 export type BootEnding = 'left' | 'hidden';
 
 export type BootPhase = 'play';
@@ -109,6 +112,34 @@ export class StartLeft extends Error {
   }
 }
 
+export interface SlowGap {
+  ms: number;
+  step: string;
+  piece?: string;
+}
+
+export interface SlowBoot {
+  request: string;
+  version: string;
+  held?: HeldMemory;
+}
+
+function slowPieceLine(gap: SlowGap): string | null {
+  return gap.piece === undefined || gap.piece === gap.step ? null : `The slowest piece in it was ${gap.piece}.`;
+}
+
+export class SlowStart extends Error {
+  constructor(readonly gap: SlowGap, boot: SlowBoot) {
+    const mark = { request: boot.request };
+    super(sentences([`The start of ${boot.version} froze the page for ${(gap.ms / 1000).toFixed(1)} s in ${stepToken(mark, gap.step)}.`, slowPieceLine(gap), heldLine(boot)]));
+    this.name = 'SlowStart';
+  }
+}
+
+export function slowStartOf(gap: SlowGap | null, longTaskMs: number, boot: SlowBoot): SlowStart | null {
+  return gap !== null && gap.ms > longTaskMs ? new SlowStart(gap, boot) : null;
+}
+
 export class PageDiscarded extends Error {
   constructor(readonly mark: UnfinishedBoot, now: number) {
     const blame = blamed(mark);
@@ -127,7 +158,7 @@ function gapLine({ gapMs }: UnfinishedBoot): string | null {
   return gapMs === undefined ? null : `The longest gap between two answers was ${secondsBetween(0, gapMs)} s.`;
 }
 
-function heldLine({ held }: UnfinishedBoot): string | null {
+function heldLine({ held }: { held?: HeldMemory }): string | null {
   if (!held) return null;
   return sentences([`Held: ${held.gpuMb} MB on the GPU, ${held.arraysMb} MB in arrays, ${held.soundMb} MB of sound, ${held.workerMb} MB in the worker, peak ${held.peakMb} MB.`, overLine(held.over)]);
 }
@@ -269,17 +300,17 @@ function gapUntil(mark: Mark | null, now: number): number {
   return Math.max(mark.gapMs ?? 0, since);
 }
 
-export function markStep(session: Storage, base: string, step: string, request: string, version: string, now: number, nextTask: (run: () => void) => void, held?: HeldMemory): void {
+export function markStep(session: Storage, base: string, step: string, request: string, version: string, now: number, nextTask: (run: () => void) => void, held?: HeldMemory, frameGapMs?: number): void {
   const stored = read(session, base);
   const previous = previousOf(stored);
-  store(session, base, { step, request, version, startedAt: now, beatAt: now, gapMs: gapUntil(stored, now), settled: false, ...(previous && { previous }), ...carried(stored), ...(held && { held }) });
+  store(session, base, { step, request, version, startedAt: now, beatAt: now, gapMs: frameGapMs ?? gapUntil(stored, now), settled: false, ...(previous && { previous }), ...carried(stored), ...(held && { held }) });
   nextTask(() => settle(session, base, step, now));
 }
 
-export function beat(session: Storage, base: string, now: number, memory: PageMemory): void {
+export function beat(session: Storage, base: string, now: number, memory: PageMemory, frameGapMs?: number): void {
   const mark = read(session, base);
   if (typeof mark !== 'object' || mark === null || mark.ended) return;
-  store(session, base, { ...mark, beatAt: now, gapMs: gapUntil(mark, now), ...memory });
+  store(session, base, { ...mark, beatAt: now, gapMs: frameGapMs ?? gapUntil(mark, now), ...memory });
 }
 
 export type HeapReader = { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } };
@@ -364,4 +395,25 @@ function resumeStep(session: Storage, base: string): void {
   if (typeof mark !== 'object' || mark === null || mark.ended !== 'hidden') return;
   const { ended: _ended, endedAt: _endedAt, endedUnsettled: _endedUnsettled, ...resumed } = mark;
   store(session, base, resumed);
+}
+
+export type FrameHost = {
+  requestAnimationFrame: (run: (now: number) => void) => unknown;
+  visible: () => boolean;
+  onHidden: (run: () => void) => void;
+};
+
+export type BootFrames = { stop: () => void; timer: PieceTimer };
+
+export function watchBootFrames(gaps: FrameGaps, step: () => string, host: FrameHost, now: () => number): BootFrames {
+  let running = true;
+  const frame = (at: number) => {
+    if (!running) return;
+    gaps.frame(at, host.visible(), step());
+    host.requestAnimationFrame(frame);
+  };
+  host.requestAnimationFrame(frame);
+  host.onHidden(() => gaps.hide());
+  const timer: PieceTimer = { now, took: (piece, ms) => gaps.piece(piece || step(), ms) };
+  return { stop: () => void (running = false), timer };
 }

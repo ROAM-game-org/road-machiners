@@ -47,7 +47,7 @@ import { mountLookMenu } from './render/inkMenu';
 import { SoundSettings } from '../ui/sound';
 import { RadioPanel, RadioStation } from '../ui/radio';
 import { bootStep, installCrashScreen, keepRunningOnErrors, noteError, onBootStopped, onEveryError, onReport, reloadPage, reportError } from './crash';
-import { beat, BEAT_MS, clearMark, type DeviceReader, type HeapReader, markPlaying, markStep, markMemory, markWaiting, pageMemory, startUnfinished, takeUnfinished, unfinishedReport, wasDiscarded, watchBootEnd } from './boot-marker';
+import { beat, BEAT_MS, clearMark, type DeviceReader, type HeapReader, markPlaying, markStep, markMemory, markWaiting, pageMemory, slowStartOf, startUnfinished, takeUnfinished, unfinishedReport, wasDiscarded, watchBootEnd, watchBootFrames } from './boot-marker';
 import { AssetUnreachable } from '../fetch-asset';
 import { ErrorReporter, gameContext } from './error-report';
 import { Game } from './game';
@@ -61,7 +61,7 @@ import { tapSurface } from './gl-tap';
 import { installUploader, refillCopies } from './render/upload-once';
 import { MEMORY_CATEGORIES, memory } from '../memory-ledger';
 import { installMemoryTier, memoryTier } from './memory-tier';
-import { session } from '../session-budget';
+import { FrameGaps, session } from '../session-budget';
 import { sessionUnits } from './session-units';
 import { followInterfaceBlur } from '../ui/graphics-options';
 import { contextAntialias, installGraphicsSettings } from '../ui/graphics-settings';
@@ -249,14 +249,22 @@ const questJump = import.meta.env.DEV ? questJumpOf(window.location.search) : nu
 const saveKey = questJump ? `${SAVE_KEY}-quest-view` : SAVE_KEY;
 const unfinishedBoot = takeUnfinished(window.sessionStorage, saveKey);
 watchBootEnd(window, document, window.sessionStorage, saveKey, Date.now);
-const heartbeat = setInterval(() => beat(window.sessionStorage, saveKey, Date.now(), pageMemory(performance as HeapReader, navigator as DeviceReader, memory, session)), BEAT_MS);
+const frameGaps = new FrameGaps();
+let bootStepName = 'starting the page';
+const bootFrames = watchBootFrames(frameGaps, () => bootStepName, {
+  requestAnimationFrame: (run) => window.requestAnimationFrame(run),
+  visible: () => document.visibilityState === 'visible',
+  onHidden: (run) => document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && run()),
+}, () => performance.now());
+const heartbeat = setInterval(() => beat(window.sessionStorage, saveKey, Date.now(), pageMemory(performance as HeapReader, navigator as DeviceReader, memory, session), frameGaps.longest()?.ms), BEAT_MS);
 let bootRequestKind = 'menu';
 let movedSlots = new Map<LegacyAutosave, SlotId>();
 let bootStopped = false;
 function stepBoot(name: string): void {
   bootStep(name);
+  bootStepName = name;
   session.mark(name);
-  if (!bootStopped) markStep(window.sessionStorage, saveKey, name, bootRequestKind, GAME_VERSION, Date.now(), (run) => void setTimeout(run), markMemory(memory, session));
+  if (!bootStopped) markStep(window.sessionStorage, saveKey, name, bootRequestKind, GAME_VERSION, Date.now(), (run) => void setTimeout(run), markMemory(memory, session), frameGaps.longest()?.ms);
 }
 function waitOnPlayer(): void {
   markWaiting(window.sessionStorage, saveKey);
@@ -328,7 +336,7 @@ if (reporter) onReport((err) => void reporter.report(err));
 if (unfinishedBoot) noteError(unfinishedReport(unfinishedBoot, Date.now(), wasDiscarded(document)));
 const surface = openWebGL(document.createElement('canvas'), gameGl(contextAntialias() === 'on'));
 const gpuTap = tapSurface(surface, memory);
-const memoryProbe = { snapshot: () => memory.snapshot(), tops: () => Object.fromEntries(MEMORY_CATEGORIES.map((category) => [category, memory.topOf(category)])), peak: () => memory.peak(), owners: () => memory.owners(), overruns: () => session.overruns(), textures: () => gpuTap.textureCount(), bufferMb: () => memory.bufferMb() };
+const memoryProbe = { snapshot: () => memory.snapshot(), tops: () => Object.fromEntries(MEMORY_CATEGORIES.map((category) => [category, memory.topOf(category)])), peak: () => memory.peak(), owners: () => memory.owners(), overruns: () => session.overruns(), gaps: () => frameGaps.steps(), textures: () => gpuTap.textureCount(), bufferMb: () => memory.bufferMb() };
 if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('probe')) (window as unknown as { __ROAM__?: object }).__ROAM__ = { memory: memoryProbe };
 const gpu = new GpuContext(surface.canvas, surface.context, reportError);
 gpu.onRestored(refillCopies);
@@ -385,7 +393,7 @@ const drawn = await boot.track('ground', async () => {
   await baking.baked;
   await stepAndPaint('painting the ground texture');
   groundTexture(world);
-  return runStepped(drawnGroundSteps(world), stepAndPaint, paintSlice);
+  return runStepped(drawnGroundSteps(world), stepAndPaint, paintSlice, bootFrames.timer);
 });
 stepBoot('starting the game');
 const radio = new RadioPanel(new RadioStation(Math.random), () => game.loops.nextTrack());
@@ -393,14 +401,14 @@ radio.hear(world);
 const overlay = element('overlay');
 let building: Game;
 const game = await boot.track('scene', async () => {
-  const views = await runStepped(worldViewPieces(world, { core, drawn, pinOutpost: () => building.screens.pinOutpost() }), stepAndPaint, paintSlice);
+  const views = await runStepped(worldViewPieces(world, { core, drawn, pinOutpost: () => building.screens.pinOutpost() }), stepAndPaint, paintSlice, bootFrames.timer);
   await stepAndPaint('building the HUD');
   const built = new Game(world, { slots, runId, log, mapHash: world.mapHash, importSave: importer, savedLog: (): SavedLog => building.hud.savedLog() }, element('game'), overlay, soundPlayer, music, soundSettings, radio, core, gpu, travel, musicShelf, views);
   building = built;
   await stepAndPaint('painting the minimap');
   built.paintMinimap();
   const textures = groundTextures({ ...drawn.uniforms, ...landUniforms(drawn.land) }, { map: views.groundMaterial.map, poolMap: NIGHT_POOLS.poolTexture() });
-  await runStepped(firstFramePieces(textures, built.firstFrame()), stepAndPaint, paintSlice);
+  await runStepped(firstFramePieces(textures, built.firstFrame()), stepAndPaint, paintSlice, bootFrames.timer);
   return built;
 });
 if (questJump) game.screens.quest.jump(questJump.picks, questJump.page);
@@ -420,6 +428,8 @@ reportMusicFault = reportError;
 musicFaults.forEach(reportError);
 onEveryError(() => game.holdSaves());
 stepBoot('running');
+const slowStart = slowStartOf(frameGaps.longest(), shape.longTaskMs, { request: bootRequestKind, version: GAME_VERSION, held: markMemory(memory, session) });
+if (slowStart) noteError(slowStart);
 await uiFonts;
 boot.showText();
 gameContext.watchGraphics(() => game.graphicsFacts());
@@ -431,7 +441,10 @@ afterBoot(boot.finish().then(() => markPlaying(window.sessionStorage, saveKey)),
   mark: stepBoot,
   startTurns: () => startTurnWorker({ host: travel, bootFinished: Promise.resolve(), physicsReady: initPhysics(), terrain: map.terrain, opening: () => ({ world: game.state, drive: driveSnapshotOf(game.state) }), mark: stepBoot }),
   keep: () => baking?.keep(),
-  tilesFilled: drawn.tilesFilled.then(() => session.mark('blocks filled')),
+  tilesFilled: drawn.tilesFilled.then(() => {
+    session.mark('blocks filled');
+    bootFrames.stop();
+  }),
   end: endMark,
 }).catch(reportError);
 if (benchMode) void afterBank.then(() => runBenchMode(game));

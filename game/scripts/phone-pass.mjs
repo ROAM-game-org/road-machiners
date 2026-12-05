@@ -1,4 +1,4 @@
-import { DEATH, healthVerdict, hostFreeMb, ledgerSampler, ledgerTable, peakStep, PHONE_SHAPES, playOneRun, sessionVerdict } from './page-health.mjs';
+import { DEATH, gapTable, healthVerdict, hostFreeMb, ledgerSampler, ledgerTable, peakStep, PHONE_SHAPES, playOneRun, sessionVerdict } from './page-health.mjs';
 import { readSessionShape } from './memory-budgets.mjs';
 import { buildGame, startPreview } from './served-build.mjs';
 
@@ -31,6 +31,7 @@ async function playShape(url, shape, session, log) {
   const run = await playOneRun('webkit', url, { shape, sample });
   log(shapeLine(shape, run, tier.by()));
   log(`phone ${shape} ledger peaks from ${ledger.count()} readings:\n${ledgerTable(ledger.peaks()).join('\n')}`);
+  log(`phone ${shape} main thread, longest boot frame gaps (info):\n${gapTable(ledger.gaps()).join('\n')}`);
   const health = healthVerdict({ ...run, engine: 'webkit', hostFreeMb: hostFreeMb() }, session, { gateLongTask: false });
   log(health.notes.join('\n'));
   return [...health.lines, ...sessionVerdict(ledger, session)].map((line) => `phone ${shape}: ${line}`);

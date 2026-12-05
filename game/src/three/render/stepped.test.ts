@@ -78,4 +78,14 @@ describe('the stepped build', () => {
   it('turns every step of a sliced piece into one slice token', () => {
     expect([...sliced(halves([]))]).toEqual([SLICE]);
   });
+
+  it('times the work of each piece under its name, slices included', async () => {
+    let clock = 0;
+    const took: [string, number][] = [];
+    const timer = { now: () => (clock += 10), took: (piece: string, ms: number) => void took.push([piece, ms]) };
+
+    await runStepped(slicedPieces([]), async () => {}, async () => {}, timer);
+
+    expect(took).toEqual([['', 10], ['a', 10], ['a', 10], ['b', 10]]);
+  });
 });
