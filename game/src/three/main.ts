@@ -16,7 +16,7 @@ import { startKit } from '../data/start';
 import { PHYSICS } from '../data/physics';
 import type { MemoryTierId } from '../data/perf';
 import { REGION } from '../data/region';
-import { initPhysics } from '../phys/drive';
+import { holdPhysicsMemory, initPhysics } from '../phys/drive';
 import { perfSnapshot, resetPerf } from '../perf';
 import { fetchMap } from './map-file';
 import type { World, WorldSetup } from '../sim/types';
@@ -390,6 +390,7 @@ const loading = Promise.all([
   boot.track('models', loadModels(undefined, boot.count('models')).then(reportStandIns).then(paintSurfaceMasks)),
 ]);
 await loading;
+holdPhysicsMemory('phys.wasm', 'arrays');
 stepBoot('loading the map');
 const [map, slots] = await Promise.all([boot.track('map', fetchMap()), openRunSaves()]);
 const importer = saveImporter(slots, map, CONFIG.saveSlots);

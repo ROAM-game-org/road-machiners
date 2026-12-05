@@ -32,7 +32,8 @@ export type TerrainNav = {
   n: number;
   cliffTile: Uint8Array;
   tileCost: Float64Array;
-  flatCost: Float64Array;
+  flatCode: Uint8Array;
+  flatTable: Float64Array;
   roadTile: Uint8Array;
   openTile: Uint8Array;
   roadShy: Float32Array;
@@ -107,10 +108,10 @@ function bytePages(n: number): CellPages<Uint8Array> {
   return new CellPages<Uint8Array>(n, SIDE, (length) => new Uint8Array(length), 0);
 }
 
-function tileLayers(t: Terrain): Pick<TerrainNav, 'cliffTile' | 'tileCost' | 'flatCost' | 'roadTile' | 'openTile' | 'roadShy' | 'steep' | 'slopeX' | 'slopeY'> {
+function tileLayers(t: Terrain): Pick<TerrainNav, 'cliffTile' | 'tileCost' | 'flatCode' | 'flatTable' | 'roadTile' | 'openTile' | 'roadShy' | 'steep' | 'slopeX' | 'slopeY'> {
   const cliffTile = new Uint8Array(t.size * t.size);
   const tileCost = new Float64Array(t.size * t.size);
-  const flatCost = new Float64Array(t.size * t.size);
+  const flatCode = new Uint8Array(t.size * t.size);
   const roadTile = new Uint8Array(t.size * t.size);
   const openTile = new Uint8Array(t.size * t.size);
   const steep = new Float32Array(t.size * t.size);
@@ -118,7 +119,8 @@ function tileLayers(t: Terrain): Pick<TerrainNav, 'cliffTile' | 'tileCost' | 'fl
   const slopeY = new Int8Array(t.size * t.size);
   const gradient: Vec = { x: 0, y: 0 };
   const bySite = bySiteTiles(t.size, atlasSites(atlasOf(t)).filter((s) => !isTerritory(s)));
-  const costs = new Map(TYPE_IDS.map((id) => [id, [routeCost(id, false), routeCost(id, true)]]));
+  const flatTable = Float64Array.from(TYPE_IDS.flatMap((id) => [routeCost(id, false), routeCost(id, true)]));
+  const codeOf = new Map(TYPE_IDS.map((id, k) => [id, k * 2]));
   for (let i = 0; i < t.size * t.size; i++) {
     tileGradientInto(t, i, gradient);
     const grade = Math.hypot(gradient.x, gradient.y);
@@ -128,12 +130,12 @@ function tileLayers(t: Terrain): Pick<TerrainNav, 'cliffTile' | 'tileCost' | 'fl
     cliffTile[i] = Number(grade > TERRAIN.drive.maxSlope);
     steep[i] = grade;
     storeSlope(slopeX, slopeY, i, gradient);
-    flatCost[i] = costs.get(type)![bySite[i]];
-    tileCost[i] = flatCost[i] * slopeCost(grade);
+    flatCode[i] = codeOf.get(type)! + bySite[i];
+    tileCost[i] = flatTable[flatCode[i]] * slopeCost(grade);
     roadTile[i] = road * free;
     openTile[i] = (1 - road) * free;
   }
-  return { cliffTile, tileCost, flatCost, roadTile, openTile, steep, slopeX, slopeY, roadShy: roadShyField(t.size, roadTile) };
+  return { cliffTile, tileCost, flatCode, flatTable, roadTile, openTile, steep, slopeX, slopeY, roadShy: roadShyField(t.size, roadTile) };
 }
 
 export const SLOPE_QUANTUM = 200;
@@ -212,6 +214,10 @@ function siteBox(s: Site, grow: number): { x0: number; y0: number; x1: number; y
 
 export function terrainNav(t: Terrain): TerrainNav {
   return terrainEntry(t).nav;
+}
+
+export function flatCostAt(nav: TerrainNav, tile: number): number {
+  return nav.flatTable[nav.flatCode[tile]];
 }
 
 export function onRouteRoad(nav: TerrainNav, x: number, y: number): boolean {

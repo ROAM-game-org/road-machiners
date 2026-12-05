@@ -1,5 +1,6 @@
 
 import RAPIER from '@dimforge/rapier3d-compat';
+import { memory, type MemoryCategory } from '../memory-ledger';
 import { chassisDef } from '../data/chassis';
 import { freeOnThrow, restoreWorld, snapshotOf, stepPhysics } from './snapshot';
 import { backsOutFurther, blockedInFront, bodyLength, boxedIn, captureCrash, captureGroundCrash, GROUND, type Crash, type ImpactMotion } from './contacts';
@@ -88,8 +89,36 @@ export function restoreDrive(saved: DriveSnapshot): Drive {
 
 let initialised: Promise<void> | null = null;
 
+let wasmMemory: WebAssembly.Memory | null = null;
+const memoryHold = {};
+
+export function physicsMemoryBytes(): number {
+  return wasmMemory?.buffer.byteLength ?? 0;
+}
+
+export function holdPhysicsMemory(owner: string, category: MemoryCategory): void {
+  const bytes = physicsMemoryBytes();
+  if (memory.isHeld(memoryHold)) memory.resize(memoryHold, bytes);
+  else memory.hold(owner, category, memoryHold, bytes);
+}
+
+function initCapturingMemory(): Promise<void> {
+  const original = WebAssembly.instantiate;
+  const capture = async (...args: Parameters<typeof WebAssembly.instantiate>) => {
+    const made = await (original as (...a: unknown[]) => Promise<WebAssembly.Instance | WebAssembly.WebAssemblyInstantiatedSource>)(...args);
+    const instance = 'instance' in made ? made.instance : made;
+    const exported = instance.exports.memory;
+    if (exported instanceof WebAssembly.Memory) wasmMemory = exported;
+    return made;
+  };
+  WebAssembly.instantiate = capture as typeof WebAssembly.instantiate;
+  return RAPIER.init().finally(() => {
+    WebAssembly.instantiate = original;
+  });
+}
+
 export function initPhysics(): Promise<void> {
-  initialised ??= RAPIER.init().catch((error: unknown) => {
+  initialised ??= initCapturingMemory().catch((error: unknown) => {
     initialised = null;
     throw error;
   });

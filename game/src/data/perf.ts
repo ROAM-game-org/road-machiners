@@ -216,15 +216,17 @@ export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'lights.pools.map': { category: 'arrays', per: 'fixed', bytes: 16 * MIB, from: 'building the site lights', to: 'end' },
   'lights.pools.copy': { category: 'arrays', per: 'fixed', bytes: POOL_PICTURE_BYTES, from: 'building the site lights', to: 'end' },
   'scatter.tiles': { category: 'arrays', per: 'tile', bytes: 2, from: 'placing the scatter', to: 'end' },
-  'geometry.copy': { category: 'arrays', per: 'fixed', bytes: 46 * MIB, from: 'building the scopes', to: 'end' },
+  'geometry.copy': { category: 'arrays', per: 'fixed', bytes: 47 * MIB, from: 'building the scopes', to: 'end' },
+  'phys.wasm': { category: 'arrays', per: 'fixed', bytes: 1.2 * MIB, from: 'loading physics and models', to: 'end' },
   'page.terrain': { category: 'arrays', per: 'tile', bytes: 18, from: 'running', to: 'end' },
-  'phys.snapshot': { category: 'arrays', per: 'corner', bytes: 4.7, from: 'running', to: 'end' },
+  'phys.snapshot': { category: 'arrays', per: 'corner', bytes: 3.9, from: 'running', to: 'end' },
   'sound.bank': { category: 'sound', per: 'fixed', bytes: 37 * MIB, from: 'loading physics and models', to: 'end' },
   'sound.music': { category: 'sound', per: 'musicTrack', bytes: LONGEST_MUSIC_TRACK_S * DECODED_BYTES_PER_SECOND, from: 'loading physics and models', to: 'end' },
   'music.kit': { category: 'sound', per: 'songSecond', bytes: 0.71 * MIB, from: 'running', to: 'end' },
   'worker.bake': { category: 'worker', per: 'groundTexel', bytes: 8, from: 'baking the ground', to: 'baking the ground' },
   'worker.terrain': { category: 'worker', per: 'tile', bytes: 18, from: 'running', to: 'end' },
-  'worker.nav': { category: 'worker', per: 'tile', bytes: 56, from: 'running', to: 'end' },
+  'worker.wasm': { category: 'worker', per: 'fixed', bytes: 42 * MIB, from: 'running', to: 'end' },
+  'worker.nav': { category: 'worker', per: 'tile', bytes: 44, from: 'running', to: 'end' },
 };
 
 export const HANDHELD_KILLS: readonly HandheldKill[] = [];

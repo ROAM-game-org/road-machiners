@@ -27,7 +27,7 @@ import { clearanceFor } from '../sim/clearance';
 import type { MoveOrder, Obstacle, Pose, Vehicle, World } from '../sim/types';
 import { angleDiff, dist, lerp, type Vec } from '../sim/vec';
 import { inSortedTiles, seenPropTilesFrom, visibleTileList } from '../sim/vision';
-import { bodyState, buildDrive, GROUND, isLifted, captureDrive, freeDrive, initPhysics, restoreDrive, restWheels, simulateSteps, simulateTurn, syncDrive, toTilesPerTurn, trailFrames, TURN_STEPS, type Drive, type DriveSnapshot, type TurnResult, type VehicleResult } from './drive';
+import { bodyState, buildDrive, GROUND, isLifted, captureDrive, freeDrive, holdPhysicsMemory, initPhysics, restoreDrive, restWheels, simulateSteps, simulateTurn, syncDrive, toTilesPerTurn, trailFrames, TURN_STEPS, type Drive, type DriveSnapshot, type TurnResult, type VehicleResult } from './drive';
 import { frameBend, headingOf, toMap, type TurnFrames, type VehicleFrame, type WheelFrame } from './frames';
 import { bendField, checkBend, heldBend, poseOf } from '../sim/rig';
 import { planTurns, type PlanFrames } from './plan';
@@ -358,6 +358,7 @@ export function workerMemory(terrain: World['terrain']): WorkerMemory {
   if (!memory.isHeld(terrain)) memory.hold('worker.terrain', 'worker', terrain, terrainBytes(terrain));
   if (memory.isHeld(navHold)) memory.resize(navHold, navBytes(terrain));
   else memory.hold('worker.nav', 'worker', navHold, navBytes(terrain));
+  holdPhysicsMemory('worker.wasm', 'worker');
   return memory.workerShare();
 }
 

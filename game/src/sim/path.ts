@@ -5,7 +5,7 @@ import { crossesRail, onWalledDeck } from './bridge';
 import { count, timed } from '../perf';
 import { canStepOut, coarseCells, coarseWaypoint, connected, findCellsToward, nearestFreeCell, stampOverlay, startComponent, type Overlay } from './nav/astar';
 import type { Blocker } from './nav/buckets';
-import { CELL, CLEARANCE, berthTaste, blockerKey, climbNeedOnRoads, climbTaste, componentOf, cutTaste, dynamicBlockers, navLayer, NO_CLIMB, nearCliff, nightTaste, offRoadTaste, staticSet, tastedAlong, tasteKey, tasteOf, terrainNav, tileIndex, type Berth, type NavLayer, type StaticSet, type Taste, type TerrainNav } from './nav/layer';
+import { CELL, CLEARANCE, flatCostAt, berthTaste, blockerKey, climbNeedOnRoads, climbTaste, componentOf, cutTaste, dynamicBlockers, navLayer, NO_CLIMB, nearCliff, nightTaste, offRoadTaste, staticSet, tastedAlong, tasteKey, tasteOf, terrainNav, tileIndex, type Berth, type NavLayer, type StaticSet, type Taste, type TerrainNav } from './nav/layer';
 import { routeStyle, type RouteStyle } from './off-road';
 import { climbGrade } from './stats';
 import type { Vehicle, World } from './types';
@@ -26,7 +26,7 @@ export function route(world: World, from: Vec, dest: Vec, radius: number, extra:
     const statics = staticSet(world.obstacles, world.terrain);
     const dynamic = dynamicBlockers(world.obstacles, world.terrain, extra);
     const reach = radius + CLEARANCE;
-    if (!taste?.shy && !crossesBerth(taste?.berths, from, to) && lineCost(nav, statics, dynamic, from, to, reach, 1, nav.tileCost, null) < Infinity) return [to];
+    if (!taste?.shy && !crossesBerth(taste?.berths, from, to) && lineCost(nav, statics, dynamic, from, to, reach, 1, false, null) < Infinity) return [to];
     const layer = navLayer(world.terrain, world.obstacles, radius);
     const start = cellOf(layer, from);
     const target = cellOf(layer, to);
@@ -211,7 +211,7 @@ export function clearLines(world: World, radius: number, extra: Blocker[]): (a: 
   const statics = staticSet(world.obstacles, world.terrain);
   const nav = terrainNav(world.terrain);
   const blockers = dynamicBlockers(world.obstacles, world.terrain, extra);
-  return (a, b) => lineCost(nav, statics, blockers, a, b, radius + CLEARANCE, Infinity, nav.tileCost, null) < Infinity;
+  return (a, b) => lineCost(nav, statics, blockers, a, b, radius + CLEARANCE, Infinity, false, null) < Infinity;
 }
 
 export type KeptRoute = { dest: Vec; points: Vec[]; blockers: string[]; style: RouteStyle; night: boolean; partial: boolean };
@@ -300,7 +300,7 @@ function endMoved(kept: KeptRoute, to: Vec): boolean {
 }
 
 function lastBrokenLeg(c: LegCheck, from: Vec, rest: Vec[], moved: boolean): number {
-  const touches = (a: Vec, b: Vec) => lineCost(c.nav, c.statics, c.dynamic, a, b, c.radius, costliestFlat(c.nav, a, [b], 0, 0), c.nav.flatCost, null) === Infinity;
+  const touches = (a: Vec, b: Vec) => lineCost(c.nav, c.statics, c.dynamic, a, b, c.radius, costliestFlat(c.nav, a, [b], 0, 0), true, null) === Infinity;
   let broken = lastFreshHit(c, from, rest);
   if (moved && rest.length > 1 && touches(rest[rest.length - 2], rest[rest.length - 1])) broken = rest.length - 1;
   if (broken < 0 && touches(from, rest[0])) broken = 0;
@@ -347,11 +347,11 @@ function centerOf(l: NavLayer, c: number): Vec {
 
 function shortcut(nav: TerrainNav, statics: StaticSet, dynamic: Blocker[], from: Vec, points: Vec[], reach: number, taste: Taste | null): Vec[] {
   const along = new Float64Array(points.length + 1);
-  for (let j = 0; j < points.length; j++) along[j + 1] = along[j] + groundCost(nav, j === 0 ? from : points[j - 1], points[j], null, Infinity, nav.tileCost, taste);
+  for (let j = 0; j < points.length; j++) along[j + 1] = along[j] + groundCost(nav, j === 0 ? from : points[j - 1], points[j], null, Infinity, false, taste);
   const out: Vec[] = [];
   let cur = from;
   let i = 0;
-  const fits = (candidate: number) => lineCost(nav, statics, dynamic, cur, points[candidate], reach, costliestFlat(nav, cur, points, i, candidate), nav.flatCost, taste) <= (along[candidate + 1] - along[i]) * (1 + REGION.navigation.straighten + COST_ROUNDING);
+  const fits = (candidate: number) => lineCost(nav, statics, dynamic, cur, points[candidate], reach, costliestFlat(nav, cur, points, i, candidate), true, taste) <= (along[candidate + 1] - along[i]) * (1 + REGION.navigation.straighten + COST_ROUNDING);
   while (i < points.length) {
     let best = i;
     let step = 1;
@@ -381,19 +381,19 @@ const LINE_SAMPLES_PER_TILE = 4;
 const COST_ROUNDING = 1e-9;
 
 function costliestFlat(nav: TerrainNav, cur: Vec, points: Vec[], i: number, last: number): number {
-  let max = nav.flatCost[tileIndex(nav.size, cur.x, cur.y)];
-  for (let k = i; k <= last; k++) max = Math.max(max, nav.flatCost[tileIndex(nav.size, points[k].x, points[k].y)]);
+  let max = flatCostAt(nav, tileIndex(nav.size, cur.x, cur.y));
+  for (let k = i; k <= last; k++) max = Math.max(max, flatCostAt(nav, tileIndex(nav.size, points[k].x, points[k].y)));
   return max;
 }
 
-function lineCost(nav: TerrainNav, statics: StaticSet, dynamic: Blocker[], a: Vec, b: Vec, reach: number, maxCost: number, capCost: Float64Array, taste: Taste | null): number {
+function lineCost(nav: TerrainNav, statics: StaticSet, dynamic: Blocker[], a: Vec, b: Vec, reach: number, maxCost: number, flatCap: boolean, taste: Taste | null): number {
   for (const o of dynamic) if (segmentDist(o.pos, a, b) < o.r + reach) return Infinity;
   if (crossesRail(nav.decks, a, b, reach)) return Infinity;
   for (const o of statics.buckets.alongSegment(a, b, reach)) if (segmentDist(o.pos, a, b) < o.r + reach) return Infinity;
-  return groundCost(nav, a, b, reach, maxCost, capCost, taste);
+  return groundCost(nav, a, b, reach, maxCost, flatCap, taste);
 }
 
-function groundCost(nav: TerrainNav, a: Vec, b: Vec, reach: number | null, maxCost: number, capCost: Float64Array, taste: Taste | null): number {
+function groundCost(nav: TerrainNav, a: Vec, b: Vec, reach: number | null, maxCost: number, flatCap: boolean, taste: Taste | null): number {
   const length = dist(a, b);
   const n = Math.ceil(length * LINE_SAMPLES_PER_TILE);
   const steps = Math.max(1, n);
@@ -403,7 +403,7 @@ function groundCost(nav: TerrainNav, a: Vec, b: Vec, reach: number | null, maxCo
     const y = a.y + ((b.y - a.y) * k) / steps;
     if (reach !== null && nearCliff(nav, x, y, reach)) return Infinity;
     const tile = tileIndex(nav.size, x, y);
-    if (capCost[tile] > maxCost) return Infinity;
+    if ((flatCap ? flatCostAt(nav, tile) : nav.tileCost[tile]) > maxCost) return Infinity;
     const cost = nav.tileCost[tile];
     sum += tastedAlong(taste, cost, x, y, b.x - a.x, b.y - a.y);
   }
