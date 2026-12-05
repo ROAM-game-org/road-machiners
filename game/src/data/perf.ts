@@ -30,7 +30,7 @@ export const MEMORY_TIERS: Record<MemoryTierId, MemoryTier> = {
     groundSideDivisor: 1,
     shadowDefault: 'full',
     pixelRatioCap: Infinity,
-    budgetsMb: { gpu: 1500, arrays: 700, sound: 400, worker: 600 },
+    budgetsMb: { gpu: 600, arrays: 300, sound: 300, worker: 250 },
   },
   handheld: {
     groundSideDivisor: 2,
