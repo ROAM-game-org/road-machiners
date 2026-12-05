@@ -322,7 +322,7 @@ if (reporter) onReport((err) => void reporter.report(err));
 if (unfinishedBoot) noteError(unfinishedReport(unfinishedBoot, Date.now(), wasDiscarded(document)));
 const surface = openWebGL(document.createElement('canvas'), gameGl(contextAntialias() === 'on'));
 const gpuTap = tapSurface(surface, memory);
-const memoryProbe = { snapshot: () => memory.snapshot(), peak: () => memory.peak(), textures: () => gpuTap.textureCount() };
+const memoryProbe = { snapshot: () => memory.snapshot(), peak: () => memory.peak(), textures: () => gpuTap.textureCount(), bufferMb: () => memory.bufferMb() };
 if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('probe')) (window as unknown as { __ROAM__?: object }).__ROAM__ = { memory: memoryProbe };
 const gpu = new GpuContext(surface.canvas, surface.context, reportError);
 const mixer = new Mixer(MIX);

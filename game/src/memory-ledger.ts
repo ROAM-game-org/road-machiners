@@ -15,7 +15,7 @@ export type MemorySnapshot = {
 
 export type WorkerMemory = { bytes: number; top: OwnerMb[] };
 
-type Hold = { owner: string; category: MemoryCategory; bytes: number; live: boolean };
+type Hold = { owner: string; category: MemoryCategory; bytes: number; live: boolean; buffer: boolean };
 
 const MB = 1024 * 1024;
 
@@ -24,6 +24,15 @@ const TOP_OWNERS = 6;
 
 function megabytes(bytes: number): number {
   return Math.round(bytes / MB);
+}
+
+const PICTURE_TYPES = ['HTMLCanvasElement', 'OffscreenCanvas', 'ImageBitmap', 'HTMLImageElement'];
+
+function isPicture(thing: object): boolean {
+  return PICTURE_TYPES.some((name) => {
+    const type = (globalThis as Record<string, unknown>)[name];
+    return typeof type === 'function' && thing instanceof type;
+  });
 }
 
 function checkBytes(bytes: number, owner: string): void {
@@ -36,6 +45,7 @@ export class MemoryLedger {
   private readonly collected = new FinalizationRegistry<Hold>((hold) => this.drop(hold));
   private readonly categoryBytes: Record<MemoryCategory, number> = { gpu: 0, arrays: 0, sound: 0, worker: 0 };
   private worker: WorkerMemory = { bytes: 0, top: [] };
+  private heldBufferBytes = 0;
   private highest: MemorySnapshot = this.snapshot();
   private highestBytes = 0;
   private things = 0;
@@ -43,7 +53,7 @@ export class MemoryLedger {
   hold(owner: string, category: MemoryCategory, thing: object, bytes: number): void {
     checkBytes(bytes, owner);
     if (this.holds.has(thing)) throw new Error(`Memory ledger already holds this ${owner} block; resize it instead`);
-    const hold: Hold = { owner, category, bytes: 0, live: true };
+    const hold: Hold = { owner, category, bytes: 0, live: true, buffer: category === 'arrays' && !isPicture(thing) };
     this.holds.set(thing, hold);
     this.collected.register(thing, hold, hold);
     this.things++;
@@ -84,6 +94,10 @@ export class MemoryLedger {
 
   ownerBytes(): ReadonlyMap<string, { category: MemoryCategory; bytes: number }> {
     return this.owners;
+  }
+
+  bufferMb(): number {
+    return megabytes(this.heldBufferBytes);
   }
 
   count(): number {
@@ -128,6 +142,7 @@ export class MemoryLedger {
     const delta = bytes - hold.bytes;
     hold.bytes = bytes;
     this.categoryBytes[hold.category] += delta;
+    if (hold.buffer) this.heldBufferBytes += delta;
     const owner = this.owners.get(hold.owner) ?? { category: hold.category, bytes: 0 };
     owner.bytes += delta;
     if (owner.bytes <= 0) this.owners.delete(hold.owner);

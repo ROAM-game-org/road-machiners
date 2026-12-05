@@ -6,6 +6,7 @@ import type { World } from '../../sim/types';
 import type { SightLimit } from './scope';
 import { TERRAIN_CHUNK, type TerrainChunk } from './terrain';
 import { uploadRows } from './uploads';
+import { holdArray } from './upload-once';
 
 const VISIBLE = 0;
 const EXPLORED = 1;
@@ -54,6 +55,7 @@ export class FogView {
     this.show(world.player.visible, props);
     this.explored = world.player.explored;
     this.known = world.player.explored.slice();
+    for (const grid of [this.state, this.visible, this.dirtyCells, this.known]) holdArray('fog.grids', grid);
   }
 
   attach(g: TerrainChunk): void {

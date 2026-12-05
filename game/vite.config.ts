@@ -2,6 +2,7 @@ import { defineConfig, type Plugin } from 'vite'
 import { readdirSync, statSync } from 'node:fs'
 import { gameVersion } from './src/version'
 import { publicHashes } from './src/public-files'
+import { MEMORY_TIERS } from './src/data/perf'
 import { packLayout, writePacks, type PackLayout } from './scripts/public-packs.mjs'
 import { typedMatrices, typedMatricesWhilePrebundling } from './scripts/typed-matrices.mjs'
 
@@ -38,13 +39,24 @@ function itchUpload(): Plugin {
   }
 }
 
+function memoryBudgets(): Plugin {
+  const budgets = Object.fromEntries(Object.entries(MEMORY_TIERS).map(([tier, shape]) => [tier, shape.budgetsMb]))
+  return {
+    name: 'memory-budgets',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'memory-budgets.json', source: JSON.stringify(budgets) })
+    },
+  }
+}
+
 function envText(name: string): string {
   return JSON.stringify(process.env[name] ?? '')
 }
 
 export default defineConfig(({ command }) => ({
   base: './',
-  plugins: [typedMatrices(), itchUpload()],
+  plugins: [typedMatrices(), memoryBudgets(), itchUpload()],
   optimizeDeps: { esbuildOptions: { plugins: [typedMatricesWhilePrebundling()] } },
   server: { hmr: false, ...(process.env.ROAM_NO_WATCH ? { watch: null } : {}) },
   define: {

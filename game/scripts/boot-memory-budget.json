@@ -4,23 +4,5 @@
   "chromiumRunMb": 2000,
   "tabMb": 1188,
   "longTaskMs": 4500,
-  "phoneMb": 1586,
-  "phoneKills": [
-    {
-      "build": "2.149.159+7b562f6c5",
-      "report": 1706,
-      "step": "building the ground",
-      "seconds": 1,
-      "mb": 1983,
-      "shape": "landscape"
-    },
-    {
-      "build": "2.151.0+bf8cc3d8a",
-      "report": 1833,
-      "step": "baking the ground",
-      "seconds": 6,
-      "mb": 2292,
-      "shape": "landscape"
-    }
-  ]
+  "untrackedMb": 64
 }

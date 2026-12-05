@@ -6,7 +6,7 @@ import { checkHighwayNightInSoftware, checkNightGround, collectGarbage, NIGHT_TU
 import { checkHardenedFirefox } from './firefox-floor.mjs';
 import { playUrl } from './game-url.mjs';
 import { watchStalls } from './stall-watch.mjs';
-import { DEATH, healthVerdict, hostFreeMb, noteStop, readBudget, tabVerdict, threadMemory, watchPage } from './page-health.mjs';
+import { coverageVerdict, DEATH, healthVerdict, hostFreeMb, ledgerReading, noteStop, readBudget, tabVerdict, threadMemory, watchPage } from './page-health.mjs';
 import { phonePass } from './phone-pass.mjs';
 
 const stallWatch = watchStalls('The playtest', process.env);
@@ -65,7 +65,15 @@ await page.screenshot({ path: '.playtest/start.png', timeout: BOOT_LIMIT_MS });
 
 progress('the game booted');
 waitFor('the tab memory after the first frame');
-const memorySamples = [{ when: 'after the first frame', threads: await threadMemory(page) }];
+const coverageLines = [];
+const sampleMemory = async (when) => {
+  const threads = await threadMemory(page);
+  const coverage = coverageVerdict({ threads, ...(await ledgerReading(page)) }, budget.untrackedMb);
+  console.log(`ledger coverage ${when}: ${coverage.untrackedMb} MB of array buffers outside the ledger`);
+  coverageLines.push(...coverage.lines.map((line) => `${line} ${when}`));
+  return { when, threads };
+};
+const memorySamples = [await sampleMemory('after the first frame')];
 waitFor('the menu and help checks');
 const hitProblems = [];
 const findDeadCorners = () => {
@@ -194,7 +202,7 @@ for (let i = 0; i < turns; i++) {
 }
 waitFor('the tab memory after the turns');
 await page.screenshot({ path: '.playtest/end.png' });
-memorySamples.push({ when: `after ${turns} turns`, threads: await threadMemory(page) });
+memorySamples.push(await sampleMemory(`after ${turns} turns`));
 const memory = tabVerdict(memorySamples, budget.tabMb);
 console.log(memory.lines.join('\n'));
 
@@ -253,11 +261,11 @@ const chromiumHealth = chromiumVerdict(memory);
 console.log(chromiumHealth.notes.join('\n'));
 watch.stop();
 await browser.close();
-if (!chromiumHealth.ok) await fail(chromiumHealth.lines);
+if (!chromiumHealth.ok || coverageLines.length > 0) await fail([...chromiumHealth.lines, ...coverageLines]);
 process.off('uncaughtException', failOnStop);
 process.off('unhandledRejection', failOnStop);
 progress('the phone pass starts');
-const phoneLines = await phonePass(budget, console.log);
+const phoneLines = await phonePass(console.log);
 if (phoneLines.length > 0) await fail(phoneLines);
 progress('the highway night check starts');
 nightProblems.push(...(await checkHighwayNightInSoftware(url, { shot: '.playtest/night-highway.png', bootLimitMs: timeoutsOff ? 0 : HIGHWAY_BOOT_LIMIT_MS })));

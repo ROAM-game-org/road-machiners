@@ -13,18 +13,58 @@ export const PROCESS = {
   chromium: /chrom/i,
 };
 
-const PHONE_MARGIN = 0.8;
-
-export function checkBudget(budget) {
-  const kills = budget.phoneKills ?? [];
-  if (kills.length === 0) throw new Error('boot-memory-budget.json has no phoneKills, so phoneMb has no measured phone death behind it');
-  const smallest = Math.min(...kills.map((kill) => kill.mb));
-  if (budget.phoneMb > smallest * PHONE_MARGIN) throw new Error(`phoneMb ${budget.phoneMb} is over 80% of the smallest phone kill reading ${smallest} MB`);
-  return budget;
+export function readBudget() {
+  return JSON.parse(readFileSync(new URL('./boot-memory-budget.json', import.meta.url), 'utf8'));
 }
 
-export function readBudget() {
-  return checkBudget(JSON.parse(readFileSync(new URL('./boot-memory-budget.json', import.meta.url), 'utf8')));
+const LEDGER_CATEGORIES = ['gpu', 'arrays', 'sound', 'worker'];
+
+export function ledgerPeaks(snapshots) {
+  const peaks = {};
+  for (const snapshot of snapshots)
+    for (const category of LEDGER_CATEGORIES) {
+      const mb = snapshot[`${category}Mb`];
+      if (mb >= (peaks[category]?.mb ?? -1)) peaks[category] = { mb, top: snapshot.top };
+    }
+  return peaks;
+}
+
+function topText(top) {
+  return top.slice(0, 3).map((owner) => `${owner.owner} ${owner.mb}`).join(', ');
+}
+
+export function ledgerVerdict(peaks, budgets) {
+  return LEDGER_CATEGORIES.filter((category) => (peaks[category]?.mb ?? 0) > budgets[category]).map((category) => `${category} peak ${peaks[category].mb} MB over its ${budgets[category]} MB budget; top ${topText(peaks[category].top)}`);
+}
+
+export function ledgerTable(peaks) {
+  return LEDGER_CATEGORIES.map((category) => `  ${category} ${peaks[category]?.mb ?? 0} MB: ${topText(peaks[category]?.top ?? [])}`);
+}
+
+const THREE_EMPTY_TEXTURES = 4;
+
+export function coverageVerdict({ threads, ledger, textures }, untrackedMb) {
+  const buffersMb = threads.reduce((sum, thread) => sum + thread.buffersMb, 0);
+  const untracked = Math.round(buffersMb - ledger.bufferMb - ledger.workerMb);
+  const lines = untracked > untrackedMb ? [`untracked memory: ${untracked} MB of array buffers outside the ledger, over the ${untrackedMb} MB limit (buffers ${Math.round(buffersMb)} MB, ledger arrays in buffers ${ledger.bufferMb} MB and worker ${ledger.workerMb} MB)`] : [];
+  if (textures.ledger !== textures.three + THREE_EMPTY_TEXTURES) lines.push(`untracked textures: the ledger holds ${textures.ledger} textures and three.js ${textures.three} plus its ${THREE_EMPTY_TEXTURES} empty ones`);
+  return { ok: lines.length === 0, untrackedMb: untracked, lines };
+}
+
+export async function ledgerReading(page) {
+  return page.evaluate(() => {
+    const roam = window.__ROAM__;
+    return { ledger: { ...roam.memory.snapshot(), bufferMb: roam.memory.bufferMb() }, textures: { ledger: roam.memory.textures(), three: roam.renderer.info.memory.textures } };
+  });
+}
+
+export function ledgerSampler() {
+  const snapshots = [];
+  const sample = async (page) => {
+    const snapshot = await page.evaluate(() => window.__ROAM__?.memory?.snapshot() ?? null);
+    if (snapshot) snapshots.push(snapshot);
+  };
+  return { sample, peaks: () => ledgerPeaks(snapshots), count: () => snapshots.length };
 }
 
 export const PHONE_SHAPES = {
@@ -270,6 +310,7 @@ const TURN_KEY = '#ui .hud-radio .play-key';
 const RUN_BOOT_LIMIT_MS = 400000;
 const RUN_TURN_LIMIT_MS = 120000;
 const RUN_SAMPLE_MS = 200;
+const LEDGER_SAMPLE_MS = 500;
 
 export const RUN_DEFAULTS = { width: 1280, height: 720, menuWaitMs: 20000, idleS: 60, turns: 3 };
 
@@ -357,7 +398,7 @@ function contextOptions({ shape, width, height }) {
 }
 
 export async function playOneRun(engine, url, options = {}) {
-  const { width, height, menuWaitMs, idleS, turns, shape } = { ...RUN_DEFAULTS, ...options };
+  const { width, height, menuWaitMs, idleS, turns, shape, sample } = { ...RUN_DEFAULTS, ...options };
   const { browser } = await launch(engine);
   const context = await browser.newContext(contextOptions({ shape, width, height }));
   const page = await context.newPage();
@@ -384,6 +425,7 @@ export async function playOneRun(engine, url, options = {}) {
       noteMark(marks, await page.evaluate(readMark));
     } catch {}
   }, 300);
+  const ledgerTimer = sample ? setInterval(() => void sample(page).catch(() => {}), LEDGER_SAMPLE_MS) : null;
   const startedAt = Date.now();
   let renderer = 'unknown';
   let waiting = { what: 'the start menu', limitMs: RUN_BOOT_LIMIT_MS };
@@ -410,6 +452,7 @@ export async function playOneRun(engine, url, options = {}) {
   }
   clearInterval(timer);
   clearInterval(stageTimer);
+  if (ledgerTimer) clearInterval(ledgerTimer);
   watch.stop();
   await browser.close();
   const stepped = stepSamplesOf(samples, marks);

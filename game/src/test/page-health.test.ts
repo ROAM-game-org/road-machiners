@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { checkBudget, DEATH, healthVerdict, ownProcesses, peakStep, PHONE_SHAPES, readBudget, stepSamplesOf, tabVerdict } from '../../scripts/page-health.mjs';
+import { coverageVerdict, DEATH, healthVerdict, ledgerPeaks, ledgerVerdict, ownProcesses, peakStep, PHONE_SHAPES, readBudget, stepSamplesOf, tabVerdict } from '../../scripts/page-health.mjs';
 
 function thread(url: string, heapMb: number, buffersMb: number) {
   return { url, heapMb, buffersMb };
@@ -76,13 +76,7 @@ describe('ownProcesses', () => {
 describe('boot-memory', () => {
   it('reads a positive budget for every gate', () => {
     const budget = readBudget();
-    for (const key of ['bootMb', 'runMb', 'chromiumRunMb', 'tabMb', 'longTaskMs'] as const) expect(budget[key]).toBeGreaterThan(0);
-  });
-
-  it('holds the phone limit at or under 80% of every measured phone kill', () => {
-    const budget = readBudget();
-    expect(budget.phoneKills.length).toBeGreaterThan(0);
-    for (const kill of budget.phoneKills) expect(budget.phoneMb).toBeLessThanOrEqual(kill.mb * 0.8);
+    for (const key of ['bootMb', 'runMb', 'chromiumRunMb', 'tabMb', 'longTaskMs', 'untrackedMb'] as const) expect(budget[key]).toBeGreaterThan(0);
   });
 
   it('loads, parses its arguments and reads its budgets without a browser', () => {
@@ -92,23 +86,49 @@ describe('boot-memory', () => {
   });
 });
 
-const KILL = { build: '2.151.0+bf8cc3d8a', report: 1833, step: 'baking the ground', seconds: 6, shape: 'landscape' as const };
-
-function budgetWith(phoneMb: number, kills: number[]) {
-  return { bootMb: 1, runMb: 1, chromiumRunMb: 1, tabMb: 1, longTaskMs: 1, phoneMb, phoneKills: kills.map((mb) => ({ ...KILL, mb })) };
+function snapshot(gpuMb: number, arraysMb: number, top: { owner: string; mb: number }[]) {
+  return { gpuMb, arraysMb, soundMb: 10, workerMb: 100, totalMb: gpuMb + arraysMb + 110, top };
 }
 
-describe('checkBudget', () => {
-  it('accepts a phone limit at 80% of the smallest kill reading', () => {
-    expect(checkBudget(budgetWith(1600, [2000, 2500])).phoneMb).toBe(1600);
+const BUDGETS = { gpu: 600, arrays: 250, sound: 300, worker: 250 };
+
+describe('ledgerVerdict', () => {
+  it('names each category over its budget with the owners at its peak', () => {
+    const peaks = ledgerPeaks([
+      snapshot(500, 300, [{ owner: 'ground.tiles', mb: 120 }]),
+      snapshot(1093, 200, [{ owner: 'ground.baked', mb: 208 }, { owner: 'ground.landform', mb: 208 }, { owner: 'gpu.canvas', mb: 101 }, { owner: 'lights.pools', mb: 40 }]),
+    ]);
+
+    expect(ledgerVerdict(peaks, BUDGETS)).toEqual([
+      'gpu peak 1093 MB over its 600 MB budget; top ground.baked 208, ground.landform 208, gpu.canvas 101',
+      'arrays peak 300 MB over its 250 MB budget; top ground.tiles 120',
+    ]);
   });
 
-  it('refuses a phone limit over 80% of the smallest kill reading', () => {
-    expect(() => checkBudget(budgetWith(1601, [2500, 2000]))).toThrow('phoneMb 1601 is over 80% of the smallest phone kill reading 2000 MB');
+  it('passes a session inside every budget', () => {
+    expect(ledgerVerdict(ledgerPeaks([snapshot(600, 250, [])]), BUDGETS)).toEqual([]);
+  });
+});
+
+describe('coverageVerdict', () => {
+  const ledger = { ...snapshot(500, 216, []), bufferMb: 200 };
+
+  it('passes when the ledger covers the array buffers within the untracked limit', () => {
+    const verdict = coverageVerdict({ threads: [page, turnWorker], ledger, textures: { ledger: 44, three: 40 } }, 64);
+
+    expect(verdict).toEqual({ ok: true, untrackedMb: 50, lines: [] });
   });
 
-  it('refuses a phone limit with no kill reading behind it', () => {
-    expect(() => checkBudget(budgetWith(1000, []))).toThrow('boot-memory-budget.json has no phoneKills');
+  it('names array buffers the ledger misses over the limit', () => {
+    const verdict = coverageVerdict({ threads: [page, turnWorker], ledger: { ...ledger, bufferMb: 50 }, textures: { ledger: 44, three: 40 } }, 64);
+
+    expect(verdict.lines).toEqual(['untracked memory: 200 MB of array buffers outside the ledger, over the 64 MB limit (buffers 350 MB, ledger arrays in buffers 50 MB and worker 100 MB)']);
+  });
+
+  it('names a texture count that differs from three.js and its four empty textures', () => {
+    const verdict = coverageVerdict({ threads: [page], ledger, textures: { ledger: 42, three: 40 } }, 1000);
+
+    expect(verdict.lines).toEqual(['untracked textures: the ledger holds 42 textures and three.js 40 plus its 4 empty ones']);
   });
 });
 

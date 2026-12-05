@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryLedger } from './memory-ledger';
 
 const MB = 1024 * 1024;
 
 describe('MemoryLedger', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it('counts a held block under its category and owner', () => {
     const ledger = new MemoryLedger();
     ledger.hold('ground.baked', 'gpu', {}, 200 * MB);
@@ -98,6 +100,20 @@ describe('MemoryLedger', () => {
 
     expect(share.bytes).toBe(100 * MB);
     expect(share.top.map((t) => t.owner)).toEqual(['worker.nav', 'worker.terrain']);
+  });
+
+  it('counts arrays held in array buffers apart from pictures and sound', () => {
+    const ledger = new MemoryLedger();
+    class FakeBitmap {}
+    vi.stubGlobal('ImageBitmap', FakeBitmap);
+    const terrain = {};
+    ledger.hold('page.terrain', 'arrays', terrain, 2 * MB);
+    ledger.hold('ground.baked.copy', 'arrays', new FakeBitmap(), 16 * MB);
+    ledger.hold('music.kit', 'sound', {}, 5 * MB);
+
+    expect(ledger.bufferMb()).toBe(2);
+    ledger.release(terrain);
+    expect(ledger.bufferMb()).toBe(0);
   });
 
   it('lists at most six owners', () => {

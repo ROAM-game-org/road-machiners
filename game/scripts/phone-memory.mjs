@@ -1,4 +1,4 @@
-import { PHONE_SHAPES, playOneRun, readBudget, RUN_DEFAULTS } from './page-health.mjs';
+import { PHONE_SHAPES, playOneRun, RUN_DEFAULTS } from './page-health.mjs';
 
 const USAGE = 'Usage: node scripts/phone-memory.mjs <url> [--shape landscape|portrait] [--at "<step>" <seconds>] [--turns <n>] [--idle <seconds>]';
 
@@ -59,10 +59,9 @@ function readingAt(samples, step, seconds) {
 }
 
 const options = parseArgs(process.argv.slice(2));
-const budget = readBudget();
 const run = await playOneRun('webkit', options.url, { shape: options.shape, turns: options.turns, idleS: options.idleS });
 const started = run.samples[0]?.at ?? 0;
-console.log(`phone memory, ${options.shape}, WebGL ${run.renderer}, ${run.seconds} s, menu ${run.menuMb} MB, peak ${run.peakMb} MB, limit ${budget.phoneMb} MB`);
+console.log(`phone memory, ${options.shape}, WebGL ${run.renderer}, ${run.seconds} s, menu ${run.menuMb} MB, peak ${run.peakMb} MB`);
 for (const r of stepReadings(run.samples)) console.log(`${String(((r.startAt - started) / 1000).toFixed(1)).padStart(6)} s  start ${String(r.startMb).padStart(5)} MB  peak ${String(r.peakMb).padStart(5)} MB  ${r.step}`);
 if (options.at) console.log(`at "${options.at.step}" + ${options.at.seconds} s: ${readingAt(run.samples, options.at.step, options.at.seconds) ?? 'step never ran'} MB`);
 for (const death of run.deaths) console.log(`${death.kind}: ${death.detail} (${death.mb} MB)`);
