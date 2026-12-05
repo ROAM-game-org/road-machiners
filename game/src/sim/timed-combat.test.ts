@@ -9,6 +9,7 @@ import { refreshVision } from './vision';
 import { declareFeud } from './states';
 import { beginTimedCombat, endTimedCombat, launchTimedRound, newTimedCombat, stepTimedCombat } from './timed-combat';
 import { getResources } from './resources';
+import { gunOf } from './combat';
 
 const MG_ROUNDS = PARTS.mg.kind === 'weapon' ? PARTS.mg.rounds : 0;
 const LATER_ROUNDS = MG_ROUNDS - 1;
@@ -41,19 +42,77 @@ it('carries a real round over the turn boundary and lands it once', () => {
   expect(f.state.records.filter(r => r.kind === 'impact' && r.flight === carried)).toHaveLength(1);
 });
 
-it('cancels early attempts without packing them into a later valid window', () => {
-  const f = fight();
-  const facing = vehicleStats(f.world, f.a).weapons.find(w => w.part.id === f.gun.id)!.facing * Math.PI / 180;
-  f.a.heading = Math.PI - facing;
+function turnFacing(f: ReturnType<typeof fight>) {
+  return vehicleStats(f.world, f.a).weapons.find(w => w.part.id === f.gun.id)!.facing * Math.PI / 180;
+}
+function playTurn(f: ReturnType<typeof fight>, onStep: (i: number) => void = () => {}) {
   beginTimedCombat(f.world, f.state, 1000);
   for (let i = 0; i < 60; i++) {
-    if (i === 30) f.a.heading = -facing;
+    onStep(i);
     stepTimedCombat(f.world, f.state, 1000 / 60);
   }
   endTimedCombat(f.world, f.state);
-  expect(f.state.records.filter(r => r.kind === 'cancel')).toHaveLength(LATER_ROUNDS);
-  expect(f.state.records.filter(r => r.kind === 'launch')).toHaveLength(1);
-  expect(f.state.records.find(r => r.kind === 'launch')!.at).toBeGreaterThan(700);
+}
+function kinds(f: ReturnType<typeof fight>, kind: 'launch' | 'cancel') {
+  return f.state.records.filter(r => r.kind === kind);
+}
+
+it('a blocked attempt fires when the gun comes to bear later in the turn', () => {
+  const f = fight();
+  const facing = turnFacing(f);
+  f.a.heading = Math.PI - facing;
+  const magazine = gunOf(f.gun).ammo;
+  playTurn(f, i => { if (i === 30) f.a.heading = -facing; });
+  expect(kinds(f, 'launch')).toHaveLength(MG_ROUNDS);
+  expect(kinds(f, 'cancel')).toHaveLength(0);
+  expect(Math.min(...kinds(f, 'launch').map(r => r.at))).toBeGreaterThan(500);
+  expect(magazine - gunOf(f.gun).ammo).toBe(1);
+});
+
+it('cancels every round of a gun that never bears and closes the turn', () => {
+  const f = fight();
+  f.a.heading = Math.PI - turnFacing(f);
+  expect(() => playTurn(f)).not.toThrow();
+  expect(kinds(f, 'launch')).toHaveLength(0);
+  expect(kinds(f, 'cancel')).toHaveLength(MG_ROUNDS);
+  expect(f.state.attempts).toHaveLength(0);
+});
+
+it('cancels at once when the gun is empty or cooling down', () => {
+  const empty = fight();
+  gunOf(empty.gun).ammo = 0;
+  playTurn(empty);
+  const cooling = fight();
+  gunOf(cooling.gun).cooldown = 1;
+  playTurn(cooling);
+  for (const f of [empty, cooling]) {
+    expect(kinds(f, 'launch')).toHaveLength(0);
+    expect(kinds(f, 'cancel')).toHaveLength(MG_ROUNDS);
+    expect(Math.max(...kinds(f, 'cancel').map(r => r.at))).toBeLessThan(900);
+  }
+});
+
+it('cancels a waiting attempt when its gun breaks', () => {
+  const f = fight();
+  const facing = turnFacing(f);
+  f.a.heading = Math.PI - facing;
+  playTurn(f, i => {
+    if (i === 20) f.gun.hp = 0;
+    if (i === 30) f.a.heading = -facing;
+  });
+  expect(kinds(f, 'launch')).toHaveLength(0);
+  expect(kinds(f, 'cancel')).toHaveLength(MG_ROUNDS);
+});
+
+it('gives an NPC gun the same waiting rule as the player gun', () => {
+  const f = fight();
+  const npcGun = mountedParts(f.b, 'weapon')[0];
+  f.b.weaponOrders[npcGun.id] = { targetId: f.a.id, aim: 'body' };
+  const npcFacing = vehicleStats(f.world, f.b).weapons.find(w => w.part.id === npcGun.id)!.facing * Math.PI / 180;
+  f.b.heading = Math.PI - npcFacing + Math.PI;
+  playTurn(f, i => { if (i === 30) f.b.heading = Math.PI - npcFacing; });
+  expect(kinds(f, 'launch').filter(r => r.flight?.shooterId === f.b.id).length).toBeGreaterThan(0);
+  expect(kinds(f, 'launch').filter(r => r.flight?.shooterId === f.b.id).every(r => r.at > 500)).toBe(true);
 });
 
 it('cancels later attempts after a gun breaks without canceling its launched round', () => {

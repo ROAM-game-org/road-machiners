@@ -690,6 +690,8 @@ export const UNPRICED_WEAPONS: Record<string, Omit<WeaponDef, 'value' | 'bulk'>>
   },
 };
 
+export const FIRE_CHECKS = { perTurn: 12 };
+
 export const PROJECTILE_FLIGHT: Record<string, { speed: number; pellets: boolean; rope: boolean }> = {
   mg: { speed: 220, pellets: false, rope: false },
   shotgun: { speed: 160, pellets: true, rope: false },
