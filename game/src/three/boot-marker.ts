@@ -1,3 +1,4 @@
+import type { MemoryTierId } from '../data/perf';
 import type { FrameGaps } from '../session-budget';
 import type { PieceTimer } from './render/stepped';
 
@@ -26,6 +27,13 @@ export interface UnfinishedBoot {
   held?: HeldMemory;
   deviceGb?: number;
   gapMs?: number;
+  shape?: MemoryTierId;
+  declaredMb?: number;
+}
+
+export interface ShapeMark {
+  shape: MemoryTierId;
+  declaredMb: number;
 }
 
 export interface HeapMemory {
@@ -284,10 +292,10 @@ function settle(session: Storage, base: string, step: string, startedAt: number)
   store(session, base, { ...mark, settled: true });
 }
 
-function carried(mark: Mark | null): Pick<UnfinishedBoot, 'phase' | 'memory' | 'held' | 'deviceGb'> {
+function carried(mark: Mark | null): Pick<UnfinishedBoot, 'phase' | 'memory' | 'held' | 'deviceGb' | 'shape' | 'declaredMb'> {
   if (typeof mark !== 'object' || mark === null) return {};
-  const { phase, memory, held, deviceGb } = mark;
-  return { ...(phase && { phase }), ...pageMemoryOf({ memory, held, deviceGb }) };
+  const { phase, memory, held, deviceGb, shape, declaredMb } = mark;
+  return { ...(phase && { phase }), ...pageMemoryOf({ memory, held, deviceGb }), ...(shape && { shape }), ...(declaredMb !== undefined && { declaredMb }) };
 }
 
 function pageMemoryOf({ memory, held, deviceGb }: PageMemory): PageMemory {
@@ -300,10 +308,10 @@ function gapUntil(mark: Mark | null, now: number): number {
   return Math.max(mark.gapMs ?? 0, since);
 }
 
-export function markStep(session: Storage, base: string, step: string, request: string, version: string, now: number, nextTask: (run: () => void) => void, held?: HeldMemory, frameGapMs?: number): void {
+export function markStep(session: Storage, base: string, step: string, request: string, version: string, now: number, nextTask: (run: () => void) => void, held?: HeldMemory, frameGapMs?: number, shape?: ShapeMark): void {
   const stored = read(session, base);
   const previous = previousOf(stored);
-  store(session, base, { step, request, version, startedAt: now, beatAt: now, gapMs: frameGapMs ?? gapUntil(stored, now), settled: false, ...(previous && { previous }), ...carried(stored), ...(held && { held }) });
+  store(session, base, { step, request, version, startedAt: now, beatAt: now, gapMs: frameGapMs ?? gapUntil(stored, now), settled: false, ...(previous && { previous }), ...carried(stored), ...(held && { held }), ...shape });
   nextTask(() => settle(session, base, step, now));
 }
 

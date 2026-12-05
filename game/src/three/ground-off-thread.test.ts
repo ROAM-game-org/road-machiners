@@ -57,10 +57,10 @@ function parts(cached: GroundBake | null, useCache = true) {
 }
 
 describe("the ground baker", () => {
-  afterEach(() => void installMemoryTier("desktop"));
+  afterEach(() => void installMemoryTier({ shape: "desktop", chosenBy: "device" }));
 
   it("bakes a handheld ground at its own side and caches it apart from the desktop one", async () => {
-    installMemoryTier("handheld");
+    installMemoryTier({ shape: "handheld", chosenBy: "device" });
     const { fake, workers, writes } = parts(null);
 
     const baking = startGroundBaker(fake)(TEST_MAP.terrain, "k", noStep);

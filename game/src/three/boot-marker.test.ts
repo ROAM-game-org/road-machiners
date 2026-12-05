@@ -27,6 +27,13 @@ describe('the boot marker', () => {
     expect(takeUnfinished(storage, 'roam')).toBeNull();
   });
 
+  it('hands back the shape the page ran in and its declared peak', () => {
+    const storage = session();
+    markStep(storage, 'roam', 'building the ground', 'new', '2.1.0', 5_000, later, undefined, undefined, { shape: 'lean', declaredMb: 780 });
+
+    expect(takeUnfinished(storage, 'roam')).toMatchObject({ step: 'building the ground', shape: 'lean', declaredMb: 780 });
+  });
+
   it('does not count a menu wait, a cleared mark or a fresh visit', () => {
     const storage = session();
     expect(takeUnfinished(storage, 'roam')).toBeNull();

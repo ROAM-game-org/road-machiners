@@ -14,6 +14,8 @@ import { installControlSounds } from '../ui/control-sound';
 import { bankKitLoader, CombatMusic, NO_COMBAT_MUSIC, type CombatScore } from './combat-music';
 import { startKit } from '../data/start';
 import { PHYSICS } from '../data/physics';
+import type { MemoryTierId } from '../data/perf';
+import { REGION } from '../data/region';
 import { initPhysics } from '../phys/drive';
 import { perfSnapshot, resetPerf } from '../perf';
 import { fetchMap } from './map-file';
@@ -47,7 +49,7 @@ import { mountLookMenu } from './render/inkMenu';
 import { SoundSettings } from '../ui/sound';
 import { RadioPanel, RadioStation } from '../ui/radio';
 import { bootStep, installCrashScreen, keepRunningOnErrors, noteError, onBootStopped, onEveryError, onReport, reloadPage, reportError } from './crash';
-import { beat, BEAT_MS, clearMark, type DeviceReader, type HeapReader, markPlaying, markStep, markMemory, markWaiting, pageMemory, slowStartOf, startUnfinished, takeUnfinished, unfinishedReport, wasDiscarded, watchBootEnd, watchBootFrames } from './boot-marker';
+import { beat, BEAT_MS, clearMark, type ShapeMark, type DeviceReader, type HeapReader, markPlaying, markStep, markMemory, markWaiting, pageMemory, slowStartOf, startUnfinished, takeUnfinished, unfinishedReport, wasDiscarded, watchBootEnd, watchBootFrames } from './boot-marker';
 import { AssetUnreachable } from '../fetch-asset';
 import { ErrorReporter, gameContext } from './error-report';
 import { Game } from './game';
@@ -60,9 +62,10 @@ import { gameGl, openWebGL } from './webgl';
 import { tapSurface } from './gl-tap';
 import { installUploader, refillCopies } from './render/upload-once';
 import { MEMORY_CATEGORIES, memory } from '../memory-ledger';
-import { installMemoryTier, memoryTier } from './memory-tier';
+import { deviceClass, installMemoryTier, recordShapeDeath } from './memory-tier';
+import { startShape } from './start-shape';
 import { FrameGaps, session } from '../session-budget';
-import { sessionUnits } from './session-units';
+import { declaredShapeMb, sessionUnits } from './session-units';
 import { followInterfaceBlur } from '../ui/graphics-options';
 import { contextAntialias, installGraphicsSettings } from '../ui/graphics-settings';
 import { carriedSave, rescueSave } from './save-rescue';
@@ -260,11 +263,12 @@ const heartbeat = setInterval(() => beat(window.sessionStorage, saveKey, Date.no
 let bootRequestKind = 'menu';
 let movedSlots = new Map<LegacyAutosave, SlotId>();
 let bootStopped = false;
+let shapeMark: ShapeMark | undefined;
 function stepBoot(name: string): void {
   bootStep(name);
   bootStepName = name;
   session.mark(name);
-  if (!bootStopped) markStep(window.sessionStorage, saveKey, name, bootRequestKind, GAME_VERSION, Date.now(), (run) => void setTimeout(run), markMemory(memory, session), frameGaps.longest()?.ms);
+  if (!bootStopped) markStep(window.sessionStorage, saveKey, name, bootRequestKind, GAME_VERSION, Date.now(), (run) => void setTimeout(run), markMemory(memory, session), frameGaps.longest()?.ms, shapeMark);
 }
 function waitOnPlayer(): void {
   markWaiting(window.sessionStorage, saveKey);
@@ -283,7 +287,17 @@ loadDamageNumbersSetting(window.localStorage);
 loadLogViewSetting(window.localStorage);
 loadCameraSetting(window.localStorage);
 loadRenderScaleSetting(window.localStorage);
-const shape = installMemoryTier(memoryTier((query) => window.matchMedia(query).matches, navigator.maxTouchPoints, new URLSearchParams(window.location.search)));
+const declaredOnThisScreen = (tier: MemoryTierId) => declaredShapeMb(tier, REGION.size, window.screen, window.devicePixelRatio);
+const shapeChoice = startShape(window.localStorage, {
+  unfinished: unfinishedBoot,
+  discarded: wasDiscarded(document),
+  device: deviceClass((query) => window.matchMedia(query).matches, navigator.maxTouchPoints),
+  deviceGb: (navigator as DeviceReader).deviceMemory,
+  params: new URLSearchParams(window.location.search),
+  declaredMbOf: declaredOnThisScreen,
+});
+const shape = installMemoryTier(shapeChoice);
+shapeMark = { shape: shapeChoice.shape, declaredMb: Math.round(declaredOnThisScreen(shapeChoice.shape)) };
 installGraphicsSettings(window.localStorage, shape.shadowDefault);
 followInterfaceBlur(uiRoot());
 window.addEventListener('resize', () => sizeOfUi.refit(windowExtent()));
@@ -338,7 +352,10 @@ const surface = openWebGL(document.createElement('canvas'), gameGl(contextAntial
 const gpuTap = tapSurface(surface, memory);
 const memoryProbe = { snapshot: () => memory.snapshot(), tops: () => Object.fromEntries(MEMORY_CATEGORIES.map((category) => [category, memory.topOf(category)])), peak: () => memory.peak(), owners: () => memory.owners(), overruns: () => session.overruns(), gaps: () => frameGaps.steps(), textures: () => gpuTap.textureCount(), bufferMb: () => memory.bufferMb() };
 if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('probe')) (window as unknown as { __ROAM__?: object }).__ROAM__ = { memory: memoryProbe };
-const gpu = new GpuContext(surface.canvas, surface.context, reportError);
+const gpu = new GpuContext(surface.canvas, surface.context, (error) => {
+  if (shapeMark) recordShapeDeath(window.localStorage, { build: GAME_VERSION, ...shapeMark, step: 'context lost', heldMb: memory.peak().totalMb });
+  reportError(error);
+});
 gpu.onRestored(refillCopies);
 const mixer = new Mixer(MIX);
 if (!benchMode) mixer.unlockOn(window);
@@ -379,7 +396,7 @@ const newGameActions: NewGameActions = {
 };
 stepBoot('loading the save');
 const { world, runId, loadedFrom, fresh } = await bootWorld();
-session.open(shape, sessionUnits(shape, world.size, window.screen, window.devicePixelRatio), memory);
+session.open(shape, sessionUnits(shapeChoice.shape, world.size, window.screen, window.devicePixelRatio), memory);
 gameContext.watchRun(runId);
 const log = new RunLog(slots, runId, GAME_VERSION, (err) => slots.onError(err));
 log.begin(world, loadedFrom);
