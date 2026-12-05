@@ -177,6 +177,10 @@ const POOL_PICTURE_BYTES = 4 * MIB;
 const DECODED_BYTES_PER_SECOND = 48000 * 2 * 4;
 export const LONGEST_MUSIC_TRACK_S = 92;
 
+export const NAV_CACHE_BYTES = 48 * MIB;
+export const NAV_REQUEST_BYTES = 16 * MIB;
+export const NAV_GROUND_BYTES_PER_TILE = 31;
+
 export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'gpu.canvas': { category: 'gpu', per: 'samplePixel', bytes: 36 / CANVAS_SAMPLES, from: 'loading physics and models', to: 'end' },
   'gpu.targets': { category: 'gpu', per: 'fixed', bytes: PORTRAIT_TARGETS_BYTES, also: [{ per: 'screenPixel', bytes: 7 }, { per: 'samplePixel', bytes: 8 }], from: 'building the renderer', to: 'end' },
@@ -224,7 +228,7 @@ export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'music.kit': { category: 'sound', per: 'songSecond', bytes: 0.71 * MIB, from: 'running', to: 'end' },
   'worker.bake': { category: 'worker', per: 'groundTexel', bytes: 8, from: 'baking the ground', to: 'baking the ground' },
   'worker.terrain': { category: 'worker', per: 'tile', bytes: 18, from: 'running', to: 'end' },
-  'worker.nav': { category: 'worker', per: 'tile', bytes: 40, from: 'running', to: 'end' },
+  'worker.nav': { category: 'worker', per: 'tile', bytes: NAV_GROUND_BYTES_PER_TILE, also: [{ per: 'fixed', bytes: NAV_CACHE_BYTES + NAV_REQUEST_BYTES }], from: 'running', to: 'end' },
 };
 
 export const HANDHELD_KILLS: readonly HandheldKill[] = [];

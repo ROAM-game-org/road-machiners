@@ -5,9 +5,9 @@ import { hasTimedFire } from '../sim/timed-combat';
 import { RULES } from '../data/rules';
 import { CHASSIS } from '../data/chassis';
 import { warmRoutes } from '../sim/path';
-import { PERF } from '../data/perf';
+import { NAV_CACHE_BYTES, PERF } from '../data/perf';
 import { REGION } from '../data/region';
-import { buildCellsAround, dropTerrainNav, navBytes, prepareRouteTerrain, WARM_RING } from '../sim/nav/layer';
+import { buildCellsAround, dropTerrainNav, hasNavRoom, navBytes, prepareRouteTerrain, trimNav, WARM_RING } from '../sim/nav/layer';
 import { endTurn } from '../sim/world';
 import { campWarmSteps } from '../sim/camp-warm';
 import { inQuestLanguage } from '../sim/quests';
@@ -261,6 +261,7 @@ export function startTurnWorker(): void {
       return;
     }
     try {
+      if (terrain) trimNav(terrain, NAV_CACHE_BYTES);
       obstacles = applyObstacles(obstacles, request.obstacles);
       await ready;
       const idle = takePerf();
@@ -302,23 +303,24 @@ function buildWhileIdle(terrain: World['terrain'], world: TurnState): void {
   const step = () => {
     if (run !== idleRun) return;
     const radius = radii.shift();
-    if (radius !== undefined) {
-      if (idleStep(run, () => warmRoutes({ ...world, terrain }, [radius]))) setTimeout(step, 0);
-      return;
-    }
-    const built = idleStep(run, () => buildCellsAround(terrain, center, performance.now() + PERF.routes.idleSliceMs, WARM_RING, cellRadii));
+    if (radius !== undefined) return void (warmRadius(run, { ...world, terrain }, radius) && setTimeout(step, 0));
+    const built = idleStep(run, () => buildCellsAround(terrain, center, { until: performance.now() + PERF.routes.idleSliceMs, budget: NAV_CACHE_BYTES }, WARM_RING, cellRadii));
     if (!built) return;
     if (built.value) return void setTimeout(step, 0);
     const camps = idleStep(run, () => campWarmSteps({ ...world, terrain }));
-    if (camps) warmCamps(run, camps.value);
+    if (camps) warmCamps(run, terrain, camps.value);
   };
   setTimeout(step, 0);
 }
 
-function warmCamps(run: number, steps: (() => void)[]): void {
+function warmRadius(run: number, world: World, radius: number): boolean {
+  return hasNavRoom(world.terrain, NAV_CACHE_BYTES) && idleStep(run, () => warmRoutes(world, [radius])) !== null;
+}
+
+function warmCamps(run: number, terrain: World['terrain'], steps: (() => void)[]): void {
   const next = steps.shift();
-  if (!next || run !== idleRun) return;
-  if (idleStep(run, () => timed('camp-warm', next))) setTimeout(() => warmCamps(run, steps), 0);
+  if (!next || run !== idleRun || !hasNavRoom(terrain, NAV_CACHE_BYTES)) return;
+  if (idleStep(run, () => timed('camp-warm', next))) setTimeout(() => warmCamps(run, terrain, steps), 0);
 }
 
 function idleStep<T>(run: number, work: () => T): { value: T } | null {

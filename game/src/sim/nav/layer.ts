@@ -354,7 +354,6 @@ export function navLayer(terrain: Terrain, obstacles: Obstacle[], radius: number
   }
   const layer = timed('nav-layer', () => newLayer(e, terrain, statics, radius));
   e.layers.set(key, layer);
-  if (e.layers.size > LAYERS_KEPT) dropLayer(e, e.layers.keys().next().value!);
   return layer;
 }
 
@@ -376,14 +375,25 @@ export function isRetired(layer: NavLayer): boolean {
   return layer.cells.retired;
 }
 
+export function trimNav(t: Terrain, budget: number): void {
+  const e = terrains.get(t);
+  if (!e) return;
+  while (e.layers.size > 1 && droppableBytes(e) > budget) dropLayer(e, e.layers.keys().next().value!);
+  if (droppableBytes(e) <= budget) return;
+  e.nav.slow.release();
+  e.nav.climbBlocks.clear();
+}
+
+export function hasNavRoom(t: Terrain, budget: number): boolean {
+  return droppableNavBytes(t) < budget;
+}
+
 export function dropTerrainNav(t: Terrain): void {
   const e = terrains.get(t);
   if (!e) return;
   for (const key of [...e.layers.keys()]) dropLayer(e, key);
   terrains.delete(t);
 }
-
-const LAYERS_KEPT = 16;
 
 function newLayer(e: TerrainEntry, terrain: Terrain, statics: StaticSet, radius: number): NavLayer {
   if (radius + CLEARANCE > MAX_GROW) throw new Error(`Radius ${radius} is wider than the widest chassis the route cells hold`);
@@ -694,14 +704,16 @@ export function buildEveryCell(layer: NavLayer): void {
   ensureAll(layer.cells);
 }
 
-export function buildCellsAround(terrain: Terrain, center: Vec, until: number, ring: number, radii: readonly number[]): boolean {
+export type WarmLimit = { until: number; budget: number };
+
+export function buildCellsAround(terrain: Terrain, center: Vec, limit: WarmLimit, ring: number, radii: readonly number[]): boolean {
   const layers = terrains.get(terrain)?.layers;
   if (!layers) return false;
-  for (const layer of layers.values()) if (radii.includes(layer.radius) && !buildNearest(layer, center, until, ring)) return true;
+  for (const layer of layers.values()) if (radii.includes(layer.radius) && !buildNearest(terrain, layer, center, limit, ring)) return hasNavRoom(terrain, limit.budget);
   return false;
 }
 
-function buildNearest(layer: NavLayer, center: Vec, until: number, limit: number): boolean {
+function buildNearest(terrain: Terrain, layer: NavLayer, center: Vec, warm: WarmLimit, limit: number): boolean {
   const g = layer.grid;
   const span = SIDE * CELL;
   const cx = Math.min(g.m - 1, Math.max(0, Math.floor(center.x / span)));
@@ -709,9 +721,13 @@ function buildNearest(layer: NavLayer, center: Vec, until: number, limit: number
   for (let ring = 0; ring <= Math.min(limit, g.m - 1); ring++)
     for (const cell of ringCells(g.m, cx, cy, ring)) {
       if (g.built[cell] === 1) continue;
-      if (performance.now() >= until || !stepCell(layer.cells, cell, until)) return false;
+      if (!warmCell(terrain, layer, cell, warm)) return false;
     }
   return true;
+}
+
+function warmCell(terrain: Terrain, layer: NavLayer, cell: number, { until, budget }: WarmLimit): boolean {
+  return performance.now() < until && hasNavRoom(terrain, budget) && stepCell(layer.cells, cell, until);
 }
 
 function ringCells(m: number, cx: number, cy: number, ring: number): number[] {

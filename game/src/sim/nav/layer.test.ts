@@ -8,10 +8,11 @@ import { deckById } from '../bridge';
 import { boxDistance, mapObstacles, propBoxes, propPose, RAMP_MODELS, rampSpan } from '../mapgen';
 import { reachesFrom, route } from '../path';
 import type { Obstacle } from '../types';
+import type { BakedMap } from '../terrain';
 import { dist, type Vec } from '../vec';
 import { stampOverlay } from './astar';
 import { ensureCell } from './cells';
-import { buildCellsAround, CELL, CLEARANCE, climbTaste, cutTaste, droppableNavBytes, dropTerrainNav, dynamicBlockers, isRetired, makeTaste, navBytes, navLayer, NO_CLIMB, nightTaste, type NightZone, tasteAt, tasted, tastedAlong, tastedCoarse, tasteKey, tasteOf, terrainNav, tileIndex } from './layer';
+import { buildCellsAround, CELL, CLEARANCE, climbTaste, cutTaste, bakeRouteSummary, droppableNavBytes, dropTerrainNav, dynamicBlockers, isRetired, makeTaste, navBytes, navLayer, NO_CLIMB, nightTaste, trimNav, type NightZone, tasteAt, tasted, tastedAlong, tastedCoarse, tasteKey, tasteOf, terrainNav, tileIndex, withRoutes } from './layer';
 import { editableTerrain, emptyWorld, flatTerrain, npcBrain } from '../testkit';
 import { newWorld } from '../world';
 import { TEST_MAP } from '../../test/map';
@@ -366,7 +367,7 @@ describe('the bytes the nav holds for a terrain', () => {
     route(w, { x: 20, y: 20 }, { x: 90, y: 70 }, 0.9, []);
     route(w, { x: 20, y: 20 }, { x: 90, y: 70 }, 0.55, []);
     climbTaste(null, terrainNav(terrain), 0.2);
-    while (buildCellsAround(terrain, { x: 40, y: 40 }, Infinity, 1, [0.9, 0.55]));
+    while (buildCellsAround(terrain, { x: 40, y: 40 }, { until: Infinity, budget: Infinity }, 1, [0.9, 0.55]));
     const held = [terrainNav(terrain), navLayer(terrain, w.obstacles, 0.9), navLayer(terrain, w.obstacles, 0.55)];
     expect(navBytes(terrain)).toBe(typedBytes(held));
     expect(droppableNavBytes(terrain)).toBeLessThan(navBytes(terrain));
@@ -374,7 +375,7 @@ describe('the bytes the nav holds for a terrain', () => {
 });
 
 describe('evicted route layers', () => {
-  const RADII = Array.from({ length: 17 }, (_, i) => 0.3 + i * 0.03);
+  const RADII = [0.3, 0.33];
 
   function roadWorld() {
     const terrain = flatTerrain(SMALL_SIDE);
@@ -389,7 +390,8 @@ describe('evicted route layers', () => {
     const dest = { x: 90, y: 70 };
     const before = route(w, from, dest, RADII[0], []);
     const evicted = navLayer(w.terrain, w.obstacles, RADII[0]);
-    for (const radius of RADII.slice(1)) navLayer(w.terrain, w.obstacles, radius);
+    navLayer(w.terrain, w.obstacles, RADII[1]);
+    trimNav(w.terrain, 0);
     expect(isRetired(evicted)).toBe(true);
     expect(evicted.blocked.bytes() + evicted.marks.bytes() + evicted.grid.local.bytes()).toBe(0);
     expect(() => ensureCell(evicted.cells, 0)).toThrow(/retired route layer/);
@@ -403,7 +405,8 @@ describe('evicted route layers', () => {
     const reaches = reachesFrom(w, { x: 3, y: 60 }, RADII[0], NO_CLIMB - 1);
     const probes = [{ x: 3, y: 10 }, { x: 60, y: 60 }, { x: 120, y: 5 }, { x: -1, y: 5 }];
     const before = probes.map(reaches);
-    for (const radius of RADII.slice(1)) navLayer(w.terrain, w.obstacles, radius);
+    navLayer(w.terrain, w.obstacles, RADII[1]);
+    trimNav(w.terrain, 0);
     expect(probes.map(reaches)).toEqual(before);
   });
 
@@ -413,5 +416,53 @@ describe('evicted route layers', () => {
     dropTerrainNav(w.terrain);
     expect(isRetired(layer)).toBe(true);
     expect(navBytes(w.terrain)).toBe(0);
+  });
+});
+
+describe('the route cache budget', () => {
+  const RADII = [0.4, 0.55, 0.7];
+  const WARM_SIDE = 256;
+
+  function warmedWorld() {
+    const terrain = flatTerrain(SMALL_SIDE);
+    const w = { ...emptyWorld(), terrain, obstacles: [] };
+    for (let i = 0; i < terrain.types.length; i++) terrain.types[i] = i % terrain.size < 6 ? 'road' : 'sand';
+    for (const radius of RADII) route(w, { x: 20, y: 20 }, { x: 90, y: 70 }, radius, []);
+    return w;
+  }
+
+  it('retires the least recently used layer first, keeps the one in use and ends at or under the budget', () => {
+    const w = warmedWorld();
+    const [oldest, middle, newest] = RADII.map((radius) => navLayer(w.terrain, w.obstacles, radius));
+    navLayer(w.terrain, w.obstacles, RADII[0]);
+    const budget = droppableNavBytes(w.terrain) - 1;
+    trimNav(w.terrain, budget);
+    expect([oldest, middle, newest].map(isRetired)).toEqual([false, true, false]);
+    expect(droppableNavBytes(w.terrain)).toBeLessThanOrEqual(budget);
+  });
+
+  it('keeps the only layer left and lets go of the shared slow pages and climb counts instead', () => {
+    const w = warmedWorld();
+    const kept = navLayer(w.terrain, w.obstacles, RADII[2]);
+    climbTaste(null, terrainNav(w.terrain), 0.2);
+    trimNav(w.terrain, 0);
+    expect(isRetired(kept)).toBe(false);
+    expect(terrainNav(w.terrain).slow.bytes()).toBe(0);
+    expect(terrainNav(w.terrain).climbBlocks.size).toBe(0);
+    expect(route(w, { x: 20, y: 20 }, { x: 90, y: 70 }, RADII[2], [])).toEqual(route(warmedWorld(), { x: 20, y: 20 }, { x: 90, y: 70 }, RADII[2], []));
+  });
+
+  it('stops the idle warm once the cache reaches the budget', () => {
+    const plain: BakedMap = { hash: 'flat', seed: 1, terrain: flatTerrain(WARM_SIDE), props: [] };
+    const routes = bakeRouteSummary(plain, [], [RADII[1]]);
+    const terrain = withRoutes({ ...plain, terrain: flatTerrain(WARM_SIDE) }, routes).terrain;
+    const center = { x: WARM_SIDE / 2, y: WARM_SIDE / 2 };
+    navLayer(terrain, [], RADII[1]);
+    const budget = droppableNavBytes(terrain) + 1;
+    while (buildCellsAround(terrain, center, { until: Infinity, budget }, WARM_SIDE, [RADII[1]]));
+    const stopped = droppableNavBytes(terrain);
+    expect(stopped).toBeGreaterThanOrEqual(budget);
+    while (buildCellsAround(terrain, center, { until: Infinity, budget: Infinity }, WARM_SIDE, [RADII[1]]));
+    expect(droppableNavBytes(terrain)).toBeGreaterThan(stopped);
   });
 });

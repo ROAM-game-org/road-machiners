@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { LONGEST_MUSIC_TRACK_S, MEMORY_SHARES, SESSION_MARKS, SESSION_SHAPES, SHAPE_LADDER, SPOT_SHADOW_MAPS, type MemoryTierId } from './data/perf';
+import { LONGEST_MUSIC_TRACK_S, MEMORY_SHARES, NAV_CACHE_BYTES, NAV_GROUND_BYTES_PER_TILE, NAV_REQUEST_BYTES, SESSION_MARKS, SESSION_SHAPES, SHAPE_LADDER, SPOT_SHADOW_MAPS, type MemoryTierId } from './data/perf';
 import { MEMORY_CATEGORIES, MemoryLedger, type MemoryCategory } from './memory-ledger';
 import { declaredPeakMb, fitOf, FrameGaps, liveAt, longestSong, SessionBudget, shareBytes, unitsOf, type FitRow, type SessionUnits } from './session-budget';
 import { expectNoOverruns } from './session-budget-testing';
@@ -59,6 +59,10 @@ describe('shareBytes', () => {
 
     expect(terms.map((term) => term.per).sort()).toEqual(['fixed', 'screenPixel', 'shadowTexel', 'spotShadowMap']);
     expect(shareBytes('gpu.textures', UNITS)).toBe(Math.ceil(terms.reduce((sum, term) => sum + term.bytes * perUnit[term.per], 0)));
+  });
+
+  it('gives the route cache its ground per tile plus its budget and one request', () => {
+    expect(shareBytes('worker.nav', UNITS)).toBe(100 * NAV_GROUND_BYTES_PER_TILE + NAV_CACHE_BYTES + NAV_REQUEST_BYTES);
   });
 
   it('counts the tile texture by its layers', () => {

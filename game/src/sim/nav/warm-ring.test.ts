@@ -28,7 +28,7 @@ describe('bounded cell warm', () => {
     const skipped = navLayer(w.terrain, w.obstacles, other);
     const cx = Math.floor(at.x / SPAN);
     const cy = Math.floor(at.y / SPAN);
-    while (buildCellsAround(w.terrain, at, Infinity, 1, [asked]));
+    while (buildCellsAround(w.terrain, at, { until: Infinity, budget: Infinity }, 1, [asked]));
     const m = wanted.grid.m;
     const cells = builtCells(wanted);
     expect(cells.length).toBeGreaterThan(0);
