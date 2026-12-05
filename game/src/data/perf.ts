@@ -181,7 +181,7 @@ export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'gpu.canvas': { category: 'gpu', per: 'samplePixel', bytes: 36 / CANVAS_SAMPLES, from: 'loading physics and models', to: 'end' },
   'gpu.targets': { category: 'gpu', per: 'fixed', bytes: PORTRAIT_TARGETS_BYTES, also: [{ per: 'screenPixel', bytes: 7 }, { per: 'samplePixel', bytes: 8 }], from: 'building the renderer', to: 'end' },
   'gpu.textures': { category: 'gpu', per: 'fixed', bytes: 28 * MIB, also: [{ per: 'screenPixel', bytes: 56 }, { per: 'shadowTexel', bytes: SHADOW_TEXEL_BYTES }, { per: 'spotShadowMap', bytes: SPOT_SHADOW_BYTES }], from: 'building the renderer', to: 'end' },
-  'gpu.buffers': { category: 'gpu', per: 'fixed', bytes: 40 * MIB, from: 'building the renderer', to: 'end' },
+  'gpu.buffers': { category: 'gpu', per: 'fixed', bytes: 48 * MIB, from: 'building the renderer', to: 'end' },
   'ground.baked': { category: 'gpu', per: 'groundTexel', bytes: 4 * MIPPED, from: 'painting the ground texture', to: 'end' },
   'ground.roadMask': { category: 'gpu', per: 'fixed', bytes: ROAD_PICTURE_BYTES, from: 'painting the road mask', to: 'end' },
   'ground.surround': { category: 'gpu', per: 'tile', bytes: 2, from: 'blending the ground surround', to: 'end' },
@@ -216,15 +216,15 @@ export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'lights.pools.map': { category: 'arrays', per: 'fixed', bytes: 16 * MIB, from: 'building the site lights', to: 'end' },
   'lights.pools.copy': { category: 'arrays', per: 'fixed', bytes: POOL_PICTURE_BYTES, from: 'building the site lights', to: 'end' },
   'scatter.tiles': { category: 'arrays', per: 'tile', bytes: 2, from: 'placing the scatter', to: 'end' },
-  'geometry.copy': { category: 'arrays', per: 'fixed', bytes: 44 * MIB, from: 'building the scopes', to: 'end' },
+  'geometry.copy': { category: 'arrays', per: 'fixed', bytes: 45 * MIB, from: 'building the scopes', to: 'end' },
   'page.terrain': { category: 'arrays', per: 'tile', bytes: 18, from: 'running', to: 'end' },
-  'phys.snapshot': { category: 'arrays', per: 'corner', bytes: 4, from: 'running', to: 'end' },
+  'phys.snapshot': { category: 'arrays', per: 'corner', bytes: 5, from: 'running', to: 'end' },
   'sound.bank': { category: 'sound', per: 'fixed', bytes: 37 * MIB, from: 'loading physics and models', to: 'end' },
   'sound.music': { category: 'sound', per: 'musicTrack', bytes: LONGEST_MUSIC_TRACK_S * DECODED_BYTES_PER_SECOND, from: 'loading physics and models', to: 'end' },
   'music.kit': { category: 'sound', per: 'songSecond', bytes: 0.71 * MIB, from: 'running', to: 'end' },
   'worker.bake': { category: 'worker', per: 'groundTexel', bytes: 8, from: 'baking the ground', to: 'baking the ground' },
   'worker.terrain': { category: 'worker', per: 'tile', bytes: 18, from: 'running', to: 'end' },
-  'worker.nav': { category: 'worker', per: 'tile', bytes: 40, from: 'running', to: 'end' },
+  'worker.nav': { category: 'worker', per: 'tile', bytes: 56, from: 'running', to: 'end' },
 };
 
 export const HANDHELD_KILLS: readonly HandheldKill[] = [];
