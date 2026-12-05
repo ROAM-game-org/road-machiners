@@ -7,7 +7,7 @@ import { CHASSIS } from '../data/chassis';
 import { warmRoutes } from '../sim/path';
 import { PERF } from '../data/perf';
 import { REGION } from '../data/region';
-import { buildCellsAround, navBytes, prepareRouteTerrain, WARM_RING } from '../sim/nav/layer';
+import { buildCellsAround, dropTerrainNav, navBytes, prepareRouteTerrain, WARM_RING } from '../sim/nav/layer';
 import { endTurn } from '../sim/world';
 import { campWarmSteps } from '../sim/camp-warm';
 import { inQuestLanguage } from '../sim/quests';
@@ -247,11 +247,15 @@ export function startTurnWorker(): void {
   let terrain: World['terrain'] | null = null;
   let obstacles: Obstacle[] | null = null;
   const ready = initPhysics();
+  const useTerrain = (next: World['terrain']) => {
+    if (terrain && terrain !== next) dropTerrain(terrain);
+    terrain = next;
+  };
   self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     const request = event.data;
     if (request.kind === 'terrain') {
       const unpacked = unpackTerrain(request.terrain);
-      terrain = unpacked;
+      useTerrain(unpacked);
       timed('route-terrain', () => prepareRouteTerrain(unpacked));
       self.postMessage({ terrainReady: true } satisfies TerrainReady);
       return;
@@ -260,11 +264,12 @@ export function startTurnWorker(): void {
       obstacles = applyObstacles(obstacles, request.obstacles);
       await ready;
       const idle = takePerf();
-      terrain = request.terrain ? unpackTerrain(request.terrain) : terrain;
+      if (request.terrain) useTerrain(unpackTerrain(request.terrain));
       const task = taskOf(request, obstacles, terrain);
       answer(task, task.terrain, idle);
       buildWhileIdle(task.terrain, task.world);
     } catch (error) {
+      idleRun++;
       self.postMessage({ id: request.id, error: errorText(error) } satisfies WorkerFailure);
     } finally {
       resetPerf();
@@ -273,6 +278,11 @@ export function startTurnWorker(): void {
 }
 
 let idleRun = 0;
+
+function dropTerrain(old: World['terrain']): void {
+  idleRun++;
+  dropTerrainNav(old);
+}
 
 export function warmRadii(world: Pick<TurnState, 'vehicles' | 'player'>): number[] {
   const player = world.vehicles.find((v) => v.id === world.player.vehicleId);

@@ -6,11 +6,12 @@ import { START_KITS } from '../../data/start';
 import { TERRAIN_TYPES } from '../../data/terrain';
 import { deckById } from '../bridge';
 import { boxDistance, mapObstacles, propBoxes, propPose, RAMP_MODELS, rampSpan } from '../mapgen';
-import { route } from '../path';
+import { reachesFrom, route } from '../path';
 import type { Obstacle } from '../types';
 import { dist, type Vec } from '../vec';
 import { stampOverlay } from './astar';
-import { buildCellsAround, CELL, CLEARANCE, climbTaste, cutTaste, droppableNavBytes, dynamicBlockers, makeTaste, navBytes, navLayer, nightTaste, type NightZone, tasteAt, tasted, tastedAlong, tastedCoarse, tasteKey, tasteOf, terrainNav, tileIndex } from './layer';
+import { ensureCell } from './cells';
+import { buildCellsAround, CELL, CLEARANCE, climbTaste, cutTaste, droppableNavBytes, dropTerrainNav, dynamicBlockers, isRetired, makeTaste, navBytes, navLayer, NO_CLIMB, nightTaste, type NightZone, tasteAt, tasted, tastedAlong, tastedCoarse, tasteKey, tasteOf, terrainNav, tileIndex } from './layer';
 import { editableTerrain, emptyWorld, flatTerrain, npcBrain } from '../testkit';
 import { newWorld } from '../world';
 import { TEST_MAP } from '../../test/map';
@@ -369,5 +370,48 @@ describe('the bytes the nav holds for a terrain', () => {
     const held = [terrainNav(terrain), navLayer(terrain, w.obstacles, 0.9), navLayer(terrain, w.obstacles, 0.55)];
     expect(navBytes(terrain)).toBe(typedBytes(held));
     expect(droppableNavBytes(terrain)).toBeLessThan(navBytes(terrain));
+  });
+});
+
+describe('evicted route layers', () => {
+  const RADII = Array.from({ length: 17 }, (_, i) => 0.3 + i * 0.03);
+
+  function roadWorld() {
+    const terrain = flatTerrain(SMALL_SIDE);
+    const w = { ...emptyWorld(), terrain, obstacles: [] };
+    for (let i = 0; i < terrain.types.length; i++) terrain.types[i] = i % terrain.size < 6 ? 'road' : 'sand';
+    return w;
+  }
+
+  it('frees an evicted layer, fails loud when it is read again and routes the same on its rebuilt layer', () => {
+    const w = roadWorld();
+    const from = { x: 20, y: 20 };
+    const dest = { x: 90, y: 70 };
+    const before = route(w, from, dest, RADII[0], []);
+    const evicted = navLayer(w.terrain, w.obstacles, RADII[0]);
+    for (const radius of RADII.slice(1)) navLayer(w.terrain, w.obstacles, radius);
+    expect(isRetired(evicted)).toBe(true);
+    expect(evicted.blocked.bytes() + evicted.marks.bytes() + evicted.grid.local.bytes()).toBe(0);
+    expect(() => ensureCell(evicted.cells, 0)).toThrow(/retired route layer/);
+    const rebuilt = navLayer(w.terrain, w.obstacles, RADII[0]);
+    expect(rebuilt).not.toBe(evicted);
+    expect(route(w, from, dest, RADII[0], [])).toEqual(before);
+  });
+
+  it('keeps a road reach answering the same after its layer is evicted', () => {
+    const w = roadWorld();
+    const reaches = reachesFrom(w, { x: 3, y: 60 }, RADII[0], NO_CLIMB - 1);
+    const probes = [{ x: 3, y: 10 }, { x: 60, y: 60 }, { x: 120, y: 5 }, { x: -1, y: 5 }];
+    const before = probes.map(reaches);
+    for (const radius of RADII.slice(1)) navLayer(w.terrain, w.obstacles, radius);
+    expect(probes.map(reaches)).toEqual(before);
+  });
+
+  it('drops every layer of a terrain it lets go of', () => {
+    const w = roadWorld();
+    const layer = navLayer(w.terrain, w.obstacles, RADII[0]);
+    dropTerrainNav(w.terrain);
+    expect(isRetired(layer)).toBe(true);
+    expect(navBytes(w.terrain)).toBe(0);
   });
 });

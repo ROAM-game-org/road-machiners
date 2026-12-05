@@ -16,7 +16,7 @@ import { isTerritory, siteGap, type Site } from '../sites';
 import type { Vec } from '../vec';
 import { CellPages } from '../cell-pages';
 import { ObstacleBuckets, type Blocker } from './buckets';
-import { buildPieces, cellOfFine, cellWindow, ensureAll, ensureFine, finishPendingCells, loadPieces, newGrid, pieceTable, regionAt, stepCell, type CellGrid, type CellSource, type PieceTable, type Window } from './cells';
+import { buildPieces, cellOfFine, cellWindow, ensureAll, ensureFine, finishPendingCells, loadPieces, newGrid, pieceTable, regionAt, retireCells, stepCell, type CellGrid, type CellSource, type PieceTable, type Window } from './cells';
 import { ObstacleCache } from './obstacle-cache';
 
 const SITE_ROAD_REACH = roadClassWidth('road');
@@ -354,8 +354,33 @@ export function navLayer(terrain: Terrain, obstacles: Obstacle[], radius: number
   }
   const layer = timed('nav-layer', () => newLayer(e, terrain, statics, radius));
   e.layers.set(key, layer);
-  if (e.layers.size > LAYERS_KEPT) e.layers.delete(e.layers.keys().next().value!);
+  if (e.layers.size > LAYERS_KEPT) dropLayer(e, e.layers.keys().next().value!);
   return layer;
+}
+
+function dropLayer(e: TerrainEntry, key: string): void {
+  const layer = e.layers.get(key);
+  if (!layer) throw new Error(`No route layer ${key} to drop`);
+  e.layers.delete(key);
+  retireLayer(layer);
+}
+
+function retireLayer(layer: NavLayer): void {
+  retireCells(layer.cells);
+  layer.blocked.release();
+  layer.marks.release();
+  climbAnswers.delete(layer);
+}
+
+export function isRetired(layer: NavLayer): boolean {
+  return layer.cells.retired;
+}
+
+export function dropTerrainNav(t: Terrain): void {
+  const e = terrains.get(t);
+  if (!e) return;
+  for (const key of [...e.layers.keys()]) dropLayer(e, key);
+  terrains.delete(t);
 }
 
 const LAYERS_KEPT = 16;
@@ -365,8 +390,8 @@ function newLayer(e: TerrainEntry, terrain: Terrain, statics: StaticSet, radius:
   const nav = e.nav;
   const grid = newGrid(nav.n, SIDE, COARSE);
   const blocked = bytePages(nav.n);
-  const layer: NavLayer = { ...nav, id: nextLayerId++, radius, blocked, marks: bytePages(nav.n), grid, statics, cells: { grid, blocked, slowOf: () => 0, fill: () => {} } };
-  layer.cells = { grid, blocked, slowOf: (x, y) => markedSlow(layer, x, y), fill: (cell) => fillCell(layer, cell) };
+  const layer: NavLayer = { ...nav, id: nextLayerId++, radius, blocked, marks: bytePages(nav.n), grid, statics, cells: { grid, blocked, slowOf: () => 0, fill: () => {}, retired: false } };
+  layer.cells = { grid, blocked, slowOf: (x, y) => markedSlow(layer, x, y), fill: (cell) => fillCell(layer, cell), retired: false };
   const baked = e.summary?.pieces.get(radius);
   if (!baked) {
     buildPieces(layer.cells, Array.from({ length: grid.m * grid.m }, (_, cell) => cell));
@@ -576,7 +601,7 @@ export function bakeRouteSummary(map: BakedMap, obstacles: Obstacle[], radii: nu
   const parts: ArrayBufferView[] = [cellKeys(e, plain, staticSet(obstacles, plain))];
   for (const radius of radii) {
     const table = pieceTable(navLayer(plain, obstacles, radius).grid);
-    e.layers.clear();
+    for (const key of [...e.layers.keys()]) dropLayer(e, key);
     parts.push(Uint32Array.of(table.a.length, table.tri.length), table.counts, table.a, table.b, table.ra, table.rb, table.x, table.y, table.tri);
   }
   const header = new TextEncoder().encode(JSON.stringify(summaryHeader(plain, map.hash, radii)));

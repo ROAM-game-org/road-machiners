@@ -3,8 +3,8 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { initPhysics } from './drive';
 import { driveSnapshotOf, SentObstacles, startTurnWorker, type IdleFailure, type TurnResponse } from './turn';
 import { resetPerf } from '../perf';
-import { emptyWorld } from '../sim/testkit';
-import { buildCellsAround } from '../sim/nav/layer';
+import { emptyWorld, flatTerrain } from '../sim/testkit';
+import { buildCellsAround, navBytes } from '../sim/nav/layer';
 import { campWarmSteps } from '../sim/camp-warm';
 
 vi.mock('../sim/nav/layer', async (actual) => {
@@ -20,6 +20,8 @@ vi.mock('../sim/terrain', async (actual) => {
   const terrain = await actual<typeof import('../sim/terrain')>();
   return { ...terrain, unpackTerrain: vi.fn(terrain.unpackTerrain) };
 });
+
+const SMALL_SIDE = 64;
 
 type Answer = Extract<TurnResponse, { turn: unknown }>;
 
@@ -51,6 +53,11 @@ function turnWorker() {
       expect(posted.splice(0)).toEqual([{ terrainReady: true }]);
     },
     ask: (id: number) => worker.onmessage({ data: request(id) }),
+    sendTerrain: (next: typeof terrain) => {
+      vi.mocked(unpackTerrain).mockReturnValueOnce(next);
+      return worker.onmessage({ data: { kind: 'terrain', terrain: packTerrain(next) } });
+    },
+    terrain,
   };
 }
 
@@ -111,4 +118,19 @@ it('posts a failure of a camp warm step once, skips the steps after it and still
   const answers = posted.filter((message): message is Answer => 'turn' in message);
   expect(answers.map((answer) => answer.id)).toEqual([1, 2]);
   expect(Object.keys(answers[1].idle ?? {})).toEqual(expect.arrayContaining(['idle', 'camp-warm']));
+});
+
+it('stops the idle work of the old terrain when a new terrain arrives and drops its route layers', async () => {
+  vi.mocked(buildCellsAround).mockClear();
+  const worker = turnWorker();
+  await worker.start();
+  await worker.ask(1);
+  expect(navBytes(worker.terrain)).toBeGreaterThan(0);
+  const next = flatTerrain(SMALL_SIDE);
+  expect(next).not.toBe(worker.terrain);
+  await worker.sendTerrain(next);
+  await idleWorkRuns();
+  expect(navBytes(worker.terrain)).toBe(0);
+  expect(buildCellsAround).not.toHaveBeenCalled();
+  expect(idleFailures()).toEqual([]);
 });

@@ -24,7 +24,7 @@ export type CellGrid = {
   portals: Portals;
 };
 
-export type CellSource = { grid: CellGrid; blocked: CellPages<Uint8Array>; slowOf: (x: number, y: number) => number; fill: (cell: number) => void };
+export type CellSource = { grid: CellGrid; blocked: CellPages<Uint8Array>; slowOf: (x: number, y: number) => number; fill: (cell: number) => void; retired: boolean };
 
 const KEY_STRIDE = 4096;
 const PAIR_STRIDE = 2 ** 24;
@@ -91,16 +91,29 @@ const pendingCells = new WeakMap<CellGrid, Map<number, Iterator<void>>>();
 
 export function ensureCell(src: CellSource, cell: number): void {
   if (src.grid.built[cell] === 1) return;
+  if (src.retired) retiredRead(cell);
   const steps = cellSteps(src, cell);
   while (!steps.next().done);
 }
 
 export function stepCell(src: CellSource, cell: number, until: number): boolean {
   if (src.grid.built[cell] === 1) return true;
+  if (src.retired) retiredRead(cell);
   const steps = cellSteps(src, cell);
   do if (steps.next().done) return true;
   while (performance.now() < until);
   return false;
+}
+
+function retiredRead(cell: number): never {
+  throw new Error(`Route cell ${cell} was read from a retired route layer`);
+}
+
+export function retireCells(src: CellSource): void {
+  pendingCells.delete(src.grid);
+  src.grid.local.release();
+  src.grid.built.fill(0);
+  src.retired = true;
 }
 
 export function finishPendingCells(src: CellSource): void {
