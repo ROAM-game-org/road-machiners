@@ -177,8 +177,8 @@ const POOL_PICTURE_BYTES = 4 * MIB;
 const DECODED_BYTES_PER_SECOND = 48000 * 2 * 4;
 export const LONGEST_MUSIC_TRACK_S = 92;
 
-export const NAV_CACHE_BYTES = 48 * MIB;
-export const NAV_REQUEST_BYTES = 16 * MIB;
+export const NAV_CACHE_BYTES = 64 * MIB;
+export const NAV_REQUEST_BYTES = 20 * MIB;
 export const NAV_GROUND_BYTES_PER_TILE = 31;
 
 export const MEMORY_SHARES: Record<string, MemoryShare> = {

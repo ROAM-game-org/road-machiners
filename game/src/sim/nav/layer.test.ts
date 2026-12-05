@@ -431,17 +431,20 @@ describe('the route cache budget', () => {
     return w;
   }
 
-  it('retires the least recently used layer first, keeps the one in use and ends at or under the budget', () => {
+  it('lets go of the shared slow pages first, then the least recently used layer, and ends at or under the budget', () => {
     const w = warmedWorld();
     const [oldest, middle, newest] = RADII.map((radius) => navLayer(w.terrain, w.obstacles, radius));
     navLayer(w.terrain, w.obstacles, RADII[0]);
-    const budget = droppableNavBytes(w.terrain) - 1;
+    const nav = terrainNav(w.terrain);
+    const shared = nav.slow.bytes() + [...nav.climbBlocks.values()].reduce((sum, counts) => sum + counts.byteLength, 0);
+    const budget = droppableNavBytes(w.terrain) - shared - 1;
     trimNav(w.terrain, budget);
+    expect(nav.slow.bytes()).toBe(0);
     expect([oldest, middle, newest].map(isRetired)).toEqual([false, true, false]);
     expect(droppableNavBytes(w.terrain)).toBeLessThanOrEqual(budget);
   });
 
-  it('keeps the only layer left and lets go of the shared slow pages and climb counts instead', () => {
+  it('keeps the only layer left, lets go of the shared slow pages and climb counts and routes the same after', () => {
     const w = warmedWorld();
     const kept = navLayer(w.terrain, w.obstacles, RADII[2]);
     climbTaste(null, terrainNav(w.terrain), 0.2);

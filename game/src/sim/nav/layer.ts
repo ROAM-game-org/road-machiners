@@ -378,10 +378,10 @@ export function isRetired(layer: NavLayer): boolean {
 export function trimNav(t: Terrain, budget: number): void {
   const e = terrains.get(t);
   if (!e) return;
-  while (e.layers.size > 1 && droppableBytes(e) > budget) dropLayer(e, e.layers.keys().next().value!);
   if (droppableBytes(e) <= budget) return;
   e.nav.slow.release();
   e.nav.climbBlocks.clear();
+  while (e.layers.size > 1 && droppableBytes(e) > budget) dropLayer(e, e.layers.keys().next().value!);
 }
 
 export function hasNavRoom(t: Terrain, budget: number): boolean {
