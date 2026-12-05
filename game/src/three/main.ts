@@ -47,7 +47,7 @@ import { mountLookMenu } from './render/inkMenu';
 import { SoundSettings } from '../ui/sound';
 import { RadioPanel, RadioStation } from '../ui/radio';
 import { bootStep, installCrashScreen, keepRunningOnErrors, noteError, onBootStopped, onEveryError, onReport, reloadPage, reportError } from './crash';
-import { beat, BEAT_MS, clearMark, type DeviceReader, type HeapReader, markPlaying, markStep, markWaiting, pageMemory, startUnfinished, takeUnfinished, unfinishedReport, watchBootEnd } from './boot-marker';
+import { beat, BEAT_MS, clearMark, type DeviceReader, type HeapReader, markPlaying, markStep, markWaiting, pageMemory, startUnfinished, takeUnfinished, unfinishedReport, wasDiscarded, watchBootEnd } from './boot-marker';
 import { AssetUnreachable } from '../fetch-asset';
 import { ErrorReporter, gameContext } from './error-report';
 import { Game } from './game';
@@ -317,7 +317,7 @@ const boot = BootScreen.adopt(() => void flushSaves().then(reloadPage, reportErr
 const uiFonts = fontsReady(language.current() === 'ru' ? 'ru' : 'en');
 const reporter = ERROR_REPORT_URL && !benchMode ? new ErrorReporter(ERROR_REPORT_URL, gameContext) : null;
 if (reporter) onReport((err) => void reporter.report(err));
-if (unfinishedBoot) noteError(unfinishedReport(unfinishedBoot, Date.now()));
+if (unfinishedBoot) noteError(unfinishedReport(unfinishedBoot, Date.now(), wasDiscarded(document)));
 const surface = openWebGL(document.createElement('canvas'), gameGl(contextAntialias() === 'on'));
 const gpu = new GpuContext(surface.canvas, surface.context, reportError);
 const mixer = new Mixer(MIX);

@@ -21,6 +21,7 @@ export interface UnfinishedBoot {
   beatAt?: number;
   memory?: HeapMemory;
   deviceGb?: number;
+  gapMs?: number;
 }
 
 export interface HeapMemory {
@@ -47,21 +48,55 @@ function blamed(unfinished: UnfinishedBoot): Blame {
   return { step: unfinished.step, startedAt: unfinished.startedAt };
 }
 
-export class BootUnfinished extends Error {
-  constructor(readonly unfinished: UnfinishedBoot, now: number) {
-    const blame = blamed(unfinished);
-    const message = [`The last start of ${unfinished.version} did not finish. It died in the step: ${blame.step}, started from: ${unfinished.request}`, endingOf(unfinished, blame, now)].filter(Boolean).join('. ');
-    super([message, lateMark(blame), answeredLine(unfinished, now), memoryLine(unfinished)].filter(Boolean).join(' '));
-    this.name = 'BootUnfinished';
+export type DeathKind = 'discarded' | 'left' | 'died';
+
+export function deathKindOf(mark: UnfinishedBoot, discarded: boolean): DeathKind {
+  if (discarded) return 'discarded';
+  return mark.ended ? 'left' : 'died';
+}
+
+export function wasDiscarded(doc: object): boolean {
+  return 'wasDiscarded' in doc && doc.wasDiscarded === true;
+}
+
+export function stepToken(mark: Pick<UnfinishedBoot, 'phase' | 'request'>, step: string): string {
+  const words = (text: string) => text.trim().split(/\s+/).join('-') || 'none';
+  return [mark.phase === 'play' ? 'play' : 'boot', words(mark.request), words(step)].join('/');
+}
+
+function details(mark: UnfinishedBoot, now: number): (string | null)[] {
+  return [answeredLine(mark, now), gapLine(mark), memoryLine(mark)];
+}
+
+function sentences(parts: (string | null)[]): string {
+  return parts.filter(Boolean).join(' ');
+}
+
+function nextStartLine(startedAt: number | undefined, now: number): string | null {
+  return startedAt === undefined ? null : `The next start came ${secondsBetween(startedAt, now)} s after the step began.`;
+}
+
+export class PageDied extends Error {
+  constructor(readonly mark: UnfinishedBoot, now: number) {
+    const blame = blamed(mark);
+    super(sentences([`The page of ${mark.version} died in ${stepToken(mark, blame.step)} with no unload.`, nextStartLine(blame.startedAt, now), ...details(mark, now)]));
+    this.name = 'PageDied';
   }
 }
 
-export class AfterBootDied extends Error {
+export class StartLeft extends Error {
   constructor(readonly mark: UnfinishedBoot, now: number) {
-    const died = `The game of ${mark.version} died after its start finished, in the step: ${mark.step}, started from: ${mark.request}.`;
-    const gap = mark.startedAt === undefined ? null : `The page stopped with no unload; the next start came ${secondsBetween(mark.startedAt, now)} s after the step began.`;
-    super([died, gap, answeredLine(mark, now), memoryLine(mark)].filter(Boolean).join(' '));
-    this.name = 'AfterBootDied';
+    const blame = blamed(mark);
+    super(sentences([`The start of ${mark.version} was left in ${stepToken(mark, blame.step)}.`, endingOf(mark, blame, now), lateMark(mark, blame), ...details(mark, now)]));
+    this.name = 'StartLeft';
+  }
+}
+
+export class PageDiscarded extends Error {
+  constructor(readonly mark: UnfinishedBoot, now: number) {
+    const blame = blamed(mark);
+    super(sentences([`The browser discarded the page of ${mark.version} in ${stepToken(mark, blame.step)}.`, nextStartLine(blame.startedAt, now), ...details(mark, now)]));
+    this.name = 'PageDiscarded';
   }
 }
 
@@ -71,22 +106,25 @@ function answeredLine(mark: UnfinishedBoot, now: number): string | null {
   return `The page last answered ${secondsBetween(mark.beatAt, stoppedAt)} s before it stopped.`;
 }
 
+function gapLine({ gapMs }: UnfinishedBoot): string | null {
+  return gapMs === undefined ? null : `The longest gap between two answers was ${secondsBetween(0, gapMs)} s.`;
+}
+
 function memoryLine({ memory, deviceGb }: UnfinishedBoot): string | null {
   const parts = [memory && `${memory.usedMb} of ${memory.limitMb} MB`, deviceGb !== undefined && `device ${deviceGb} GB`].filter(Boolean);
   return parts.length ? `Memory: ${parts.join(', ')}.` : null;
 }
 
-function lateMark(blame: Blame): string | null {
-  return blame.after === undefined ? null : `The page took the leave only after the next step, ${blame.after}, was marked.`;
+function lateMark(mark: UnfinishedBoot, blame: Blame): string | null {
+  return blame.after === undefined ? null : `The page took the leave only after the next step, ${stepToken(mark, blame.after)}, was marked.`;
 }
 
-function endingOf(unfinished: UnfinishedBoot, blame: Blame, now: number): string | null {
-  const { startedAt } = blame;
-  const { ended, endedAt } = unfinished;
-  if (startedAt === undefined) return null;
-  if (ended === 'left') return `The page was closed or reloaded ${secondsBetween(startedAt, endedAt ?? now)} s into the step.`;
-  if (ended === 'hidden') return `The page was hidden ${secondsBetween(startedAt, endedAt ?? now)} s into the step and never came back to finish it.`;
-  return `The page stopped with no unload; the next start came ${secondsBetween(startedAt, now)} s after the step began.`;
+const ENDING_TOKENS: Record<BootEnding, string> = { left: 'page-hide', hidden: 'tab-hidden' };
+
+function endingOf(mark: UnfinishedBoot, blame: Blame, now: number): string | null {
+  if (!mark.ended) return null;
+  const into = blame.startedAt === undefined ? '' : ` ${secondsBetween(blame.startedAt, mark.endedAt ?? now)} s into the step`;
+  return `It ended with ${ENDING_TOKENS[mark.ended]}${into} and never finished.`;
 }
 
 function secondsBetween(from: number, to: number): number {
@@ -132,6 +170,7 @@ const MARK_FIELDS: Record<string, (value: unknown) => boolean> = {
   beatAt: (value) => optional(value, 'number'),
   memory: (value) => value === undefined || isHeapMemory(value),
   deviceGb: (value) => optional(value, 'number'),
+  gapMs: (value) => optional(value, 'number'),
 };
 
 function isHeapMemory(value: unknown): value is HeapMemory {
@@ -175,17 +214,23 @@ function carried(mark: Mark | null): Pick<UnfinishedBoot, 'phase' | 'memory' | '
   return { ...(phase && { phase }), ...(memory && { memory }), ...(deviceGb !== undefined && { deviceGb }) };
 }
 
+function gapUntil(mark: Mark | null, now: number): number {
+  if (typeof mark !== 'object' || mark === null) return 0;
+  const since = mark.beatAt === undefined ? 0 : Math.max(0, now - mark.beatAt);
+  return Math.max(mark.gapMs ?? 0, since);
+}
+
 export function markStep(session: Storage, base: string, step: string, request: string, version: string, now: number, nextTask: (run: () => void) => void): void {
   const stored = read(session, base);
   const previous = previousOf(stored);
-  store(session, base, { step, request, version, startedAt: now, beatAt: now, settled: false, ...(previous && { previous }), ...carried(stored) });
+  store(session, base, { step, request, version, startedAt: now, beatAt: now, gapMs: gapUntil(stored, now), settled: false, ...(previous && { previous }), ...carried(stored) });
   nextTask(() => settle(session, base, step, now));
 }
 
 export function beat(session: Storage, base: string, now: number, memory: PageMemory): void {
   const mark = read(session, base);
   if (typeof mark !== 'object' || mark === null || mark.ended) return;
-  store(session, base, { ...mark, beatAt: now, ...memory });
+  store(session, base, { ...mark, beatAt: now, gapMs: gapUntil(mark, now), ...memory });
 }
 
 export type HeapReader = { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } };
@@ -226,8 +271,10 @@ export function startUnfinished(unfinished: UnfinishedBoot | null): boolean {
   return unfinished !== null && unfinished.phase !== 'play';
 }
 
-export function unfinishedReport(unfinished: UnfinishedBoot, now: number): Error {
-  return unfinished.phase === 'play' ? new AfterBootDied(unfinished, now) : new BootUnfinished(unfinished, now);
+const REPORTS: Record<DeathKind, new (mark: UnfinishedBoot, now: number) => Error> = { discarded: PageDiscarded, left: StartLeft, died: PageDied };
+
+export function unfinishedReport(unfinished: UnfinishedBoot, now: number, discarded: boolean): Error {
+  return new REPORTS[deathKindOf(unfinished, discarded)](unfinished, now);
 }
 
 export function watchBootEnd(page: EventTarget, doc: EventTarget & { visibilityState: string }, session: Storage, base: string, now: () => number): void {
