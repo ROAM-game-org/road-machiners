@@ -22,7 +22,7 @@ import { runNow, type Piece } from "./stepped";
 import { drawGround, drawnGroundPieces, landUniforms, readGroundCache, writeGroundCache, type DrawnGround, type GroundCacheUniforms } from "./groundShader";
 import { NIGHT_POOLS } from "./lightPools";
 import type { RenderScope } from "./scope";
-import { ownTexture } from './upload-once';
+import { uploadOnce } from './upload-once';
 import { finishSteps, streamKind } from '../../perf';
 
 const S = PHYSICS.metersPerTile;
@@ -36,12 +36,12 @@ export function groundSide(size: number): number {
   return Math.round(GROUND_PIXELS_PER_TILE * (size + 2 * TERRAIN_MARGIN));
 }
 
-function mapCanvas(w: World, side: number): PaintCanvas {
+function mapCanvas(mapSize: number, side: number): PaintCanvas {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = side;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("Could not get terrain canvas context");
-  return paintCanvasOn(ctx, side, w.size);
+  return paintCanvasOn(ctx, side, mapSize);
 }
 
 const groundTextures = new WeakMap<Terrain, THREE.Texture>();
@@ -57,18 +57,29 @@ export function groundTexture(w: World): THREE.Texture {
 
 function paintTexture(w: World): THREE.Texture {
   const side = groundSide(w.size);
-  const baked = takeBakedPixels(w.terrain);
-  const texture = baked ? bakedTexture(baked, side) : new THREE.CanvasTexture(paintedGroundCanvas(w, side));
+  const terrain = w.terrain;
+  const baked = takeBakedPixels(terrain);
+  const texture = baked ? bakedTexture(baked, side) : new THREE.CanvasTexture(paintedGroundCanvas(terrain, side));
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.flipY = false;
   texture.magFilter = THREE.NearestFilter;
-  return ownTexture(texture, 'ground.baked');
+  const refill = baked ? () => paintedGroundPixels(terrain, side) : () => paintedGroundCanvas(terrain, side);
+  return uploadOnce(texture, 'ground.baked', refill);
 }
 
-function paintedGroundCanvas(w: World, side: number): HTMLCanvasElement {
-  const c = mapCanvas(w, side);
-  paintGroundCanvas(c, w.terrain);
-  return c.ctx.canvas as HTMLCanvasElement;
+function paintedGround(terrain: Terrain, side: number): PaintCanvas {
+  const c = mapCanvas(terrain.size, side);
+  paintGroundCanvas(c, terrain);
+  return c;
+}
+
+function paintedGroundCanvas(terrain: Terrain, side: number): HTMLCanvasElement {
+  return paintedGround(terrain, side).ctx.canvas as HTMLCanvasElement;
+}
+
+function paintedGroundPixels(terrain: Terrain, side: number): { data: Uint8Array; width: number; height: number } {
+  const pixels = paintedGround(terrain, side).ctx.getImageData(0, 0, side, side).data;
+  return { data: new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), width: side, height: side };
 }
 
 function bakedTexture(pixels: Uint8ClampedArray, side: number): THREE.DataTexture {
@@ -82,12 +93,18 @@ function bakedTexture(pixels: Uint8ClampedArray, side: number): THREE.DataTextur
 
 function landformTexture(w: World): THREE.CanvasTexture | null {
   if (!atlasOf(w.terrain).landforms) return null;
-  const c = mapCanvas(w, groundSide(w.size));
-  paintLandformCanvas(c, w.terrain);
-  const texture = new THREE.CanvasTexture(c.ctx.canvas);
+  const terrain = w.terrain;
+  const side = groundSide(w.size);
+  const texture = new THREE.CanvasTexture(landformCanvas(terrain, side));
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.flipY = false;
-  return ownTexture(texture, 'ground.landform');
+  return uploadOnce(texture, 'ground.landform', () => landformCanvas(terrain, side));
+}
+
+function landformCanvas(terrain: Terrain, side: number): HTMLCanvasElement {
+  const c = mapCanvas(terrain.size, side);
+  paintLandformCanvas(c, terrain);
+  return c.ctx.canvas as HTMLCanvasElement;
 }
 
 export function groundUvPerMeter(size: number): number {
@@ -172,7 +189,7 @@ export function cachedGround(w: World, writes: DrawnGround, cache: GroundCacheUn
 }
 
 export function drawnGroundSteps(w: World): Generator<Piece, DrawnGround> {
-  return drawnGroundPieces(() => mapCanvas(w, TEXTURE_SIDE), w.terrain, hollowSitesFor(w), () => landformTexture(w), modeRules(w).roadEdgeLine);
+  return drawnGroundPieces(() => mapCanvas(w.size, TEXTURE_SIDE), w.terrain, hollowSitesFor(w), () => landformTexture(w), modeRules(w).roadEdgeLine);
 }
 
 export function drawnGroundOf(w: World): DrawnGround {

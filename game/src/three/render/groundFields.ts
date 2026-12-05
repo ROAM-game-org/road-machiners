@@ -16,7 +16,7 @@ import type { Terrain } from "../../sim/terrain";
 import { fieldTurns } from "./groundFieldTurns";
 import { sliced } from "./stepped";
 import { finishSteps } from "../../perf";
-import { ownTexture } from './upload-once';
+import { keepUntil, ownTexture, releaseCopy, uploadOnce } from './upload-once';
 import { SURROUND_CELL_TILES, surroundTexture } from "./groundSurround";
 
 const S = PHYSICS.metersPerTile;
@@ -38,18 +38,17 @@ const BLOCK_ROWS_PER_TASK = 32;
 
 export function* groundFieldPieces(newMask: () => PaintCanvas, t: Terrain, shelters: readonly Site[]) {
   yield "painting the road mask";
-  const mask = newMask();
-  paintRoadMask(mask, atlasOf(t), roadHoles(t));
-  const roadMask = ownTexture(maskTexture(mask), 'ground.roadMask');
+  const mask = paintedMask(newMask, t);
+  const roadMask = uploadOnce(maskTexture(mask), 'ground.roadMask', () => paintedMask(newMask, t).ctx.canvas);
   const pixel = S / mask.res / PIXEL_SPLIT;
   yield "building the ground tiles";
   const { tiles, materials } = tilesOf(t);
   yield "blending the ground surround";
-  const surround = ownTexture(surroundTexture(materials, t.size), 'ground.surround');
+  const surround = uploadOnce(surroundTexture(materials, t.size), 'ground.surround', () => surroundTexture(materialsOf(t), t.size).image);
   yield "building the road field";
   yield* sliced(roadBakeSteps(t));
-  const roadField = ownTexture(roadFieldTexture(t), 'ground.roadField');
-  const roadWear = ownTexture(yield* sliced(wearTextureSteps(mask, t)), 'ground.roadWear');
+  const roadField = uploadOnce(roadFieldTexture(t), 'ground.roadField', () => roadFieldTexture(t).image);
+  const roadWear = uploadOnce(yield* sliced(wearTextureSteps(mask, t)), 'ground.roadWear', () => finishSteps(wearTextureSteps(paintedMask(newMask, t), t)).image);
   const uniforms = {
     roadMask: { value: roadMask },
     roadDetail: { value: ownTexture(imageTexture(paintRoadDetail(), THREE.NearestFilter, THREE.SRGBColorSpace), 'ground.roadDetail') },
@@ -76,10 +75,19 @@ export function* groundFieldPieces(newMask: () => PaintCanvas, t: Terrain, shelt
 
 const MATERIAL_OF_LOOK = Uint8Array.from(LOOK_NAMES, groundMaterialIndex);
 
+function paintedMask(newMask: () => PaintCanvas, t: Terrain): PaintCanvas {
+  const mask = newMask();
+  paintRoadMask(mask, atlasOf(t), roadHoles(t));
+  return mask;
+}
+
+function materialsOf(t: Terrain): Uint8Array {
+  return Uint8Array.from(shownLooks(t), (code) => MATERIAL_OF_LOOK[code]);
+}
+
 function tilesOf(t: Terrain): { tiles: ReturnType<typeof tileTexture>; materials: Uint8Array } {
-  const shown = shownLooks(t);
-  const materials = Uint8Array.from(shown, (code) => MATERIAL_OF_LOOK[code]);
-  return { tiles: tileTexture(t, shown, materials), materials };
+  const materials = materialsOf(t);
+  return { tiles: tileTexture(t, materials), materials };
 }
 
 function roadHoles(t: Terrain): RoadHole[] {
@@ -89,9 +97,9 @@ function roadHoles(t: Terrain): RoadHole[] {
   return windowCraters(key.seed, key.window).map((c) => ({ pos: fromRoad(key.seed, key.window, c.at.n, c.at.u), radius: Math.max(inset, c.radius - inset) }));
 }
 
-function tileTexture(t: Terrain, shown: Uint8Array, materials: Uint8Array): { texture: THREE.DataArrayTexture; ready: { value: boolean }; filled: Promise<void> } {
-  const layer = t.size * t.size * 4;
-  const data = new Uint8Array(layer * TILE_LAYERS);
+function tileData(t: Terrain, materials: Uint8Array): Uint8Array {
+  const shown = shownLooks(t);
+  const data = new Uint8Array(t.size * t.size * 4 * TILE_LAYERS);
   const look = groundLooks(t);
   const glass = glassOf(t);
   const turns = fieldTurns(shown, t.size);
@@ -101,7 +109,24 @@ function tileTexture(t: Terrain, shown: Uint8Array, materials: Uint8Array): { te
     data[tile * 4 + TILE_GLASS] = glass[tile];
     data[tile * 4 + TILE_FIELD_TURN] = turns[tile];
   }
-  const texture = ownTexture(linear(new THREE.DataArrayTexture(data, t.size, t.size, TILE_LAYERS)), 'ground.tiles');
+  return data;
+}
+
+function blockWriterOn(materials: Uint8Array, side: number, data: Uint8Array): (fromRow: number, toRow: number) => void {
+  const layer = side * side * 4;
+  return blockWriter(materials, side, data.subarray(layer * TILE_LAYER.blockLead, layer * TILE_LAYER.blockRest), data.subarray(layer * TILE_LAYER.blockRest));
+}
+
+function filledTileImage(t: Terrain): { data: Uint8Array; width: number; height: number; depth: number } {
+  const materials = materialsOf(t);
+  const data = tileData(t, materials);
+  blockWriterOn(materials, t.size, data)(0, t.size);
+  return { data, width: t.size, height: t.size, depth: TILE_LAYERS };
+}
+
+function tileTexture(t: Terrain, materials: Uint8Array): { texture: THREE.DataArrayTexture; ready: { value: boolean }; filled: Promise<void> } {
+  const data = tileData(t, materials);
+  const texture = keepUntil(uploadOnce(linear(new THREE.DataArrayTexture(data, t.size, t.size, TILE_LAYERS)), 'ground.tiles', () => filledTileImage(t)));
   const ready = { value: false };
   const filled = fillBlocksLater(materials, t.size, texture, ready);
   filled.catch(() => undefined);
@@ -109,9 +134,7 @@ function tileTexture(t: Terrain, shown: Uint8Array, materials: Uint8Array): { te
 }
 
 function fillBlocksLater(materials: Uint8Array, side: number, texture: THREE.DataArrayTexture, ready: { value: boolean }): Promise<void> {
-  const layer = side * side * 4;
-  const data = texture.image.data as Uint8Array;
-  const write = blockWriter(materials, side, data.subarray(layer * TILE_LAYER.blockLead, layer * TILE_LAYER.blockRest), data.subarray(layer * TILE_LAYER.blockRest));
+  const write = blockWriterOn(materials, side, texture.image.data as Uint8Array);
   let row = 0;
   return new Promise((resolve, reject) => {
     const step = (): void => {
@@ -123,6 +146,7 @@ function fillBlocksLater(materials: Uint8Array, side: number, texture: THREE.Dat
         texture.addLayerUpdate(TILE_LAYER.blockLead);
         texture.addLayerUpdate(TILE_LAYER.blockRest);
         texture.needsUpdate = true;
+        releaseCopy(texture);
         ready.value = true;
         resolve();
       } catch (error) {

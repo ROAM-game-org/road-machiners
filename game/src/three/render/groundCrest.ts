@@ -3,7 +3,7 @@ import type { Terrain } from "../../sim/terrain";
 import { TUNING } from "./inkTuning";
 import { groundLandformSteps, halfFloatSteps, type GroundLandform } from "./groundLandform";
 import { finishSteps } from "../../perf";
-import { ownTexture } from './upload-once';
+import { uploadOnce } from './upload-once';
 import { sliced, type Piece } from "./stepped";
 
 const CREST_REACH_TILES = 4;
@@ -376,18 +376,23 @@ export class GroundCrest {
     finishSteps(this.buildSteps());
   }
 
-  *buildSteps(): Generator<void, void> {
-    const fold = TUNING.crestFold.value;
+  private *halfFieldSteps(fold: number): Generator<void, Uint16Array> {
     const lines = yield* crestLineSteps(this.form, this.corners, this.side, this.metersPerTile, { ...CREST_SHAPE, leastFoldMeters: fold });
     yield;
     const field = yield* crestFieldSteps(lines, this.side, this.metersPerTile);
-    const half = yield* halfFloatSteps(field);
+    return yield* halfFloatSteps(field);
+  }
+
+  *buildSteps(): Generator<void, void> {
+    const fold = TUNING.crestFold.value;
+    const half = yield* this.halfFieldSteps(fold);
     const texture = new THREE.DataTexture(half, this.side, this.side, THREE.RGBAFormat, THREE.HalfFloatType);
     texture.magFilter = THREE.NearestFilter;
     texture.minFilter = THREE.NearestFilter;
     texture.needsUpdate = true;
     this.uniforms.groundCrest.value.dispose();
-    this.uniforms.groundCrest.value = ownTexture(texture, 'ground.crest');
+    const refill = () => ({ data: finishSteps(this.halfFieldSteps(fold)), width: this.side, height: this.side });
+    this.uniforms.groundCrest.value = uploadOnce(texture, 'ground.crest', refill);
     this.uniforms.groundCrestReady.value = 1;
     this.built = fold;
     this.pending = false;

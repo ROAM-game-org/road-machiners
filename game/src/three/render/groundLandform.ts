@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { holdArray, ownTexture } from './upload-once';
+import { finishSteps } from '../../perf';
+import { holdArray, uploadOnce } from './upload-once';
 import { blurredHeights } from "../../sim/surface";
 
 export const LANDFORM_BLUR_TILES = 1.5;
@@ -38,14 +39,20 @@ export function* halfFloatSteps(values: Float32Array): Generator<void, Uint16Arr
   return half;
 }
 
-export function* groundLandformSteps(heights: ArrayLike<number>, side: number, metersPerTile: number): Generator<void, GroundLandform> {
-  const form = blurredHeights(heights, side, LANDFORM_BLUR_TILES);
-  yield;
+function* halfSlopeSteps(heights: ArrayLike<number>, side: number, metersPerTile: number): Generator<void, Uint16Array> {
   const detail = blurredHeights(heights, side, LANDFORM_DETAIL_BLUR_TILES);
   yield;
   const slopes = landformSlopes(detail, side, metersPerTile);
   yield;
-  return new GroundLandform(form, detail, yield* halfFloatSteps(slopes), { side, metersPerTile });
+  return yield* halfFloatSteps(slopes);
+}
+
+export function* groundLandformSteps(heights: ArrayLike<number>, side: number, metersPerTile: number): Generator<void, GroundLandform> {
+  const form = blurredHeights(heights, side, LANDFORM_BLUR_TILES);
+  yield;
+  const halfSlopes = yield* halfSlopeSteps(heights, side, metersPerTile);
+  const refill = () => ({ data: finishSteps(halfSlopeSteps(heights, side, metersPerTile)), width: side, height: side });
+  return new GroundLandform(form, halfSlopes, { side, metersPerTile }, refill);
 }
 
 export class GroundLandform {
@@ -53,18 +60,17 @@ export class GroundLandform {
 
   constructor(
     readonly form: Float32Array,
-    readonly detail: Float32Array,
     halfSlopes: Uint16Array,
     grid: { side: number; metersPerTile: number },
+    refill: () => object,
   ) {
-    holdArray('ground.landformFields', form);
-    holdArray('ground.landformFields', detail);
+    holdArray('ground.landformForm', form);
     const texture = new THREE.DataTexture(halfSlopes, grid.side, grid.side, THREE.RGFormat, THREE.HalfFloatType);
     texture.magFilter = THREE.LinearFilter;
     texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     this.uniforms = {
-      groundLandform: { value: ownTexture(texture, 'ground.halfslopes') },
+      groundLandform: { value: uploadOnce(texture, 'ground.halfslopes', refill) },
       groundLandformSide: { value: grid.side },
       groundLandformTileMeters: { value: grid.metersPerTile },
     };
