@@ -159,6 +159,7 @@ export type ShareTerm = { per: ShareUnit; bytes: number };
 export type MemoryShare = ShareTerm & { category: MemoryCategory; also?: readonly ShareTerm[]; from: SessionMark; to: SessionMark | 'end' };
 
 const MIB = 1024 * 1024;
+const PORTRAIT_TARGETS_BYTES = 11 * MIB;
 const BLOCK_TILE_LAYERS = 3;
 export const SPOT_SHADOW_MAPS = 6;
 const SPOT_SHADOW_SIDE = 1024;
@@ -178,9 +179,9 @@ export const LONGEST_MUSIC_TRACK_S = 92;
 
 export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'gpu.canvas': { category: 'gpu', per: 'samplePixel', bytes: 36 / CANVAS_SAMPLES, from: 'loading physics and models', to: 'end' },
-  'gpu.targets': { category: 'gpu', per: 'screenPixel', bytes: 17, from: 'building the renderer', to: 'end' },
-  'gpu.textures': { category: 'gpu', per: 'fixed', bytes: 25 * MIB, also: [{ per: 'screenPixel', bytes: 56 }, { per: 'shadowTexel', bytes: SHADOW_TEXEL_BYTES }, { per: 'spotShadowMap', bytes: SPOT_SHADOW_BYTES }], from: 'building the renderer', to: 'end' },
-  'gpu.buffers': { category: 'gpu', per: 'fixed', bytes: 13 * MIB, from: 'building the renderer', to: 'end' },
+  'gpu.targets': { category: 'gpu', per: 'fixed', bytes: PORTRAIT_TARGETS_BYTES, also: [{ per: 'screenPixel', bytes: 7 }, { per: 'samplePixel', bytes: 8 }], from: 'building the renderer', to: 'end' },
+  'gpu.textures': { category: 'gpu', per: 'fixed', bytes: 28 * MIB, also: [{ per: 'screenPixel', bytes: 56 }, { per: 'shadowTexel', bytes: SHADOW_TEXEL_BYTES }, { per: 'spotShadowMap', bytes: SPOT_SHADOW_BYTES }], from: 'building the renderer', to: 'end' },
+  'gpu.buffers': { category: 'gpu', per: 'fixed', bytes: 40 * MIB, from: 'building the renderer', to: 'end' },
   'ground.baked': { category: 'gpu', per: 'groundTexel', bytes: 4 * MIPPED, from: 'painting the ground texture', to: 'end' },
   'ground.roadMask': { category: 'gpu', per: 'fixed', bytes: ROAD_PICTURE_BYTES, from: 'painting the road mask', to: 'end' },
   'ground.surround': { category: 'gpu', per: 'tile', bytes: 2, from: 'blending the ground surround', to: 'end' },
@@ -215,7 +216,7 @@ export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'lights.pools.map': { category: 'arrays', per: 'fixed', bytes: 16 * MIB, from: 'building the site lights', to: 'end' },
   'lights.pools.copy': { category: 'arrays', per: 'fixed', bytes: POOL_PICTURE_BYTES, from: 'building the site lights', to: 'end' },
   'scatter.tiles': { category: 'arrays', per: 'tile', bytes: 2, from: 'placing the scatter', to: 'end' },
-  'geometry.copy': { category: 'arrays', per: 'fixed', bytes: 13 * MIB, from: 'building the scopes', to: 'end' },
+  'geometry.copy': { category: 'arrays', per: 'fixed', bytes: 44 * MIB, from: 'building the scopes', to: 'end' },
   'page.terrain': { category: 'arrays', per: 'tile', bytes: 18, from: 'running', to: 'end' },
   'phys.snapshot': { category: 'arrays', per: 'corner', bytes: 4, from: 'running', to: 'end' },
   'sound.bank': { category: 'sound', per: 'fixed', bytes: 37 * MIB, from: 'loading physics and models', to: 'end' },

@@ -6,7 +6,7 @@ import type { World } from '../../sim/types';
 import type { SightLimit } from './scope';
 import { TERRAIN_CHUNK, type TerrainChunk } from './terrain';
 import { uploadRows } from './uploads';
-import { holdArray } from '../../memory-ledger';
+import { holdArray, memory } from '../../memory-ledger';
 
 const VISIBLE = 0;
 const EXPLORED = 1;
@@ -40,6 +40,7 @@ export class FogView {
   private readonly brightOf = Float64Array.of(1, TERRAIN.fog.seen.bright, TERRAIN.fog.unseen.bright);
 
   private explored: World['player']['explored'];
+  private ownsExplored = false;
   private readonly size: number;
 
   constructor(world: World, ground: THREE.MeshLambertMaterial, private readonly limit: SightLimit, props: readonly number[]) {
@@ -54,6 +55,7 @@ export class FogView {
     greyOut(ground);
     this.show(world.player.visible, props);
     this.explored = world.player.explored;
+    this.ownsExplored = !memory.isHeld(this.explored);
     holdArray('world.explored', this.explored);
     this.known = world.player.explored.slice();
     for (const grid of [this.state, this.visible, this.dirtyCells, this.known]) holdArray('fog.grids', grid);
@@ -78,12 +80,19 @@ export class FogView {
   update(world: World, props: readonly number[]): void {
     const n = world.size;
     const explored = world.player.explored;
-    this.explored = explored;
-    holdArray('world.explored', explored);
+    this.adoptExplored(explored);
     this.show(world.player.visible, props);
     this.restateFlipped(n, explored);
     this.restateExplored(explored, n);
     this.writeDirty(n);
+  }
+
+  private adoptExplored(explored: World['player']['explored']): void {
+    if (explored === this.explored) return;
+    if (this.ownsExplored && memory.isHeld(this.explored)) memory.release(this.explored);
+    this.ownsExplored = !memory.isHeld(explored);
+    holdArray('world.explored', explored);
+    this.explored = explored;
   }
 
   private restateExplored(explored: Uint8Array, n: number): void {
@@ -97,7 +106,7 @@ export class FogView {
 
   updateSight(world: World, props: readonly number[]): void {
     const n = world.size;
-    this.explored = world.player.explored;
+    this.adoptExplored(world.player.explored);
     this.show(world.player.visible, props);
     this.restateFlipped(n, world.player.explored);
     this.writeDirty(n);

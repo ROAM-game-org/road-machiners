@@ -5,6 +5,7 @@ import { FogView } from './fog';
 import { MESH_STEPS } from '../../sim/surface';
 import { SightLimit } from './scope';
 import { TERRAIN_CHUNK, type TerrainChunk } from './terrain';
+import { memory } from '../../memory-ledger';
 
 const SIZE = 70;
 
@@ -174,5 +175,44 @@ describe('fog diff update', () => {
   it('rejects a seen-prop tile outside the map', () => {
     const view = fogOn(fogWorld([], new Uint8Array(SIZE * SIZE)), groundChunks(), new SightLimit(SIZE), []);
     expect(() => view.update(fogWorld([], new Uint8Array(SIZE * SIZE)), [SIZE * SIZE])).toThrow('outside');
+  });
+});
+
+describe('the explored grid the fog holds', () => {
+  it('lets go of the grid it held when a turn hands it a new one, so the ledger counts one grid', () => {
+    const ground = groundChunks();
+    const first = new Uint8Array(SIZE * SIZE);
+    const view = fogOn(fogWorld([], first), ground, new SightLimit(SIZE), []);
+    const second = first.slice();
+    view.update(fogWorld([], second), []);
+
+    expect([memory.isHeld(first), memory.isHeld(second)]).toEqual([false, true]);
+    memory.release(second);
+  });
+
+  it('holds one grid through a turn that shows the playback copy before the new world', () => {
+    const ground = groundChunks();
+    const first = new Uint8Array(SIZE * SIZE);
+    const view = fogOn(fogWorld([], first), ground, new SightLimit(SIZE), []);
+    const playback = first.slice();
+    const after = first.slice();
+    view.updateSight(fogWorld([], playback), []);
+    view.update(fogWorld([], after), []);
+
+    expect([first, playback, after].map((grid) => memory.isHeld(grid))).toEqual([false, false, true]);
+    memory.release(after);
+  });
+
+  it('keeps a grid it did not take, since another owner holds it', () => {
+    const ground = groundChunks();
+    const first = new Uint8Array(SIZE * SIZE);
+    memory.hold('test.explored', 'arrays', first, first.byteLength);
+    const view = fogOn(fogWorld([], first), ground, new SightLimit(SIZE), []);
+    const second = first.slice();
+    view.update(fogWorld([], second), []);
+
+    expect(memory.isHeld(first)).toBe(true);
+    memory.release(first);
+    memory.release(second);
   });
 });
