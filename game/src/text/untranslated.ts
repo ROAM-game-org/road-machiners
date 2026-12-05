@@ -111,6 +111,7 @@ export const UNTRANSLATED: readonly Untranslated[] = [
   { file: 'src/three/main.ts', text: 'loading physics and models', reason: CRASH_REPORT },
   { file: 'src/three/main.ts', text: 'loading the map', reason: CRASH_REPORT },
   { file: 'src/three/main.ts', text: 'loading the save', reason: CRASH_REPORT },
+  { file: 'src/three/main.ts', text: 'context lost', reason: CRASH_REPORT },
   { file: 'src/three/ground-off-thread.ts', text: 'reading the ground cache', reason: CRASH_REPORT },
   { file: 'src/three/ground-off-thread.ts', text: 'baking the ground', reason: CRASH_REPORT },
   { file: 'src/three/main.ts', text: 'painting the ground texture', reason: CRASH_REPORT },

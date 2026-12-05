@@ -207,7 +207,7 @@ it("gives up after the download tries with one download failure, drops its jobs 
 it("passes the memory the sim worker reports to the page ledger and holds the page terrain once", () => {
   sim.submit(job("turn", "turn"));
   const id = latest().posted[0].id;
-  latest().reply({ id, turn: {}, obstacles: { kind: "same" }, perf: {}, memory: { bytes: 3 * 1024 * 1024, top: [{ owner: "worker.nav", mb: 3 }] }, sentAt: 0 });
+  latest().reply({ id, turn: {}, obstacles: { kind: "same" }, perf: {}, memory: { bytes: 3 * 1024 * 1024, owners: [{ owner: "worker.nav", bytes: 3 * 1024 * 1024 }] }, sentAt: 0 });
   sim.submit(job("turn", "next"));
 
   expect(memory.snapshot().workerMb).toBe(3);
