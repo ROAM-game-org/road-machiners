@@ -63,11 +63,11 @@ import { tapSurface } from './gl-tap';
 import { installUploader, refillCopies } from './render/upload-once';
 import { MEMORY_CATEGORIES, memory } from '../memory-ledger';
 import { deviceClass, installMemoryTier, recordShapeDeath } from './memory-tier';
-import { startShape } from './start-shape';
+import { reportStartOf, startShape, steppedDownOf } from './start-shape';
 import { FrameGaps, session } from '../session-budget';
 import { declaredShapeMb, sessionUnits } from './session-units';
 import { followInterfaceBlur } from '../ui/graphics-options';
-import { contextAntialias, installGraphicsSettings } from '../ui/graphics-settings';
+import { contextAntialias, graphics, installGraphicsSettings } from '../ui/graphics-settings';
 import { carriedSave, rescueSave } from './save-rescue';
 import { loadModels, paintSurfaceMasks, type ModelFailure } from './render/models';
 import { startGroundBaker, type GroundBaking } from './ground-off-thread';
@@ -288,7 +288,7 @@ loadLogViewSetting(window.localStorage);
 loadCameraSetting(window.localStorage);
 loadRenderScaleSetting(window.localStorage);
 const declaredOnThisScreen = (tier: MemoryTierId) => declaredShapeMb(tier, REGION.size, window.screen, window.devicePixelRatio);
-const shapeChoice = startShape(window.localStorage, {
+const startedShape = startShape(window.localStorage, {
   unfinished: unfinishedBoot,
   discarded: wasDiscarded(document),
   device: deviceClass((query) => window.matchMedia(query).matches, navigator.maxTouchPoints),
@@ -296,9 +296,16 @@ const shapeChoice = startShape(window.localStorage, {
   params: new URLSearchParams(window.location.search),
   declaredMbOf: declaredOnThisScreen,
 });
+const shapeChoice = startedShape.choice;
 const shape = installMemoryTier(shapeChoice);
 shapeMark = { shape: shapeChoice.shape, declaredMb: Math.round(declaredOnThisScreen(shapeChoice.shape)) };
 installGraphicsSettings(window.localStorage, shape.shadowDefault);
+gameContext.watchStart(reportStartOf(startedShape, shapeMark.declaredMb, {
+  deviceGb: (navigator as DeviceReader).deviceMemory,
+  cores: navigator.hardwareConcurrency,
+  screen: { width: window.screen.width, height: window.screen.height, pixelRatio: window.devicePixelRatio },
+  shadows: graphics().shadows.value(),
+}));
 followInterfaceBlur(uiRoot());
 window.addEventListener('resize', () => sizeOfUi.refit(windowExtent()));
 watchInputMode([uiRoot(), element('report')], sizeOfUi);
@@ -449,6 +456,8 @@ reportMusicFault = reportError;
 musicFaults.forEach(reportError);
 onEveryError(() => game.holdSaves());
 stepBoot('running');
+const steppedDown = steppedDownOf(startedShape);
+if (steppedDown) noteError(steppedDown);
 const slowStart = slowStartOf(frameGaps.longest(), shape.longTaskMs, { request: bootRequestKind, version: GAME_VERSION, held: markMemory(memory, session) });
 if (slowStart) noteError(slowStart);
 await uiFonts;

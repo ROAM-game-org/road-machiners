@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
-import { censusOf, readDeath, readFolder, readSlowStart } from '../../scripts/page-deaths.mjs';
+import { censusOf, readDeath, readFolder, readSlowStart, readSteppedDown } from '../../scripts/page-deaths.mjs';
 
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15';
@@ -24,9 +24,9 @@ const OLD_DIED = report('AfterBootDied', 'The game of 2.0.0 died after its start
 
 describe('reading one death from a report', () => {
   it('reads each new kind with its phase, step and engine', () => {
-    expect(readDeath(DIED)).toEqual({ kind: 'died', phase: 'play', step: 'starting the turn worker', engine: 'chromium', build: 'abc1234', beatAgeS: 28, memoryMb: 1840, heldMb: null });
-    expect(readDeath(LEFT)).toEqual({ kind: 'left', phase: 'boot', step: 'building the crest', engine: 'webkit', build: 'abc1234', beatAgeS: 4, memoryMb: null, heldMb: null });
-    expect(readDeath(DISCARDED)).toEqual({ kind: 'discarded', phase: 'boot', step: 'building the tiles', engine: 'firefox', build: 'abc1234', beatAgeS: null, memoryMb: null, heldMb: null });
+    expect(readDeath(DIED)).toEqual({ kind: 'died', phase: 'play', step: 'starting the turn worker', engine: 'chromium', build: 'abc1234', beatAgeS: 28, memoryMb: 1840, heldMb: null, deadShape: null, declaredMb: null, deviceGb: null, recordLength: null, stepPair: null, notMemory: false });
+    expect(readDeath(LEFT)).toEqual({ kind: 'left', phase: 'boot', step: 'building the crest', engine: 'webkit', build: 'abc1234', beatAgeS: 4, memoryMb: null, heldMb: null, deadShape: null, declaredMb: null, deviceGb: null, recordLength: null, stepPair: null, notMemory: false });
+    expect(readDeath(DISCARDED)).toEqual({ kind: 'discarded', phase: 'boot', step: 'building the tiles', engine: 'firefox', build: 'abc1234', beatAgeS: null, memoryMb: null, heldMb: null, deadShape: null, declaredMb: null, deviceGb: null, recordLength: null, stepPair: null, notMemory: false });
   });
 
   it('reads what the game held as the sum of its four categories', () => {
@@ -46,6 +46,56 @@ describe('reading one death from a report', () => {
   });
 });
 
+function death(shape: string, declaredMb: number, heldMb: number | null) {
+  return { build: '2.160.0', shape, step: 'building the world', declaredMb, heldMb };
+}
+
+function shaped(record: ReturnType<typeof death>[], deviceGb = 4) {
+  const start = { shape: 'lean', chosenBy: 'deaths', deadShape: record.at(-1)!.shape, declaredMb: 780, deviceGb, cores: 6, screen: { width: 844, height: 390, pixelRatio: 3 }, shadows: 'full', record };
+  return { ...report('PageDied', 'The page of 2.160.0 died in boot/new/building-the-world with no unload. The next start came 30 s after the step began.', SAFARI), start };
+}
+
+const DIED_HANDHELD = shaped([death('handheld', 1096, 900)]);
+const DIED_AGAIN_LEAN = shaped([death('handheld', 1096, 900), death('lean', 780, 700)]);
+const DIED_AT_FLOOR = shaped([death('floor', 640, 600)], 2);
+const DIED_LIGHT = shaped([death('lean', 780, 900), death('lean', 780, 300)]);
+const HELD_LEAN = report('SteppedDown', 'handheld to lean', SAFARI);
+
+describe('reading the shape a death ran in', () => {
+  it('reads the dead shape, its declared peak, the device and the record', () => {
+    expect(readDeath(DIED_HANDHELD)).toMatchObject({ kind: 'died', deadShape: 'handheld', declaredMb: 1096, deviceGb: 4, recordLength: 1, stepPair: null, notMemory: false });
+  });
+
+  it('reads a death right after a step down as that pair dying again', () => {
+    expect(readDeath(DIED_AGAIN_LEAN)).toMatchObject({ deadShape: 'lean', stepPair: 'handheld to lean' });
+  });
+
+  it('counts a death at floor, or one holding under half of the earlier deaths, as not explained by memory', () => {
+    expect(readDeath(DIED_AT_FLOOR)).toMatchObject({ notMemory: true });
+    expect(readDeath(DIED_LIGHT)).toMatchObject({ notMemory: true, stepPair: null });
+    expect(readDeath(DIED_AGAIN_LEAN)).toMatchObject({ notMemory: false });
+  });
+
+  it('reads a step down note as the pair that held, and nothing from a death', () => {
+    expect(readSteppedDown(HELD_LEAN)).toEqual({ pair: 'handheld to lean' });
+    expect(readSteppedDown(DIED_HANDHELD)).toBeNull();
+  });
+});
+
+describe('the shape census', () => {
+  it('prints each shape pair with the step downs that held and those that died again', () => {
+    const deaths = [DIED_HANDHELD, DIED_AGAIN_LEAN, DIED_AT_FLOOR, DIED_LIGHT].map((r) => readDeath(r)!);
+    expect(censusOf(deaths, 0, [], [readSteppedDown(HELD_LEAN)!, readSteppedDown(HELD_LEAN)!]).slice(-6)).toEqual([
+      'dead shape: lean 2, handheld 1, floor 1',
+      'declared: 500 to 1000 MB 3, 1000 to 1500 MB 1',
+      'device: 4 GB 3, 2 GB 1',
+      'record: 1 deaths 2, 2 deaths 2',
+      'step downs: handheld to lean held 2, died again 1',
+      'not explained by memory: 2',
+    ]);
+  });
+});
+
 describe('reading a slow start', () => {
   it('reads its step, its length and its engine', () => {
     expect(readSlowStart(SLOW)).toEqual({ step: 'building the road field', seconds: 6.2, engine: 'webkit' });
@@ -62,7 +112,7 @@ describe('the held census', () => {
     const small = { ...deaths[0], heldMb: 640 };
     const huge = { ...deaths[0], heldMb: 2400 };
 
-    expect(censusOf([...deaths, small, huge], 0).at(-1)).toBe('held: 1000 to 1500 MB 1, no reading 1, under 1000 MB 1, over 2000 MB 1');
+    expect(censusOf([...deaths, small, huge], 0).find((line) => line.startsWith('held:'))).toBe('held: 1000 to 1500 MB 1, no reading 1, under 1000 MB 1, over 2000 MB 1');
   });
 });
 
@@ -104,6 +154,12 @@ describe('the death census', () => {
       'last answer: under 10 s 2, unknown 2, 10 to 60 s 1, over 60 s 1',
       'memory: unknown 4, 1500 to 2000 MB 1, 2500 to 3000 MB 1',
       'held: no reading 6',
+      'dead shape: no shape 6',
+      'declared: unknown 6',
+      'device: unknown 6',
+      'record: no start 6',
+      'step downs: none',
+      'not explained by memory: 0',
     ]);
   });
 });

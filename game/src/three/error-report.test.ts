@@ -74,6 +74,14 @@ describe('error reports', () => {
     }
   });
 
+  it('carries the start block once the page chose its shape, and none before', () => {
+    const { context } = reporter();
+    expect(context.capture()).not.toHaveProperty('start');
+    const start = { shape: 'lean' as const, chosenBy: 'deaths' as const, deadShape: 'handheld' as const, declaredMb: 780, cores: 6, screen: { width: 844, height: 390, pixelRatio: 3 }, shadows: 'full', record: [] };
+    context.watchStart(start);
+    expect(context.capture().start).toEqual(start);
+  });
+
   it('names the web host, and the desktop host when the window carries the desktop bridge', () => {
     const { context } = reporter();
     expect(context.capture().host).toBe('web');

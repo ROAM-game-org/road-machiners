@@ -12,6 +12,9 @@ const OLD_STEP = /in the step: (.+?), started from:/;
 const LAST_ANSWER = /The page last answered (\d+) s before it stopped/;
 const MEMORY = /Memory: (\d+) of/;
 const HELD = /Held: (\d+) MB on the GPU, (\d+) MB in arrays, (\d+) MB of sound, (\d+) MB in the worker/;
+const SHAPE_LADDER = ['desktop', 'handheld', 'lean', 'floor'];
+const STEPPED_DOWN = /^(\w+) to (\w+)$/;
+const UNEXPLAINED_HELD_SHARE = 0.5;
 const HELD_BUCKETS = [
   { under: 1000, label: 'under 1000 MB' },
   { under: 1500, label: '1000 to 1500 MB' },
@@ -56,9 +59,41 @@ function signsOf(report) {
   return { engine: engineOf(String(report.userAgent ?? '')), build: report.build ?? null, beatAgeS: numberIn(message, LAST_ANSWER), memoryMb: numberIn(message, MEMORY), heldMb: heldIn(message) };
 }
 
+function stepPairOf(record) {
+  if (record.length < 2) return null;
+  const [before, last] = record.slice(-2);
+  if (SHAPE_LADDER.indexOf(before.shape) >= SHAPE_LADDER.indexOf(last.shape)) return null;
+  return `${before.shape} to ${last.shape}`;
+}
+
+function heldUnderEarlier(record) {
+  const last = record.at(-1);
+  const earlier = record.slice(0, -1).map((death) => death.heldMb).filter((mb) => mb !== null);
+  return last?.heldMb != null && earlier.length > 0 && last.heldMb < UNEXPLAINED_HELD_SHARE * Math.min(...earlier);
+}
+
+const NO_START = { deadShape: null, declaredMb: null, deviceGb: null, recordLength: null, stepPair: null, notMemory: false };
+
+function deadSignsOf(deadShape, record) {
+  return { deadShape, declaredMb: record.at(-1)?.declaredMb ?? null, stepPair: stepPairOf(record), notMemory: deadShape === 'floor' || heldUnderEarlier(record) };
+}
+
+function startSignsOf(start) {
+  if (!start) return NO_START;
+  const record = Array.isArray(start.record) ? start.record : [];
+  const dead = start.deadShape ? deadSignsOf(start.deadShape, record) : {};
+  return { ...NO_START, deviceGb: start.deviceGb ?? null, recordLength: record.length, ...dead };
+}
+
 export function readDeath(report) {
   const shape = report?.error ? shapeOf(report.error) : null;
-  return shape ? { ...shape, ...signsOf(report) } : null;
+  return shape ? { ...shape, ...signsOf(report), ...startSignsOf(report.start) } : null;
+}
+
+export function readSteppedDown(report) {
+  if (report?.error?.name !== 'SteppedDown') return null;
+  const found = String(report.error.message).match(STEPPED_DOWN);
+  return found ? { pair: `${found[1]} to ${found[2]}` } : null;
 }
 
 function frozeIn(message) {
@@ -100,7 +135,27 @@ function slowLines(slow) {
   return [`slow starts ${slow.length}, not deaths`, countLine('slow step', slow.map((start) => start.step ?? 'unknown')), countLine('slow engine', slow.map((start) => start.engine))];
 }
 
-export function censusOf(deaths, unread, slow = []) {
+function stepDownLine(deaths, steps) {
+  const pairs = new Map();
+  const tally = (pair, key) => pairs.set(pair, { held: 0, again: 0, ...pairs.get(pair), [key]: (pairs.get(pair)?.[key] ?? 0) + 1 });
+  for (const step of steps) tally(step.pair, 'held');
+  for (const death of deaths) if (death.stepPair) tally(death.stepPair, 'again');
+  if (pairs.size === 0) return 'step downs: none';
+  return `step downs: ${[...pairs].map(([pair, { held, again }]) => `${pair} held ${held}, died again ${again}`).join('; ')}`;
+}
+
+function shapeLines(deaths, steps) {
+  return [
+    countLine('dead shape', deaths.map((death) => death.deadShape ?? 'no shape')),
+    countLine('declared', deaths.map((death) => memoryBucket(death.declaredMb ?? null))),
+    countLine('device', deaths.map((death) => (death.deviceGb == null ? 'unknown' : `${death.deviceGb} GB`))),
+    countLine('record', deaths.map((death) => (death.recordLength == null ? 'no start' : `${death.recordLength} deaths`))),
+    stepDownLine(deaths, steps),
+    `not explained by memory: ${deaths.filter((death) => death.notMemory).length}`,
+  ];
+}
+
+export function censusOf(deaths, unread, slow = [], steps = []) {
   return [
     ...slowLines(slow),
     `deaths ${deaths.length}, unread ${unread}`,
@@ -112,6 +167,7 @@ export function censusOf(deaths, unread, slow = []) {
     countLine('last answer', deaths.map((death) => answerBucket(death.beatAgeS))),
     countLine('memory', deaths.map((death) => memoryBucket(death.memoryMb))),
     countLine('held', deaths.map((death) => heldBucket(death.heldMb))),
+    ...shapeLines(deaths, steps),
   ];
 }
 
@@ -126,12 +182,12 @@ function readReport(path) {
 export function readFolder(folder) {
   const reports = readdirSync(folder).map((name) => readReport(join(folder, name)));
   const read = reports.filter((report) => report !== undefined);
-  return { files: reports.length, unread: reports.length - read.length, deaths: read.map(readDeath).filter(Boolean), slow: read.map(readSlowStart).filter(Boolean) };
+  return { files: reports.length, unread: reports.length - read.length, deaths: read.map(readDeath).filter(Boolean), slow: read.map(readSlowStart).filter(Boolean), steps: read.map(readSteppedDown).filter(Boolean) };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const folder = process.argv[2];
   if (!folder) throw new Error('Usage: npm run deaths -- <folder of report .json.gz files>');
-  const { deaths, unread, slow } = readFolder(folder);
-  console.log(censusOf(deaths, unread, slow).join('\n'));
+  const { deaths, unread, slow, steps } = readFolder(folder);
+  console.log(censusOf(deaths, unread, slow, steps).join('\n'));
 }
