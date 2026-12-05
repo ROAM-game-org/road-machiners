@@ -1,18 +1,35 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { LONGEST_MUSIC_TRACK_S, MEMORY_SHARES, SESSION_MARKS, SESSION_SHAPES, type MemoryTierId } from './data/perf';
+import { LONGEST_MUSIC_TRACK_S, MEMORY_SHARES, SESSION_MARKS, SESSION_SHAPES, SHAPE_LADDER, type MemoryTierId } from './data/perf';
 import { MEMORY_CATEGORIES, MemoryLedger, type MemoryCategory } from './memory-ledger';
-import { fitOf, FrameGaps, liveAt, longestSong, SessionBudget, shareBytes, unitsOf, type FitRow, type SessionUnits } from './session-budget';
+import { declaredPeakMb, fitOf, FrameGaps, liveAt, longestSong, SessionBudget, shareBytes, unitsOf, type FitRow, type SessionUnits } from './session-budget';
 import { expectNoOverruns } from './session-budget-testing';
 import { groundSide } from './three/render/terrain';
 
-const UNITS: SessionUnits = { tiles: 100, corners: 121, groundSide: 50, screenPixels: 1000, songSeconds: 200 };
+const UNITS: SessionUnits = { tiles: 100, corners: 121, groundSide: 50, screenPixels: 1000, samplePixels: 4000, songSeconds: 200, musicTracks: 2 };
 
 describe('unitsOf', () => {
   it('counts tiles and corners from the map side and the drawn pixels from the reference screen', () => {
     const units = unitsOf(SESSION_SHAPES.handheld, 10, 50, 200);
 
-    expect(units).toEqual({ tiles: 100, corners: 121, groundSide: 50, screenPixels: 844 * 390 * 4, songSeconds: 200 });
+    expect(units).toEqual({ tiles: 100, corners: 121, groundSide: 50, screenPixels: 844 * 390 * 4, samplePixels: 844 * 390 * 16, songSeconds: 200, musicTracks: 2 });
+  });
+
+  it('draws the reference screen at the shape pixel ratio cap', () => {
+    expect(unitsOf(SESSION_SHAPES.lean, 10, 50, 200).screenPixels).toBe(844 * 390);
+  });
+
+  it('counts no song seconds in a shape with no combat kit and no music tracks in one with no shelf', () => {
+    expect(unitsOf(SESSION_SHAPES.lean, 10, 50, 200)).toMatchObject({ songSeconds: 0, musicTracks: 2 });
+    expect(unitsOf(SESSION_SHAPES.floor, 10, 50, 200)).toMatchObject({ songSeconds: 0, musicTracks: 0 });
+  });
+
+  it('counts one sample per drawn pixel with no multisampling', () => {
+    expect(unitsOf(SESSION_SHAPES.floor, 10, 50, 200)).toMatchObject({ samplePixels: 844 * 390 });
+  });
+
+  it('takes a larger drawn screen when it is given', () => {
+    expect(unitsOf(SESSION_SHAPES.handheld, 10, 50, 200, 5_000_000)).toMatchObject({ screenPixels: 5_000_000, samplePixels: 20_000_000 });
   });
 });
 
@@ -79,10 +96,21 @@ describe('the menu music share', () => {
 
 const MAP_SIDES = [1872, 800];
 
+const HANDHELD_CEILING = { budgetsMb: { gpu: 600, arrays: 250, sound: 300, worker: 250 }, untrackedMb: 64, longTaskMs: 4500, heapMb: 1188 };
+
 const CEILINGS: Record<MemoryTierId, { budgetsMb: Record<MemoryCategory, number>; untrackedMb: number; longTaskMs: number; heapMb: number }> = {
   desktop: { budgetsMb: { gpu: 600, arrays: 300, sound: 300, worker: 250 }, untrackedMb: 64, longTaskMs: 4500, heapMb: 1188 },
-  handheld: { budgetsMb: { gpu: 600, arrays: 250, sound: 300, worker: 250 }, untrackedMb: 64, longTaskMs: 4500, heapMb: 1188 },
+  handheld: HANDHELD_CEILING,
+  lean: HANDHELD_CEILING,
+  floor: HANDHELD_CEILING,
 };
+
+const REGION_SIDE = 1872;
+
+function peakOf(tier: MemoryTierId): number {
+  const shape = SESSION_SHAPES[tier];
+  return declaredPeakMb(fitOf(shape, unitsOf(shape, REGION_SIDE, groundSide(REGION_SIDE, tier), longestSong())));
+}
 
 function overBudget(row: FitRow): string {
   const top = row.top.map((owner) => `${owner.owner} ${owner.mb.toFixed(1)}`).join(', ');
@@ -114,8 +142,19 @@ describe('the session shape', () => {
     }
   });
 
-  it('gives a handheld no more than a desktop in every category', () => {
-    for (const category of MEMORY_CATEGORIES) expect(SESSION_SHAPES.handheld.budgetsMb[category]).toBeLessThanOrEqual(SESSION_SHAPES.desktop.budgetsMb[category]);
+  it('gives each shape on the ladder no more than the shape above in every category', () => {
+    for (let step = 1; step < SHAPE_LADDER.length; step++)
+      for (const category of MEMORY_CATEGORIES) expect(SESSION_SHAPES[SHAPE_LADDER[step]].budgetsMb[category], `${SHAPE_LADDER[step]} ${category}`).toBeLessThanOrEqual(SESSION_SHAPES[SHAPE_LADDER[step - 1]].budgetsMb[category]);
+  });
+
+  it('puts every shape on the ladder, from desktop down to floor', () => {
+    expect([...SHAPE_LADDER].sort()).toEqual(Object.keys(SESSION_SHAPES).sort());
+    expect(SHAPE_LADDER[0]).toBe('desktop');
+    expect(SHAPE_LADDER.at(-1)).toBe('floor');
+  });
+
+  it('declares handheld no more than desktop on the region map', () => {
+    expect(peakOf('handheld')).toBeLessThanOrEqual(peakOf('desktop'));
   });
 
   it('spans every share over marks that exist, in order', () => {
@@ -158,7 +197,7 @@ describe('SessionBudget', () => {
 
   it('names a hold over its share with the share it broke', () => {
     const ledger = new MemoryLedger();
-    const budget = openedBudget(ledger, { ...UNITS, screenPixels: MIB });
+    const budget = openedBudget(ledger, { ...UNITS, samplePixels: 4 * MIB });
 
     ledger.hold('gpu.canvas', 'gpu', {}, 40 * MIB);
 

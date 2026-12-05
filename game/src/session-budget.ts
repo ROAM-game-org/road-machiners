@@ -1,8 +1,8 @@
 import SONGS from './data/combat-songs.json';
-import { MEMORY_SHARES, SESSION_MARKS, type MemoryShare, type SessionMark, type SessionShape, type ShareUnit } from './data/perf';
+import { CANVAS_SAMPLES, MEMORY_SHARES, MUSIC_TRACKS_IN_A_SWAP, SESSION_MARKS, type MemoryShare, type SessionMark, type SessionShape, type ShareUnit } from './data/perf';
 import { MEMORY_CATEGORIES, type LedgerChange, type MemoryCategory, type MemoryLedger } from './memory-ledger';
 
-export type SessionUnits = { tiles: number; corners: number; groundSide: number; screenPixels: number; songSeconds: number };
+export type SessionUnits = { tiles: number; corners: number; groundSide: number; screenPixels: number; samplePixels: number; songSeconds: number; musicTracks: number };
 
 export type OwnerMb = { owner: string; mb: number };
 
@@ -17,24 +17,37 @@ export type Overrun = { kind: OverrunKind; owner: string; mb: number; shareMb?: 
 const MB = 1024 * 1024;
 const FIT_TOP = 3;
 
-export function unitsOf(shape: SessionShape, mapSide: number, groundSide: number, longestSongS: number): SessionUnits {
+export function referencePixels(shape: SessionShape): number {
   const screen = shape.referenceScreen;
+  const ratio = Math.min(screen.pixelRatio, shape.pixelRatioCap);
+  return screen.width * screen.height * ratio * ratio;
+}
+
+export function unitsOf(shape: SessionShape, mapSide: number, groundSide: number, longestSongS: number, screenPixels = referencePixels(shape)): SessionUnits {
   return {
     tiles: mapSide * mapSide,
     corners: (mapSide + 1) * (mapSide + 1),
     groundSide,
-    screenPixels: screen.width * screen.height * screen.pixelRatio * screen.pixelRatio,
-    songSeconds: longestSongS,
+    screenPixels,
+    samplePixels: screenPixels * (shape.multisample ? CANVAS_SAMPLES : 1),
+    songSeconds: shape.combatKit ? longestSongS : 0,
+    musicTracks: shape.musicShelf ? MUSIC_TRACKS_IN_A_SWAP : 0,
   };
 }
 
+const UNIT_COUNTS: Record<ShareUnit, (units: SessionUnits) => number> = {
+  tile: (units) => units.tiles,
+  corner: (units) => units.corners,
+  groundTexel: (units) => units.groundSide * units.groundSide,
+  screenPixel: (units) => units.screenPixels,
+  samplePixel: (units) => units.samplePixels,
+  songSecond: (units) => units.songSeconds,
+  musicTrack: (units) => units.musicTracks,
+  fixed: () => 1,
+};
+
 function unitCount(per: ShareUnit, units: SessionUnits): number {
-  if (per === 'tile') return units.tiles;
-  if (per === 'corner') return units.corners;
-  if (per === 'groundTexel') return units.groundSide * units.groundSide;
-  if (per === 'screenPixel') return units.screenPixels;
-  if (per === 'songSecond') return units.songSeconds;
-  return 1;
+  return UNIT_COUNTS[per](units);
 }
 
 export function shareOf(owner: string): MemoryShare | undefined {
@@ -78,6 +91,12 @@ export function fitOf(shape: SessionShape, units: SessionUnits): FitRow[] {
   return SESSION_MARKS.flatMap((mark) =>
     [...liveAt(mark, units)].map(([category, live]) => ({ mark, category, mb: live.bytes / MB, budgetMb: shape.budgetsMb[category], top: topOf(live.owners, units) })),
   );
+}
+
+export function declaredPeakMb(rows: readonly FitRow[]): number {
+  const byMark = new Map<SessionMark, number>();
+  for (const row of rows) byMark.set(row.mark, (byMark.get(row.mark) ?? 0) + row.mb);
+  return Math.max(...byMark.values());
 }
 
 export function longestSong(): number {

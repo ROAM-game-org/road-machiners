@@ -12,16 +12,24 @@ export const PERF = {
   autoScale: { factors: [1, 0.85, 0.7, 0.5], windowMs: 1000, minFrames: 20, slowestFrameMs: 1000 / 60, gpuBoundShare: 0.75, raiseRoomShare: 0.6, holdMs: 30_000, pendingQueriesLimit: 30 },
 };
 
-export type MemoryTierId = 'desktop' | 'handheld';
+export type MemoryTierId = 'desktop' | 'handheld' | 'lean' | 'floor';
+
+export const SHAPE_LADDER: readonly MemoryTierId[] = ['desktop', 'handheld', 'lean', 'floor'];
+
+export type ShadowCap = 1024 | 2048 | 4096;
 
 export type ShadowDefault = 'full' | 'low';
 
 export type ReferenceScreen = { width: number; height: number; pixelRatio: number };
 
 export type SessionShape = {
-  groundSideDivisor: 1 | 2;
+  groundSideDivisor: 1 | 2 | 4;
   shadowDefault: ShadowDefault;
+  shadowCap: ShadowCap;
   pixelRatioCap: number;
+  combatKit: boolean;
+  musicShelf: boolean;
+  multisample: boolean;
   budgetsMb: Record<MemoryCategory, number>;
   untrackedMb: number;
   heapMb: number;
@@ -34,12 +42,20 @@ export type HandheldKill = { build: string; report: number; step: string; totalM
 const UNTRACKED_MB = 64;
 const HEAP_MB = 1188;
 const LONG_TASK_MS = 4500;
+const HANDHELD_BUDGETS_MB: Record<MemoryCategory, number> = { gpu: 600, arrays: 250, sound: 300, worker: 250 };
+const PHONE_SCREEN: ReferenceScreen = { width: 844, height: 390, pixelRatio: 2 };
+export const CANVAS_SAMPLES = 4;
+export const MUSIC_TRACKS_IN_A_SWAP = 2;
 
 export const SESSION_SHAPES: Record<MemoryTierId, SessionShape> = {
   desktop: {
     groundSideDivisor: 1,
     shadowDefault: 'full',
+    shadowCap: 4096,
     pixelRatioCap: Infinity,
+    combatKit: true,
+    musicShelf: true,
+    multisample: true,
     budgetsMb: { gpu: 600, arrays: 300, sound: 300, worker: 250 },
     untrackedMb: UNTRACKED_MB,
     heapMb: HEAP_MB,
@@ -49,12 +65,44 @@ export const SESSION_SHAPES: Record<MemoryTierId, SessionShape> = {
   handheld: {
     groundSideDivisor: 2,
     shadowDefault: 'low',
+    shadowCap: 2048,
     pixelRatioCap: 2,
-    budgetsMb: { gpu: 600, arrays: 250, sound: 300, worker: 250 },
+    combatKit: true,
+    musicShelf: true,
+    multisample: true,
+    budgetsMb: HANDHELD_BUDGETS_MB,
     untrackedMb: UNTRACKED_MB,
     heapMb: HEAP_MB,
     longTaskMs: LONG_TASK_MS,
-    referenceScreen: { width: 844, height: 390, pixelRatio: 2 },
+    referenceScreen: PHONE_SCREEN,
+  },
+  lean: {
+    groundSideDivisor: 2,
+    shadowDefault: 'low',
+    shadowCap: 1024,
+    pixelRatioCap: 1,
+    combatKit: false,
+    musicShelf: true,
+    multisample: true,
+    budgetsMb: HANDHELD_BUDGETS_MB,
+    untrackedMb: UNTRACKED_MB,
+    heapMb: HEAP_MB,
+    longTaskMs: LONG_TASK_MS,
+    referenceScreen: PHONE_SCREEN,
+  },
+  floor: {
+    groundSideDivisor: 4,
+    shadowDefault: 'low',
+    shadowCap: 1024,
+    pixelRatioCap: 1,
+    combatKit: false,
+    musicShelf: false,
+    multisample: false,
+    budgetsMb: HANDHELD_BUDGETS_MB,
+    untrackedMb: UNTRACKED_MB,
+    heapMb: HEAP_MB,
+    longTaskMs: LONG_TASK_MS,
+    referenceScreen: PHONE_SCREEN,
   },
 };
 
@@ -94,7 +142,7 @@ export const SESSION_MARKS = [
 
 export type SessionMark = (typeof SESSION_MARKS)[number];
 
-export type ShareUnit = 'tile' | 'corner' | 'groundTexel' | 'screenPixel' | 'songSecond' | 'fixed';
+export type ShareUnit = 'tile' | 'corner' | 'groundTexel' | 'screenPixel' | 'samplePixel' | 'songSecond' | 'musicTrack' | 'fixed';
 
 export type MemoryShare = { category: MemoryCategory; per: ShareUnit; bytes: number; from: SessionMark; to: SessionMark | 'end' };
 
@@ -106,10 +154,9 @@ const ROAD_TONE_BYTES = 0.03 * MIB;
 const POOL_PICTURE_BYTES = 4 * MIB;
 const DECODED_BYTES_PER_SECOND = 48000 * 2 * 4;
 export const LONGEST_MUSIC_TRACK_S = 92;
-const MUSIC_TRACKS_IN_A_SWAP = 2;
 
 export const MEMORY_SHARES: Record<string, MemoryShare> = {
-  'gpu.canvas': { category: 'gpu', per: 'screenPixel', bytes: 36, from: 'loading physics and models', to: 'end' },
+  'gpu.canvas': { category: 'gpu', per: 'samplePixel', bytes: 36 / CANVAS_SAMPLES, from: 'loading physics and models', to: 'end' },
   'gpu.targets': { category: 'gpu', per: 'screenPixel', bytes: 17, from: 'building the renderer', to: 'end' },
   'gpu.textures': { category: 'gpu', per: 'fixed', bytes: 181 * MIB, from: 'building the renderer', to: 'end' },
   'gpu.buffers': { category: 'gpu', per: 'fixed', bytes: 13 * MIB, from: 'building the renderer', to: 'end' },
@@ -151,7 +198,7 @@ export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'page.terrain': { category: 'arrays', per: 'tile', bytes: 18, from: 'running', to: 'end' },
   'phys.snapshot': { category: 'arrays', per: 'corner', bytes: 4, from: 'running', to: 'end' },
   'sound.bank': { category: 'sound', per: 'fixed', bytes: 37 * MIB, from: 'loading physics and models', to: 'end' },
-  'sound.music': { category: 'sound', per: 'fixed', bytes: MUSIC_TRACKS_IN_A_SWAP * LONGEST_MUSIC_TRACK_S * DECODED_BYTES_PER_SECOND, from: 'loading physics and models', to: 'end' },
+  'sound.music': { category: 'sound', per: 'musicTrack', bytes: LONGEST_MUSIC_TRACK_S * DECODED_BYTES_PER_SECOND, from: 'loading physics and models', to: 'end' },
   'music.kit': { category: 'sound', per: 'songSecond', bytes: 0.71 * MIB, from: 'running', to: 'end' },
   'worker.bake': { category: 'worker', per: 'groundTexel', bytes: 8, from: 'baking the ground', to: 'baking the ground' },
   'worker.terrain': { category: 'worker', per: 'tile', bytes: 18, from: 'running', to: 'end' },
