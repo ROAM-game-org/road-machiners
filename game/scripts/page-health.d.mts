@@ -20,7 +20,7 @@ export function pagePeak(engine: Engine): number;
 export function threadMemory(page: unknown): Promise<Thread[]>;
 export function tabVerdict(samples: Sample[], budgetMb: number): { ok: boolean; peakMb: number; lines: string[] };
 export function healthVerdict(run: HealthRun, limits: HealthLimits, options: { gateLongTask: boolean }): { ok: boolean; lines: string[]; notes: string[] };
-export type LedgerSnapshot = { gpuMb: number; arraysMb: number; soundMb: number; workerMb: number; totalMb: number; top: { owner: string; mb: number }[] };
+export type LedgerSnapshot = { gpuMb: number; arraysMb: number; soundMb: number; workerMb: number; totalMb: number; top: { owner: string; mb: number }[]; tops?: Record<'gpu' | 'arrays' | 'sound' | 'worker', { owner: string; mb: number }[]> };
 export type LedgerPeaks = Partial<Record<'gpu' | 'arrays' | 'sound' | 'worker', { mb: number; top: { owner: string; mb: number }[] }>>;
 export type LedgerReading = { ledger: LedgerSnapshot & { bufferMb: number }; textures: { ledger: number; three: number } };
 export function ledgerPeaks(snapshots: LedgerSnapshot[]): LedgerPeaks;

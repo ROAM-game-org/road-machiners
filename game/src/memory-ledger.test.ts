@@ -116,6 +116,16 @@ describe('MemoryLedger', () => {
     expect(ledger.bufferMb()).toBe(0);
   });
 
+  it('lists the top owners of one category, with the worker owners in theirs', () => {
+    const ledger = new MemoryLedger();
+    ledger.hold('ground.baked', 'gpu', {}, 200 * MB);
+    ledger.hold('fog.grids', 'arrays', {}, 13 * MB);
+    ledger.setWorker({ bytes: 100 * MB, top: [{ owner: 'worker.nav', mb: 100 }] });
+
+    expect(ledger.topOf('arrays')).toEqual([{ owner: 'fog.grids', mb: 13 }]);
+    expect(ledger.topOf('worker')).toEqual([{ owner: 'worker.nav', mb: 100 }]);
+  });
+
   it('lists at most six owners', () => {
     const ledger = new MemoryLedger();
     for (const owner of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) ledger.hold(owner, 'arrays', {}, MB);

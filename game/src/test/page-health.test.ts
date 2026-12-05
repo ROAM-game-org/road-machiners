@@ -108,6 +108,13 @@ describe('ledgerVerdict', () => {
   it('passes a session inside every budget', () => {
     expect(ledgerVerdict(ledgerPeaks([snapshot(600, 250, [])]), BUDGETS)).toEqual([]);
   });
+
+  it('names the owners of the category over budget, not the largest owners overall', () => {
+    const tops = { gpu: [{ owner: 'gpu.textures', mb: 236 }], arrays: [{ owner: 'page.terrain', mb: 60 }], sound: [], worker: [] };
+    const peaks = ledgerPeaks([{ ...snapshot(500, 309, [{ owner: 'gpu.textures', mb: 236 }]), tops }]);
+
+    expect(ledgerVerdict(peaks, BUDGETS)).toEqual(['arrays peak 309 MB over its 250 MB budget; top page.terrain 60']);
+  });
 });
 
 describe('coverageVerdict', () => {

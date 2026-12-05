@@ -119,6 +119,12 @@ export class MemoryLedger {
     return this.highest;
   }
 
+  topOf(category: MemoryCategory): OwnerMb[] {
+    const owners = [...this.owners].filter(([, held]) => held.category === category).map(([owner, held]) => ({ owner, mb: held.bytes / MB }));
+    const extra = category === 'worker' ? this.worker.top : [];
+    return [...owners, ...extra].sort((a, b) => b.mb - a.mb).slice(0, TOP_OWNERS).map((t) => ({ owner: t.owner, mb: Math.round(t.mb) }));
+  }
+
   workerShare(): WorkerMemory {
     const owners = [...this.owners].filter(([, held]) => held.category === 'worker');
     const top = owners.map(([owner, held]) => ({ owner, mb: held.bytes / MB })).sort((a, b) => b.mb - a.mb).slice(0, TOP_OWNERS);

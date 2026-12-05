@@ -19,14 +19,14 @@ export function readBudget() {
 
 const LEDGER_CATEGORIES = ['gpu', 'arrays', 'sound', 'worker'];
 
+function categoryPeak(snapshots, category) {
+  const at = snapshots.reduce((best, snapshot) => (snapshot[`${category}Mb`] >= best[`${category}Mb`] ? snapshot : best));
+  return { mb: at[`${category}Mb`], top: at.tops?.[category] ?? at.top };
+}
+
 export function ledgerPeaks(snapshots) {
-  const peaks = {};
-  for (const snapshot of snapshots)
-    for (const category of LEDGER_CATEGORIES) {
-      const mb = snapshot[`${category}Mb`];
-      if (mb >= (peaks[category]?.mb ?? -1)) peaks[category] = { mb, top: snapshot.top };
-    }
-  return peaks;
+  if (snapshots.length === 0) return {};
+  return Object.fromEntries(LEDGER_CATEGORIES.map((category) => [category, categoryPeak(snapshots, category)]));
 }
 
 function topText(top) {
@@ -61,7 +61,10 @@ export async function ledgerReading(page) {
 export function ledgerSampler() {
   const snapshots = [];
   const sample = async (page) => {
-    const snapshot = await page.evaluate(() => window.__ROAM__?.memory?.snapshot() ?? null);
+    const snapshot = await page.evaluate(() => {
+      const probe = window.__ROAM__?.memory;
+      return probe ? { ...probe.snapshot(), tops: probe.tops() } : null;
+    });
     if (snapshot) snapshots.push(snapshot);
   };
   return { sample, peaks: () => ledgerPeaks(snapshots), count: () => snapshots.length };

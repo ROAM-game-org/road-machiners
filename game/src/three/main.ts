@@ -58,7 +58,7 @@ import { autosaveSlot, jumpToQuest, listSaves, questJumpOf, requestBoot, takeBoo
 import { GpuContext } from './gpu-context';
 import { gameGl, openWebGL } from './webgl';
 import { tapSurface } from './gl-tap';
-import { memory } from '../memory-ledger';
+import { MEMORY_CATEGORIES, memory } from '../memory-ledger';
 import { followInterfaceBlur } from '../ui/graphics-options';
 import { contextAntialias, installGraphicsSettings } from '../ui/graphics-settings';
 import { carriedSave, rescueSave } from './save-rescue';
@@ -322,7 +322,7 @@ if (reporter) onReport((err) => void reporter.report(err));
 if (unfinishedBoot) noteError(unfinishedReport(unfinishedBoot, Date.now(), wasDiscarded(document)));
 const surface = openWebGL(document.createElement('canvas'), gameGl(contextAntialias() === 'on'));
 const gpuTap = tapSurface(surface, memory);
-const memoryProbe = { snapshot: () => memory.snapshot(), peak: () => memory.peak(), textures: () => gpuTap.textureCount(), bufferMb: () => memory.bufferMb() };
+const memoryProbe = { snapshot: () => memory.snapshot(), tops: () => Object.fromEntries(MEMORY_CATEGORIES.map((category) => [category, memory.topOf(category)])), peak: () => memory.peak(), textures: () => gpuTap.textureCount(), bufferMb: () => memory.bufferMb() };
 if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('probe')) (window as unknown as { __ROAM__?: object }).__ROAM__ = { memory: memoryProbe };
 const gpu = new GpuContext(surface.canvas, surface.context, reportError);
 const mixer = new Mixer(MIX);
