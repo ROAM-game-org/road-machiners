@@ -1,5 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MEMORY_SHARES, SESSION_MARKS, SESSION_SHAPES, type MemoryTierId } from './data/perf';
+import { LONGEST_MUSIC_TRACK_S, MEMORY_SHARES, SESSION_MARKS, SESSION_SHAPES, type MemoryTierId } from './data/perf';
 import { MEMORY_CATEGORIES, MemoryLedger, type MemoryCategory } from './memory-ledger';
 import { fitOf, liveAt, longestSong, SessionBudget, shareBytes, unitsOf, type FitRow, type SessionUnits } from './session-budget';
 import { expectNoOverruns } from './session-budget-testing';
@@ -54,6 +55,25 @@ describe('liveAt', () => {
 describe('longestSong', () => {
   it('reads the longest combat song in seconds', () => {
     expect(longestSong()).toBeGreaterThan(0);
+  });
+});
+
+const OPUS_RATE = 48000;
+const MUSIC_DIR = 'public/sfx';
+
+function oggSeconds(bytes: Buffer): number {
+  const lastPage = bytes.lastIndexOf('OggS');
+  return Number(bytes.readBigInt64LE(lastPage + 6)) / OPUS_RATE;
+}
+
+describe('the menu music share', () => {
+  it('covers the longest menu music track', () => {
+    const tracks = readdirSync(MUSIC_DIR).filter((file) => file.startsWith('music-') && file.endsWith('.ogg'));
+    const longest = Math.max(...tracks.map((file) => oggSeconds(readFileSync(`${MUSIC_DIR}/${file}`))));
+
+    expect(tracks.length).toBeGreaterThan(0);
+    expect(longest).toBeLessThanOrEqual(LONGEST_MUSIC_TRACK_S);
+    expect(longest).toBeGreaterThan(LONGEST_MUSIC_TRACK_S - 5);
   });
 });
 

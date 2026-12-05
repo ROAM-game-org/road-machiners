@@ -104,6 +104,9 @@ const ROAD_PICTURE_BYTES = 2048 * 2048 * 4;
 const ROAD_DETAIL_BYTES = 256 * 256 * 4;
 const ROAD_TONE_BYTES = 0.03 * MIB;
 const POOL_PICTURE_BYTES = 4 * MIB;
+const DECODED_BYTES_PER_SECOND = 48000 * 2 * 4;
+export const LONGEST_MUSIC_TRACK_S = 92;
+const MUSIC_TRACKS_IN_A_SWAP = 2;
 
 export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'gpu.canvas': { category: 'gpu', per: 'screenPixel', bytes: 36, from: 'loading physics and models', to: 'end' },
@@ -147,7 +150,7 @@ export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'page.terrain': { category: 'arrays', per: 'tile', bytes: 18, from: 'running', to: 'end' },
   'phys.snapshot': { category: 'arrays', per: 'corner', bytes: 4, from: 'running', to: 'end' },
   'sound.bank': { category: 'sound', per: 'fixed', bytes: 37 * MIB, from: 'loading physics and models', to: 'end' },
-  'sound.music': { category: 'sound', per: 'fixed', bytes: 24 * MIB, from: 'loading physics and models', to: 'end' },
+  'sound.music': { category: 'sound', per: 'fixed', bytes: MUSIC_TRACKS_IN_A_SWAP * LONGEST_MUSIC_TRACK_S * DECODED_BYTES_PER_SECOND, from: 'loading physics and models', to: 'end' },
   'music.kit': { category: 'sound', per: 'songSecond', bytes: 0.71 * MIB, from: 'running', to: 'end' },
   'worker.bake': { category: 'worker', per: 'groundTexel', bytes: 8, from: 'baking the ground', to: 'baking the ground' },
   'worker.terrain': { category: 'worker', per: 'tile', bytes: 18, from: 'running', to: 'end' },
