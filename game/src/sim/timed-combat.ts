@@ -127,9 +127,9 @@ function aimBlock(world: World, state: TimedCombatState, attempt: TimedAttempt):
   return state.volleys.includes(attempt.volley) ? targetBlock(world, shooter, weapon, target) : fireBlock(world, shooter, weapon, target);
 }
 function launchAttempt(world: World, state: TimedCombatState, attempt: TimedAttempt): void {
+    if (waitsForAim(world, state, attempt)) return;
     const flight = tryLaunch(world, state, attempt);
     if (!flight) {
-      if (waitsForAim(world, state, attempt)) return;
       state.records.push({ at: state.now, kind: 'cancel', flight: null, event: null });
       return;
     }
