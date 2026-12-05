@@ -334,7 +334,7 @@ const uiFonts = fontsReady(language.current() === 'ru' ? 'ru' : 'en');
 const reporter = ERROR_REPORT_URL && !benchMode ? new ErrorReporter(ERROR_REPORT_URL, gameContext) : null;
 if (reporter) onReport((err) => void reporter.report(err));
 if (unfinishedBoot) noteError(unfinishedReport(unfinishedBoot, Date.now(), wasDiscarded(document)));
-const surface = openWebGL(document.createElement('canvas'), gameGl(contextAntialias() === 'on'));
+const surface = openWebGL(document.createElement('canvas'), gameGl(contextAntialias() === 'on' && shape.multisample));
 const gpuTap = tapSurface(surface, memory);
 const memoryProbe = { snapshot: () => memory.snapshot(), tops: () => Object.fromEntries(MEMORY_CATEGORIES.map((category) => [category, memory.topOf(category)])), peak: () => memory.peak(), owners: () => memory.owners(), overruns: () => session.overruns(), gaps: () => frameGaps.steps(), textures: () => gpuTap.textureCount(), bufferMb: () => memory.bufferMb() };
 if (import.meta.env.DEV || new URLSearchParams(window.location.search).has('probe')) (window as unknown as { __ROAM__?: object }).__ROAM__ = { memory: memoryProbe };

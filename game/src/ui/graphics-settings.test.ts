@@ -11,9 +11,9 @@ describe("graphics settings", () => {
   it("default to today's look with empty storage", () => {
     const g = loadGraphicsSettings(memory(), "full");
     expect([g.shadows.value(), g.antialias.value(), g.dust.value(), g.clouds.value(), g.blur.value()]).toEqual(["full", "on", "full", "full", "on"]);
-    expect(sunShadowSize("full")).toBe(4096);
-    expect(spotShadowsOn(true, "full")).toBe(true);
-    expect(frameSamples("on", 4)).toBe(4);
+    expect(sunShadowSize("full", Infinity)).toBe(4096);
+    expect(spotShadowsOn(true, "full", true)).toBe(true);
+    expect(frameSamples("on", 4, true)).toBe(4);
     expect(scaledBudget(DUST_LOOK.maxCards, "full")).toBe(800);
     expect(densityScale(0.5, "full")).toBe(0.5);
     expect(puffsPerCloud(1, "full")).toBe(DUST_LOOK.puffs);
@@ -48,9 +48,9 @@ describe("graphics settings", () => {
   });
 
   it("lowers shadow work without removing every light", () => {
-    expect(sunShadowSize("low")).toBe(2048);
-    expect(spotShadowsOn(true, "low")).toBe(false);
-    expect(spotShadowsOn(false, "full")).toBe(false);
+    expect(sunShadowSize("low", Infinity)).toBe(2048);
+    expect(spotShadowsOn(true, "low", true)).toBe(false);
+    expect(spotShadowsOn(false, "full", true)).toBe(false);
   });
 
   it("keeps every dust cloud at least one card under Light", () => {
@@ -58,7 +58,18 @@ describe("graphics settings", () => {
     expect(puffsPerCloud(1, "light")).toBe(DUST_LOOK.puffs / 2);
     expect(puffsPerCloud(0, "light")).toBe(0);
     expect(densityScale(0.5, "light")).toBe(0.25);
-    expect(frameSamples("off", 4)).toBe(0);
+    expect(frameSamples("off", 4, true)).toBe(0);
+  });
+
+  it("caps the sun map, spot shadows and samples by the shape while the player's picks stay stored", () => {
+    const store = memory({ "roam.gfx.shadows": "full", "roam.gfx.antialias": "on" });
+    const g = loadGraphicsSettings(store, "full");
+    expect(sunShadowSize(g.shadows.value(), 1024)).toBe(1024);
+    expect(sunShadowSize("low", 1024)).toBe(1024);
+    expect(spotShadowsOn(true, g.shadows.value(), false)).toBe(false);
+    expect(frameSamples(g.antialias.value(), 4, false)).toBe(0);
+    expect([g.shadows.value(), g.antialias.value()]).toEqual(["full", "on"]);
+    expect([store.getItem("roam.gfx.shadows"), store.getItem("roam.gfx.antialias")]).toEqual(["full", "on"]);
   });
 
   it("shows the restart caption only while the pick differs from the running context", () => {

@@ -1,8 +1,8 @@
 import SONGS from './data/combat-songs.json';
-import { CANVAS_SAMPLES, MEMORY_SHARES, MUSIC_TRACKS_IN_A_SWAP, SESSION_MARKS, type MemoryShare, type SessionMark, type SessionShape, type ShareUnit } from './data/perf';
+import { CANVAS_SAMPLES, MEMORY_SHARES, MUSIC_TRACKS_IN_A_SWAP, SESSION_MARKS, SPOT_SHADOW_MAPS, tileLayersOf, type MemoryShare, type SessionMark, type SessionShape, type ShareTerm, type ShareUnit } from './data/perf';
 import { MEMORY_CATEGORIES, type LedgerChange, type MemoryCategory, type MemoryLedger } from './memory-ledger';
 
-export type SessionUnits = { tiles: number; corners: number; groundSide: number; screenPixels: number; samplePixels: number; songSeconds: number; musicTracks: number };
+export type SessionUnits = { tiles: number; tileLayers: number; corners: number; groundSide: number; screenPixels: number; samplePixels: number; shadowTexels: number; spotShadowMaps: number; songSeconds: number; musicTracks: number };
 
 export type OwnerMb = { owner: string; mb: number };
 
@@ -26,10 +26,13 @@ export function referencePixels(shape: SessionShape): number {
 export function unitsOf(shape: SessionShape, mapSide: number, groundSide: number, longestSongS: number, screenPixels = referencePixels(shape)): SessionUnits {
   return {
     tiles: mapSide * mapSide,
+    tileLayers: mapSide * mapSide * tileLayersOf(shape),
     corners: (mapSide + 1) * (mapSide + 1),
     groundSide,
     screenPixels,
     samplePixels: screenPixels * (shape.multisample ? CANVAS_SAMPLES : 1),
+    shadowTexels: shape.shadowCap * shape.shadowCap,
+    spotShadowMaps: shape.spotShadows ? SPOT_SHADOW_MAPS : 0,
     songSeconds: shape.combatKit ? longestSongS : 0,
     musicTracks: shape.musicShelf ? MUSIC_TRACKS_IN_A_SWAP : 0,
   };
@@ -37,17 +40,20 @@ export function unitsOf(shape: SessionShape, mapSide: number, groundSide: number
 
 const UNIT_COUNTS: Record<ShareUnit, (units: SessionUnits) => number> = {
   tile: (units) => units.tiles,
+  tileLayer: (units) => units.tileLayers,
   corner: (units) => units.corners,
   groundTexel: (units) => units.groundSide * units.groundSide,
   screenPixel: (units) => units.screenPixels,
   samplePixel: (units) => units.samplePixels,
+  shadowTexel: (units) => units.shadowTexels,
+  spotShadowMap: (units) => units.spotShadowMaps,
   songSecond: (units) => units.songSeconds,
   musicTrack: (units) => units.musicTracks,
   fixed: () => 1,
 };
 
-function unitCount(per: ShareUnit, units: SessionUnits): number {
-  return UNIT_COUNTS[per](units);
+function termBytes(term: ShareTerm, units: SessionUnits): number {
+  return term.bytes * UNIT_COUNTS[term.per](units);
 }
 
 export function shareOf(owner: string): MemoryShare | undefined {
@@ -57,7 +63,8 @@ export function shareOf(owner: string): MemoryShare | undefined {
 export function shareBytes(owner: string, units: SessionUnits): number {
   const share = shareOf(owner);
   if (!share) throw new Error(`${owner} has no memory share in MEMORY_SHARES`);
-  return Math.ceil(share.bytes * unitCount(share.per, units));
+  const terms = [share, ...(share.also ?? [])];
+  return Math.ceil(terms.reduce((sum, term) => sum + termBytes(term, units), 0));
 }
 
 export function markIndex(mark: SessionMark | 'end'): number {

@@ -86,16 +86,16 @@ export function antialiasPending(stored: Switch, running: Switch): boolean {
 
 export const SUN_SHADOW_SIZE: Record<ShadowQuality, number> = { full: 4096, low: 2048, off: 2048 };
 
-export function sunShadowSize(quality: ShadowQuality): number {
-  return SUN_SHADOW_SIZE[quality];
+export function sunShadowSize(quality: ShadowQuality, cap: number): number {
+  return Math.min(SUN_SHADOW_SIZE[quality], cap);
 }
 
-export function spotShadowsOn(fit: boolean, quality: ShadowQuality): boolean {
-  return fit && quality === "full";
+export function spotShadowsOn(fit: boolean, quality: ShadowQuality, allowed: boolean): boolean {
+  return allowed && fit && quality === "full";
 }
 
-export function frameSamples(antialias: Switch, onSamples: number): number {
-  return antialias === "on" ? onSamples : 0;
+export function frameSamples(antialias: Switch, onSamples: number, allowed: boolean): number {
+  return allowed && antialias === "on" ? onSamples : 0;
 }
 
 export function scaledBudget(full: number, detail: Detail): number {

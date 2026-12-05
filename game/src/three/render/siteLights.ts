@@ -18,7 +18,7 @@ export const SITE_LIGHT_POOL = 12;
 export const SITE_SHADOW_SLOTS = 3;
 export const SITE_LIGHT_FADE_S = 1.5;
 export const GATE_APRON_MARGIN = 3;
-const SHADOW_MAP = 1024;
+export const SITE_SHADOW_MAP = 1024;
 const SHADOW_BIAS = 0.3;
 
 export const LOOKS: Record<SiteLightKind, Look> = {
@@ -156,7 +156,7 @@ export class SiteLights {
     const casts = this.shadowsOn && index < this.shadowSlots;
     spot.castShadow = casts;
     if (casts) {
-      spot.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP);
+      spot.shadow.mapSize.set(SITE_SHADOW_MAP, SITE_SHADOW_MAP);
       spot.shadow.normalBias = SHADOW_BIAS;
     } else {
       spot.shadow.map?.dispose();

@@ -1,18 +1,29 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { LONGEST_MUSIC_TRACK_S, MEMORY_SHARES, SESSION_MARKS, SESSION_SHAPES, SHAPE_LADDER, type MemoryTierId } from './data/perf';
+import { LONGEST_MUSIC_TRACK_S, MEMORY_SHARES, SESSION_MARKS, SESSION_SHAPES, SHAPE_LADDER, SPOT_SHADOW_MAPS, type MemoryTierId } from './data/perf';
 import { MEMORY_CATEGORIES, MemoryLedger, type MemoryCategory } from './memory-ledger';
 import { declaredPeakMb, fitOf, FrameGaps, liveAt, longestSong, SessionBudget, shareBytes, unitsOf, type FitRow, type SessionUnits } from './session-budget';
 import { expectNoOverruns } from './session-budget-testing';
 import { groundSide } from './three/render/terrain';
 
-const UNITS: SessionUnits = { tiles: 100, corners: 121, groundSide: 50, screenPixels: 1000, samplePixels: 4000, songSeconds: 200, musicTracks: 2 };
+const UNITS: SessionUnits = { tiles: 100, tileLayers: 300, corners: 121, groundSide: 50, screenPixels: 1000, samplePixels: 4000, shadowTexels: 4096, spotShadowMaps: 6, songSeconds: 200, musicTracks: 2 };
 
 describe('unitsOf', () => {
   it('counts tiles and corners from the map side and the drawn pixels from the reference screen', () => {
     const units = unitsOf(SESSION_SHAPES.handheld, 10, 50, 200);
 
-    expect(units).toEqual({ tiles: 100, corners: 121, groundSide: 50, screenPixels: 844 * 390 * 4, samplePixels: 844 * 390 * 16, songSeconds: 200, musicTracks: 2 });
+    expect(units).toMatchObject({ tiles: 100, corners: 121, groundSide: 50, screenPixels: 844 * 390 * 4, samplePixels: 844 * 390 * 16, songSeconds: 200, musicTracks: 2 });
+  });
+
+  it('counts the sun shadow texels at the shape cap and the spot shadow maps only where the shape allows them', () => {
+    expect(unitsOf(SESSION_SHAPES.desktop, 10, 50, 200)).toMatchObject({ shadowTexels: 4096 * 4096, spotShadowMaps: SPOT_SHADOW_MAPS });
+    expect(unitsOf(SESSION_SHAPES.handheld, 10, 50, 200)).toMatchObject({ shadowTexels: 2048 * 2048, spotShadowMaps: SPOT_SHADOW_MAPS });
+    expect(unitsOf(SESSION_SHAPES.lean, 10, 50, 200)).toMatchObject({ shadowTexels: 1024 * 1024, spotShadowMaps: 0 });
+  });
+
+  it('counts three tile layers with the ground block cache and one without it', () => {
+    expect(unitsOf(SESSION_SHAPES.lean, 10, 50, 200).tileLayers).toBe(300);
+    expect(unitsOf(SESSION_SHAPES.floor, 10, 50, 200).tileLayers).toBe(100);
   });
 
   it('draws the reference screen at the shape pixel ratio cap', () => {
@@ -39,6 +50,19 @@ describe('shareBytes', () => {
     expect(shareBytes('ground.roadField.copy', UNITS)).toBe(121 * 16);
     expect(shareBytes('ground.bake.unsaved', UNITS)).toBe(50 * 50 * 4);
     expect(shareBytes('gpu.canvas', UNITS)).toBe(36_000);
+  });
+
+  it('sums every term of a share that grows with more than one unit', () => {
+    const share = MEMORY_SHARES['gpu.textures'];
+    const terms = [share, ...(share.also ?? [])];
+    const perUnit: Record<string, number> = { fixed: 1, screenPixel: 1000, shadowTexel: 4096, spotShadowMap: 6 };
+
+    expect(terms.map((term) => term.per).sort()).toEqual(['fixed', 'screenPixel', 'shadowTexel', 'spotShadowMap']);
+    expect(shareBytes('gpu.textures', UNITS)).toBe(Math.ceil(terms.reduce((sum, term) => sum + term.bytes * perUnit[term.per], 0)));
+  });
+
+  it('counts the tile texture by its layers', () => {
+    expect(shareBytes('ground.tiles', UNITS)).toBe(300 * 4);
   });
 
   it('throws for an owner with no share', () => {
@@ -106,6 +130,7 @@ const CEILINGS: Record<MemoryTierId, { budgetsMb: Record<MemoryCategory, number>
 };
 
 const REGION_SIDE = 1872;
+const LADDER_STEP = 0.85;
 
 function peakOf(tier: MemoryTierId): number {
   const shape = SESSION_SHAPES[tier];
@@ -155,6 +180,14 @@ describe('the session shape', () => {
 
   it('declares handheld no more than desktop on the region map', () => {
     expect(peakOf('handheld')).toBeLessThanOrEqual(peakOf('desktop'));
+  });
+
+  it('declares each shape below handheld at least 15% under the shape above on the region map', () => {
+    const steps = SHAPE_LADDER.slice(2).map((tier, index) => ({ tier, above: SHAPE_LADDER[index + 1] }));
+
+    const short = steps.filter(({ tier, above }) => peakOf(tier) > LADDER_STEP * peakOf(above)).map(({ tier, above }) => `${tier} ${peakOf(tier).toFixed(1)} MB against ${above} ${peakOf(above).toFixed(1)} MB`);
+
+    expect(short).toEqual([]);
   });
 
   it('spans every share over marks that exist, in order', () => {

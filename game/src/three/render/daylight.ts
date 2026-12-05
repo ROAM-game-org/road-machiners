@@ -14,6 +14,7 @@ import type { Vehicle, World } from "../../sim/types";
 import { DEG, type Vec } from "../../sim/vec";
 import { graphics, sunShadowSize, type ShadowQuality } from "../../ui/graphics-settings";
 import { MODEL_FILL } from "./modelFill";
+import { sessionShape } from "../memory-tier";
 import { syncInkLight, type InkLight } from "./inkPaint";
 import { TUNING } from "./inkTuning";
 export { enableSunShadows } from "./shadowFilter";
@@ -276,7 +277,7 @@ export function sunCasters(sun: THREE.DirectionalLight): THREE.OrthographicCamer
 }
 
 export function applySunQuality(sun: THREE.DirectionalLight, quality: ShadowQuality): void {
-  const size = sunShadowSize(quality);
+  const size = sunShadowSize(quality, sessionShape().shadowCap);
   sun.castShadow = quality !== "off";
   if (sun.shadow.mapSize.x === size) return;
   sun.shadow.mapSize.set(size, size);
@@ -295,7 +296,7 @@ export function refreshLitMaterials(scene: THREE.Scene): void {
 export function sunLight(): THREE.DirectionalLight {
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
-  const size = sunShadowSize(graphics().shadows.value());
+  const size = sunShadowSize(graphics().shadows.value(), sessionShape().shadowCap);
   sun.shadow.mapSize.set(size, size);
   sun.shadow.normalBias = 0.3;
   sun.shadow.radius = SHADOW_SOFTNESS;
@@ -319,10 +320,10 @@ const BEAM_RANGE = 70;
 const BEAM_ANGLE = 42 * DEG;
 const BEAM_PENUMBRA = 0.6;
 const BEAM_HEIGHT = 4;
-const SHADOW_BEAMS = 3;
+export const SHADOW_BEAMS = 3;
 const PLAIN_BEAMS = 1;
 export const BEAM_CAP = SHADOW_BEAMS + PLAIN_BEAMS;
-const BEAM_SHADOW_MAP = 1024;
+export const BEAM_SHADOW_MAP = 1024;
 const BEAM_SHADOW_BIAS = 0.3;
 const BEAM_AIM = { ahead: 30, down: 6 };
 

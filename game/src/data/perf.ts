@@ -30,6 +30,8 @@ export type SessionShape = {
   combatKit: boolean;
   musicShelf: boolean;
   multisample: boolean;
+  spotShadows: boolean;
+  groundBlocks: boolean;
   budgetsMb: Record<MemoryCategory, number>;
   untrackedMb: number;
   heapMb: number;
@@ -56,6 +58,8 @@ export const SESSION_SHAPES: Record<MemoryTierId, SessionShape> = {
     combatKit: true,
     musicShelf: true,
     multisample: true,
+    spotShadows: true,
+    groundBlocks: true,
     budgetsMb: { gpu: 600, arrays: 300, sound: 300, worker: 250 },
     untrackedMb: UNTRACKED_MB,
     heapMb: HEAP_MB,
@@ -70,6 +74,8 @@ export const SESSION_SHAPES: Record<MemoryTierId, SessionShape> = {
     combatKit: true,
     musicShelf: true,
     multisample: true,
+    spotShadows: true,
+    groundBlocks: true,
     budgetsMb: HANDHELD_BUDGETS_MB,
     untrackedMb: UNTRACKED_MB,
     heapMb: HEAP_MB,
@@ -84,6 +90,8 @@ export const SESSION_SHAPES: Record<MemoryTierId, SessionShape> = {
     combatKit: false,
     musicShelf: true,
     multisample: true,
+    spotShadows: false,
+    groundBlocks: true,
     budgetsMb: HANDHELD_BUDGETS_MB,
     untrackedMb: UNTRACKED_MB,
     heapMb: HEAP_MB,
@@ -98,6 +106,8 @@ export const SESSION_SHAPES: Record<MemoryTierId, SessionShape> = {
     combatKit: false,
     musicShelf: false,
     multisample: false,
+    spotShadows: false,
+    groundBlocks: false,
     budgetsMb: HANDHELD_BUDGETS_MB,
     untrackedMb: UNTRACKED_MB,
     heapMb: HEAP_MB,
@@ -142,11 +152,22 @@ export const SESSION_MARKS = [
 
 export type SessionMark = (typeof SESSION_MARKS)[number];
 
-export type ShareUnit = 'tile' | 'corner' | 'groundTexel' | 'screenPixel' | 'samplePixel' | 'songSecond' | 'musicTrack' | 'fixed';
+export type ShareUnit = 'tile' | 'tileLayer' | 'corner' | 'groundTexel' | 'screenPixel' | 'samplePixel' | 'shadowTexel' | 'spotShadowMap' | 'songSecond' | 'musicTrack' | 'fixed';
 
-export type MemoryShare = { category: MemoryCategory; per: ShareUnit; bytes: number; from: SessionMark; to: SessionMark | 'end' };
+export type ShareTerm = { per: ShareUnit; bytes: number };
+
+export type MemoryShare = ShareTerm & { category: MemoryCategory; also?: readonly ShareTerm[]; from: SessionMark; to: SessionMark | 'end' };
 
 const MIB = 1024 * 1024;
+const BLOCK_TILE_LAYERS = 3;
+export const SPOT_SHADOW_MAPS = 6;
+const SPOT_SHADOW_SIDE = 1024;
+export const SHADOW_TEXEL_BYTES = 8;
+export const SPOT_SHADOW_BYTES = SHADOW_TEXEL_BYTES * SPOT_SHADOW_SIDE * SPOT_SHADOW_SIDE;
+
+export function tileLayersOf(shape: SessionShape): 1 | typeof BLOCK_TILE_LAYERS {
+  return shape.groundBlocks ? BLOCK_TILE_LAYERS : 1;
+}
 const MIPPED = 4 / 3;
 const ROAD_PICTURE_BYTES = 2048 * 2048 * 4;
 const ROAD_DETAIL_BYTES = 256 * 256 * 4;
@@ -158,7 +179,7 @@ export const LONGEST_MUSIC_TRACK_S = 92;
 export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'gpu.canvas': { category: 'gpu', per: 'samplePixel', bytes: 36 / CANVAS_SAMPLES, from: 'loading physics and models', to: 'end' },
   'gpu.targets': { category: 'gpu', per: 'screenPixel', bytes: 17, from: 'building the renderer', to: 'end' },
-  'gpu.textures': { category: 'gpu', per: 'fixed', bytes: 181 * MIB, from: 'building the renderer', to: 'end' },
+  'gpu.textures': { category: 'gpu', per: 'fixed', bytes: 25 * MIB, also: [{ per: 'screenPixel', bytes: 56 }, { per: 'shadowTexel', bytes: SHADOW_TEXEL_BYTES }, { per: 'spotShadowMap', bytes: SPOT_SHADOW_BYTES }], from: 'building the renderer', to: 'end' },
   'gpu.buffers': { category: 'gpu', per: 'fixed', bytes: 13 * MIB, from: 'building the renderer', to: 'end' },
   'ground.baked': { category: 'gpu', per: 'groundTexel', bytes: 4 * MIPPED, from: 'painting the ground texture', to: 'end' },
   'ground.roadMask': { category: 'gpu', per: 'fixed', bytes: ROAD_PICTURE_BYTES, from: 'painting the road mask', to: 'end' },
@@ -167,7 +188,7 @@ export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'ground.roadWear': { category: 'gpu', per: 'fixed', bytes: ROAD_PICTURE_BYTES, from: 'building the road field', to: 'end' },
   'ground.roadDetail': { category: 'gpu', per: 'fixed', bytes: ROAD_DETAIL_BYTES * MIPPED, from: 'uploading', to: 'end' },
   'ground.roadTone': { category: 'gpu', per: 'fixed', bytes: ROAD_TONE_BYTES, from: 'uploading', to: 'end' },
-  'ground.tiles': { category: 'gpu', per: 'tile', bytes: 12, from: 'building the ground tiles', to: 'end' },
+  'ground.tiles': { category: 'gpu', per: 'tileLayer', bytes: 4, from: 'building the ground tiles', to: 'end' },
   'ground.landform': { category: 'gpu', per: 'groundTexel', bytes: 4 * MIPPED, from: 'painting the landforms', to: 'end' },
   'ground.halfslopes': { category: 'gpu', per: 'corner', bytes: 4, from: 'shaping the land', to: 'end' },
   'ground.crest': { category: 'gpu', per: 'corner', bytes: 8, from: 'building the crest', to: 'end' },
@@ -178,7 +199,7 @@ export const MEMORY_SHARES: Record<string, MemoryShare> = {
   'ground.glass': { category: 'arrays', per: 'tile', bytes: 1, from: 'reading the ground cache', to: 'end' },
   'ground.yard': { category: 'arrays', per: 'tile', bytes: 5, from: 'reading the ground looks', to: 'end' },
   'ground.roadMask.copy': { category: 'arrays', per: 'fixed', bytes: ROAD_PICTURE_BYTES, from: 'painting the road mask', to: 'building the road field' },
-  'ground.tiles.copy': { category: 'arrays', per: 'tile', bytes: 12, from: 'building the ground tiles', to: 'blocks filled' },
+  'ground.tiles.copy': { category: 'arrays', per: 'tileLayer', bytes: 4, from: 'building the ground tiles', to: 'blocks filled' },
   'ground.surround.copy': { category: 'arrays', per: 'tile', bytes: 2, from: 'blending the ground surround', to: 'blending the ground surround' },
   'ground.roadBake': { category: 'arrays', per: 'corner', bytes: 18, from: 'building the road field', to: 'building the road field' },
   'ground.roadField.copy': { category: 'arrays', per: 'corner', bytes: 16, from: 'building the road field', to: 'building the road field' },
