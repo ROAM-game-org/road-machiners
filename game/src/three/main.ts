@@ -2,7 +2,7 @@
 import { prototypeFightFromSearch } from './prototype-fight';
 import { filesOf, formatSupport, recoverBank, reportFailures, SoundBank, startBank, type BankOptions, type LoadedBank } from '../audio/bank';
 import { Mixer } from '../audio/mixer';
-import { bankTrackLoader, MusicShelf } from '../audio/music-shelf';
+import { bankTrackLoader, MusicShelf, NO_MUSIC_SHELF } from '../audio/music-shelf';
 import { SoundPlayer } from '../audio/player';
 import { CONFIG, ERROR_REPORT_URL, FEEDBACK_URL, GAME_VERSION, PLAY_EASE, SFX_BYTES } from '../config';
 import { driveSnapshotOf } from '../phys/turn';
@@ -11,7 +11,7 @@ import { Travel } from './travel';
 import { afterBoot, startTurnWorker } from './turn-worker-start';
 import { BANK, BOOT_SOUNDS, CONTROL_CUES, MIX, MUSIC_SOUNDS, SOUNDS } from '../data/sounds';
 import { installControlSounds } from '../ui/control-sound';
-import { bankKitLoader, CombatMusic } from './combat-music';
+import { bankKitLoader, CombatMusic, NO_COMBAT_MUSIC, type CombatScore } from './combat-music';
 import { startKit } from '../data/start';
 import { PHYSICS } from '../data/physics';
 import { initPhysics } from '../phys/drive';
@@ -352,11 +352,15 @@ sounds.lend(filesOf(MUSIC_SOUNDS));
 const soundPlayer = new SoundPlayer(mixer, sounds, SOUNDS);
 installControlSounds(document, (cue) => soundPlayer.play(cue, { pan: 0, gain: 1 }, 0));
 startBank(mixer.ctx, Object.fromEntries(CONTROL_CUES.map((id) => [id, SOUNDS[id]])), soundOptions, sounds).loaded.catch(reportError);
-const musicShelf = new MusicShelf(sounds, bankTrackLoader(mixer.ctx, { ...soundOptions, owner: 'sound.music' }, (err) => reportMusicFault(err)), (err) => reportMusicFault(err));
+const musicShelf = shape.musicShelf ? new MusicShelf(sounds, bankTrackLoader(mixer.ctx, { ...soundOptions, owner: 'sound.music' }, (err) => reportMusicFault(err)), (err) => reportMusicFault(err)) : NO_MUSIC_SHELF;
 let bankSettled!: () => void;
 const afterBank = new Promise<void>((resolve) => (bankSettled = resolve));
-const kitLoader = bankKitLoader(mixer.ctx, { owner: 'music.kit', expectedBytes: SFX_BYTES, support: soundOptions.support }, (err) => reportMusicFault(err));
-const music = new CombatMusic(mixer.ctx, mixer.input('music'), (name) => afterBank.then(() => kitLoader(name)), Math.random, (err) => reportMusicFault(err));
+function combatMusic(): CombatScore {
+  if (!shape.combatKit) return NO_COMBAT_MUSIC;
+  const kitLoader = bankKitLoader(mixer.ctx, { owner: 'music.kit', expectedBytes: SFX_BYTES, support: soundOptions.support }, (err) => reportMusicFault(err));
+  return new CombatMusic(mixer.ctx, mixer.input('music'), (name) => afterBank.then(() => kitLoader(name)), Math.random, (err) => reportMusicFault(err));
+}
+const music = combatMusic();
 const loading = Promise.all([
   boot.track('physics', initPhysics()),
   boot.track('models', loadModels(undefined, boot.count('models')).then(reportStandIns).then(paintSurfaceMasks)),

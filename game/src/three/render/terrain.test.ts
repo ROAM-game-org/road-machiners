@@ -148,6 +148,12 @@ describe('ground texture side', () => {
     expect(groundSide(REGION.size, 'handheld')).toBe(1024);
     expect(groundSide(HIGHWAY.size, 'handheld')).toBe(1354);
   });
+
+  it('keeps the half side on lean and quarters it on floor', () => {
+    expect(groundSide(REGION.size, 'lean')).toBe(1024);
+    expect(groundSide(REGION.size, 'floor')).toBe(512);
+    expect(groundSide(HIGHWAY.size, 'floor')).toBe(677);
+  });
 });
 
 describe('ground tile blocks', () => {

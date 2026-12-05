@@ -32,6 +32,10 @@ export function bankKitLoader(ctx: BaseAudioContext, options: BankOptions, repor
   };
 }
 
+export type CombatScore = Pick<CombatMusic, 'fire' | 'setCombat' | 'nextSong'>;
+
+export const NO_COMBAT_MUSIC: CombatScore = { fire: () => null, setCombat: () => undefined, nextSong: () => undefined };
+
 export class CombatMusic {
   readonly log: string[] = [];
   private kit: Kit | null = null;

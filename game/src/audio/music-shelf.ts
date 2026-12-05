@@ -6,6 +6,8 @@ export interface MusicTracks {
   release(file: string): void;
 }
 
+export const NO_MUSIC_SHELF: MusicTracks = { want: () => Promise.resolve(false), release: () => undefined };
+
 export type TrackLoader = (file: string) => Promise<AudioBuffer | null>;
 
 export function bankTrackLoader(ctx: BaseAudioContext, options: BankOptions, report: (err: unknown) => void): TrackLoader {

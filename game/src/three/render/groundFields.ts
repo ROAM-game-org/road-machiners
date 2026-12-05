@@ -19,6 +19,7 @@ import { finishSteps } from "../../perf";
 import { memory } from "../../memory-ledger";
 import { keepUntil, ownTexture, releaseCopy, uploadOnce } from './upload-once';
 import { SURROUND_CELL_TILES, surroundTexture } from "./groundSurround";
+import { sessionShape } from "../memory-tier";
 
 const S = PHYSICS.metersPerTile;
 const PIXEL_SPLIT = 3;
@@ -51,7 +52,7 @@ export function* groundFieldPieces(newMask: () => PaintCanvas, t: Terrain, shelt
   const roadWear = uploadOnce(yield* sliced(wearTextureSteps(mask, t)), 'ground.roadWear', () => finishSteps(wearTextureSteps(paintedMask(newMask, t), t)).image);
   releaseCopy(roadMask);
   yield "building the ground tiles";
-  const tiles = tileTexture(t, materials);
+  const tiles = tileTexture(t, materials, sessionShape().groundBlocks);
   const uniforms = {
     roadMask: { value: roadMask },
     roadDetail: { value: ownTexture(imageTexture(paintRoadDetail(), THREE.NearestFilter, THREE.SRGBColorSpace), 'ground.roadDetail') },
@@ -95,9 +96,9 @@ function roadHoles(t: Terrain): RoadHole[] {
   return windowCraters(key.seed, key.window).map((c) => ({ pos: fromRoad(key.seed, key.window, c.at.n, c.at.u), radius: Math.max(inset, c.radius - inset) }));
 }
 
-function tileData(t: Terrain, materials: Uint8Array): Uint8Array {
+function tileData(t: Terrain, materials: Uint8Array, layers: number): Uint8Array {
   const shown = shownLooks(t);
-  const data = new Uint8Array(t.size * t.size * 4 * TILE_LAYERS);
+  const data = new Uint8Array(t.size * t.size * 4 * layers);
   const look = groundLooks(t);
   const glass = glassOf(t);
   const turns = fieldTurns(shown, t.size);
@@ -115,17 +116,26 @@ function blockWriterOn(materials: Uint8Array, side: number, data: Uint8Array): (
   return blockWriter(materials, side, data.subarray(layer * TILE_LAYER.blockLead, layer * TILE_LAYER.blockRest), data.subarray(layer * TILE_LAYER.blockRest));
 }
 
-function filledTileImage(t: Terrain): { data: Uint8Array; width: number; height: number; depth: number } {
+function filledTileImage(t: Terrain, blocks: boolean): { data: Uint8Array; width: number; height: number; depth: number } {
   const materials = materialsOf(t);
-  const data = tileData(t, materials);
-  blockWriterOn(materials, t.size, data)(0, t.size);
-  return { data, width: t.size, height: t.size, depth: TILE_LAYERS };
+  const layers = tileLayerCount(blocks);
+  const data = tileData(t, materials, layers);
+  if (blocks) blockWriterOn(materials, t.size, data)(0, t.size);
+  return { data, width: t.size, height: t.size, depth: layers };
 }
 
-function tileTexture(t: Terrain, materials: Uint8Array): { texture: THREE.DataArrayTexture; ready: { value: boolean }; filled: Promise<void> } {
-  const data = tileData(t, materials);
-  const texture = uploadOnce(keepUntil(linear(new THREE.DataArrayTexture(data, t.size, t.size, TILE_LAYERS))), 'ground.tiles', () => filledTileImage(t));
+function tileLayerCount(blocks: boolean): number {
+  return blocks ? TILE_LAYERS : 1;
+}
+
+export type TileTexture = { texture: THREE.DataArrayTexture; ready: { value: boolean }; filled: Promise<void> };
+
+export function tileTexture(t: Terrain, materials: Uint8Array, blocks: boolean): TileTexture {
+  const data = tileData(t, materials, tileLayerCount(blocks));
+  const texture = linear(new THREE.DataArrayTexture(data, t.size, t.size, tileLayerCount(blocks)));
   const ready = { value: false };
+  if (!blocks) return { texture: uploadOnce(texture, 'ground.tiles', () => filledTileImage(t, false)), ready, filled: Promise.resolve() };
+  uploadOnce(keepUntil(texture), 'ground.tiles', () => filledTileImage(t, true));
   const filled = fillBlocksLater(materials, t.size, texture, ready);
   filled.catch(() => undefined);
   return { texture, ready, filled };
