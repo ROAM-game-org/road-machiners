@@ -54,6 +54,7 @@ export class SimWorker {
   private terrainSent: World["terrain"] | null = null;
   private terrainReady: (() => void) | null = null;
   private serial = 0;
+  private lastLane: SimLane | null = null;
   private running: { id: number; job: SimJob } | null = null;
   private readonly waiting = new Map<SimLane, SimJob>();
 
@@ -89,7 +90,7 @@ export class SimWorker {
   }
 
   private nextJob(): SimJob | null {
-    const lane = LANES_IN_ORDER.find((candidate) => this.waiting.has(candidate));
+    const lane = LANES_IN_ORDER.find((candidate) => this.waiting.has(candidate) && candidate !== this.lastLane) ?? LANES_IN_ORDER.find((candidate) => this.waiting.has(candidate));
     if (!lane) return null;
     const job = this.waiting.get(lane) ?? null;
     this.waiting.delete(lane);
@@ -99,7 +100,14 @@ export class SimWorker {
   private pump(): void {
     if (this.running || !this.canStart()) return;
     const job = this.nextJob();
-    if (job) this.post(job);
+    if (!job) return;
+    try {
+      this.post(job);
+    } catch (error) {
+      this.running = null;
+      job.fail(error instanceof Error ? error.message : String(error));
+      this.pump();
+    }
   }
 
   private post(job: SimJob): void {
@@ -112,6 +120,7 @@ export class SimWorker {
     timed(postLabel(`send-${job.lane}-post`, request), () => worker.postMessage(request, sent));
     this.terrainSent = job.terrain;
     this.running = { id, job };
+    this.lastLane = job.lane;
   }
 
   private createWorker(): Worker {

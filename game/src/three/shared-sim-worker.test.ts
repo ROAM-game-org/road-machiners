@@ -214,3 +214,24 @@ it("passes the memory the sim worker reports to the page ledger and holds the pa
   expect(memory.isHeld(world.terrain)).toBe(true);
   expect(memory.ownerBytes().get("page.terrain")?.bytes).toBe((world.terrain.heights.length + world.terrain.types.length) * 8);
 });
+
+it("runs a waiting turn after one preview even when a newer preview waits", () => {
+  sim.submit(job("preview", "preview 1"));
+  sim.submit(job("turn", "turn"));
+  sim.submit(job("preview", "preview 2"));
+  latest().answer();
+  expect(latest().posted.map((p) => p.kind)).toEqual(["preview", "turn"]);
+  latest().answer();
+  expect(latest().posted.map((p) => p.kind)).toEqual(["preview", "turn", "preview"]);
+});
+
+it("fails a job whose request cannot be built instead of leaving it unsettled", () => {
+  const broken = job("turn", "broken");
+  broken.build = () => {
+    throw new Error("cannot clone");
+  };
+  sim.submit(broken);
+  sim.submit(job("turn", "next"));
+  expect(log).toEqual(["broken failed: cannot clone"]);
+  expect(latest().posted.map((p) => p.kind)).toEqual(["turn"]);
+});
