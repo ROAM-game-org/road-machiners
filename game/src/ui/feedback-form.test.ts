@@ -15,6 +15,7 @@ const context: ReportContext = {
   language: "en",
   host: "web",
   graphics: null,
+  memory: { gpuMb: 0, arraysMb: 0, soundMb: 0, workerMb: 0, totalMb: 0, top: [], peakMb: 0 },
   screen: { width: 1280, height: 720, pixelRatio: 1, uiSize: 1 },
   turn: 12,
   log: ["Day 1 08:00 Arrived"],

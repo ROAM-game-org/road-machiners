@@ -1,4 +1,5 @@
 import { HIGHWAY } from '../data/modes';
+import { finishSteps } from '../perf';
 import { ROAD_CLASS_MAX_HALF } from '../data/roads';
 import { hashRandom } from '../sim/rng';
 import type { Vec } from '../sim/vec';
@@ -26,6 +27,7 @@ const PATCH_CHANCE = 0.55;
 const PATCH_LIGHT_SHARE = 0.3;
 const FULL = 255;
 const BLOCK = 8;
+const WEAR_BAND_ROWS = BLOCK * 32;
 
 export const BAND_SPREAD = ROAD.paint.bandSpread;
 export const WEAR_MAX_HALF = ROAD_CLASS_MAX_HALF + BAND_SPREAD;
@@ -48,19 +50,33 @@ export function wearHalf(roadHalf: number): number {
 }
 
 export function paintRoadWear(field: WearField, runs: readonly WearRun[], surface: RoadSurface, seams: SeamField | null, seed: number): Uint8Array {
+  return finishSteps(paintRoadWearSteps(field, runs, surface, seams, seed));
+}
+
+type WearPaint = { out: Uint8Array; field: WearField; surface: RoadSurface; seams: SeamField | null; profiles: Profile[] };
+
+export function* paintRoadWearSteps(field: WearField, runs: readonly WearRun[], surface: RoadSurface, seams: SeamField | null, seed: number): Generator<void, Uint8Array> {
   const out = new Uint8Array(field.size * field.size * 4);
   for (let i = 0; i < out.length; i += 4) out[i + 3] = WEAR_NEUTRAL;
   const profiles = runs.map((run) => profileOf(seed + (run.road ?? 0), run.half, (run.from ?? 0) + lengthOf(run.points)));
-  for (let by = 0; by < field.size; by += BLOCK)
-    for (let bx = 0; bx < field.size; bx += BLOCK) {
-      const xEnd = Math.min(bx + BLOCK, field.size);
-      const yEnd = Math.min(by + BLOCK, field.size);
-      const at = (p: number) => field.from + p / field.res;
-      const segments = surface.near(at(bx), at(by), at(xEnd), at(yEnd), J_FAR + 1);
-      if (segments.length === 0) continue;
-      for (let py = by; py < yEnd; py++) for (let px = bx; px < xEnd; px++) paintTexel(out, field, surface, segments, seams, profiles, px, py);
-    }
+  const paint = { out, field, surface, seams, profiles };
+  for (let by = 0; by < field.size; by += BLOCK) {
+    if (by > 0 && by % WEAR_BAND_ROWS === 0) yield;
+    paintBlockRow(paint, by);
+  }
   return out;
+}
+
+function paintBlockRow(paint: WearPaint, by: number): void {
+  const { out, field, surface, seams, profiles } = paint;
+  const at = (p: number) => field.from + p / field.res;
+  const yEnd = Math.min(by + BLOCK, field.size);
+  for (let bx = 0; bx < field.size; bx += BLOCK) {
+    const xEnd = Math.min(bx + BLOCK, field.size);
+    const segments = surface.near(at(bx), at(by), at(xEnd), at(yEnd), J_FAR + 1);
+    if (segments.length === 0) continue;
+    for (let py = by; py < yEnd; py++) for (let px = bx; px < xEnd; px++) paintTexel(out, field, surface, segments, seams, profiles, px, py);
+  }
 }
 
 function paintTexel(out: Uint8Array, field: WearField, surface: RoadSurface, segments: Int32Array, seams: SeamField | null, profiles: Profile[], px: number, py: number): void {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { workerError } from './three/travel';
+import { workerError } from './three/shared-sim-worker';
 import { errorText, Stalled, withinMs, type Timers } from './stall';
 
 function fakeTimers() {

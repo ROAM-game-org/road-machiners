@@ -5,13 +5,14 @@ import { hasTimedFire } from '../sim/timed-combat';
 import { RULES } from '../data/rules';
 import { CHASSIS } from '../data/chassis';
 import { warmRoutes } from '../sim/path';
-import { PERF } from '../data/perf';
+import { NAV_CACHE_BYTES, PERF } from '../data/perf';
 import { REGION } from '../data/region';
-import { buildCellsAround, prepareRouteTerrain, WARM_RING } from '../sim/nav/layer';
+import { buildCellsAround, dropTerrainNav, hasNavRoom, navBytes, prepareRouteTerrain, trimNav, WARM_RING } from '../sim/nav/layer';
 import { endTurn } from '../sim/world';
 import { campWarmSteps } from '../sim/camp-warm';
 import { inQuestLanguage } from '../sim/quests';
 import { QUEST_LANGUAGES, type QuestLanguage } from '../data/quests';
+import { JS_SLOT_BYTES, memory, type WorkerMemory } from '../memory-ledger';
 import { perfSnapshot, resetPerf, takePerf, timed, type PerfStat } from '../perf';
 import { playerVehicle } from '../sim/damage';
 import { advanceFar, isNear, settleWoken } from '../sim/far';
@@ -134,13 +135,12 @@ export class SentObstacles {
   }
 }
 export type TerrainRequest = { kind: 'terrain'; terrain: PackedTerrain };
-export type WarmRequest = { kind: 'warm'; world: Omit<TurnState, 'obstacles'>; obstacles: ObstacleSync };
-export type WorkerRequest = TurnRequest | PreviewRequest | TerrainRequest | WarmRequest;
+export type WorkerRequest = TurnRequest | PreviewRequest | TerrainRequest;
 export type WorkerFailure = { id: number; error: string };
 export type IdleFailure = { idleError: string };
 export type TerrainReady = { terrainReady: true };
 export type PostedTurn = Omit<PreparedTurn, 'world'> & { world: Omit<TurnState, 'obstacles'> };
-export type TurnResponse = { id: number; turn: PostedTurn; obstacles: ObstacleSync; perf: Record<string, PerfStat>; idle?: Record<string, PerfStat>; sentAt: number } | WorkerFailure | IdleFailure | TerrainReady;
+export type TurnResponse = { id: number; turn: PostedTurn; obstacles: ObstacleSync; perf: Record<string, PerfStat>; idle?: Record<string, PerfStat>; memory?: WorkerMemory; sentAt: number } | WorkerFailure | IdleFailure | TerrainReady;
 
 export function postLabel(base: string, request: { terrain: unknown; obstacles: ObstacleSync }): string {
   const obstacles = request.obstacles.kind === 'same' ? '' : `-obstacles-${request.obstacles.kind}`;
@@ -150,7 +150,7 @@ export function postLabel(base: string, request: { terrain: unknown; obstacles: 
 export function joinTurn(turn: PostedTurn, obstacles: ObstacleSync, before: TurnState): PreparedTurn {
   return { ...turn, world: { ...turn.world, obstacles: applyObstacles(before.obstacles, obstacles) } };
 }
-export type PreviewResponse = { id: number; preview: PlanFrames; perf: Record<string, PerfStat>; idle?: Record<string, PerfStat> } | WorkerFailure | IdleFailure | TerrainReady;
+export type PreviewResponse = { id: number; preview: PlanFrames; perf: Record<string, PerfStat>; idle?: Record<string, PerfStat>; memory?: WorkerMemory } | WorkerFailure | IdleFailure | TerrainReady;
 
 function requireQuestLanguage(lang: QuestLanguage): void {
   if (!QUEST_LANGUAGES.includes(lang)) throw new Error(`Turn task has no quest language ${lang}`);
@@ -247,30 +247,30 @@ export function startTurnWorker(): void {
   let terrain: World['terrain'] | null = null;
   let obstacles: Obstacle[] | null = null;
   const ready = initPhysics();
+  const useTerrain = (next: World['terrain']) => {
+    if (terrain && terrain !== next) dropTerrain(terrain);
+    terrain = next;
+  };
   self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
     const request = event.data;
     if (request.kind === 'terrain') {
       const unpacked = unpackTerrain(request.terrain);
-      terrain = unpacked;
+      useTerrain(unpacked);
       timed('route-terrain', () => prepareRouteTerrain(unpacked));
       self.postMessage({ terrainReady: true } satisfies TerrainReady);
       return;
     }
-    if (request.kind === 'warm') {
-      if (!terrain) throw new Error('Turn worker has no terrain');
-      obstacles = applyObstacles(obstacles, request.obstacles);
-      buildWhileIdle(terrain, { ...request.world, obstacles });
-      return;
-    }
     try {
+      if (terrain) trimNav(terrain, NAV_CACHE_BYTES);
       obstacles = applyObstacles(obstacles, request.obstacles);
       await ready;
       const idle = takePerf();
-      terrain = request.terrain ? unpackTerrain(request.terrain) : terrain;
+      if (request.terrain) useTerrain(unpackTerrain(request.terrain));
       const task = taskOf(request, obstacles, terrain);
       answer(task, task.terrain, idle);
       buildWhileIdle(task.terrain, task.world);
     } catch (error) {
+      idleRun++;
       self.postMessage({ id: request.id, error: errorText(error) } satisfies WorkerFailure);
     } finally {
       resetPerf();
@@ -279,6 +279,11 @@ export function startTurnWorker(): void {
 }
 
 let idleRun = 0;
+
+function dropTerrain(old: World['terrain']): void {
+  idleRun++;
+  dropTerrainNav(old);
+}
 
 export function warmRadii(world: Pick<TurnState, 'vehicles' | 'player'>): number[] {
   const player = world.vehicles.find((v) => v.id === world.player.vehicleId);
@@ -298,23 +303,24 @@ function buildWhileIdle(terrain: World['terrain'], world: TurnState): void {
   const step = () => {
     if (run !== idleRun) return;
     const radius = radii.shift();
-    if (radius !== undefined) {
-      if (idleStep(run, () => warmRoutes({ ...world, terrain }, [radius]))) setTimeout(step, 0);
-      return;
-    }
-    const built = idleStep(run, () => buildCellsAround(terrain, center, performance.now() + PERF.routes.idleSliceMs, WARM_RING, cellRadii));
+    if (radius !== undefined) return void (warmRadius(run, { ...world, terrain }, radius) && setTimeout(step, 0));
+    const built = idleStep(run, () => buildCellsAround(terrain, center, { until: performance.now() + PERF.routes.idleSliceMs, budget: NAV_CACHE_BYTES }, WARM_RING, cellRadii));
     if (!built) return;
     if (built.value) return void setTimeout(step, 0);
     const camps = idleStep(run, () => campWarmSteps({ ...world, terrain }));
-    if (camps) warmCamps(run, camps.value);
+    if (camps) warmCamps(run, terrain, camps.value);
   };
   setTimeout(step, 0);
 }
 
-function warmCamps(run: number, steps: (() => void)[]): void {
+function warmRadius(run: number, world: World, radius: number): boolean {
+  return hasNavRoom(world.terrain, NAV_CACHE_BYTES) && idleStep(run, () => warmRoutes(world, [radius])) !== null;
+}
+
+function warmCamps(run: number, terrain: World['terrain'], steps: (() => void)[]): void {
   const next = steps.shift();
-  if (!next || run !== idleRun) return;
-  if (idleStep(run, () => timed('camp-warm', next))) setTimeout(() => warmCamps(run, steps), 0);
+  if (!next || run !== idleRun || !hasNavRoom(terrain, NAV_CACHE_BYTES)) return;
+  if (idleStep(run, () => timed('camp-warm', next))) setTimeout(() => warmCamps(run, terrain, steps), 0);
 }
 
 function idleStep<T>(run: number, work: () => T): { value: T } | null {
@@ -341,17 +347,30 @@ function answer(request: Answerable, terrain: World['terrain'], idle: Record<str
     case 'turn': {
       const { world: { obstacles, ...world }, ...turn } = computeRequestedTurn(request, terrain);
       const changed = diffObstacles(request.world.obstacles, obstacles);
-      self.postMessage({ id: request.id, turn: { ...turn, world }, obstacles: changed, perf: perfSnapshot(), idle, sentAt: wallClock() } satisfies TurnResponse, {
+      self.postMessage({ id: request.id, turn: { ...turn, world }, obstacles: changed, perf: perfSnapshot(), idle, memory: workerMemory(terrain), sentAt: wallClock() } satisfies TurnResponse, {
         transfer: [turn.result.next.snapshot, turn.tail?.next.snapshot].flatMap((s) => (s ? [s.buffer as ArrayBuffer] : [])),
       });
       return;
     }
     case 'preview':
-      self.postMessage({ id: request.id, preview: computePreview(request, terrain), perf: perfSnapshot(), idle } satisfies PreviewResponse);
+      self.postMessage({ id: request.id, preview: computePreview(request, terrain), perf: perfSnapshot(), idle, memory: workerMemory(terrain) } satisfies PreviewResponse);
       return;
     default:
       throw new Error(`Unknown worker request kind ${(request as { kind: unknown }).kind}`);
   }
+}
+
+const navHold = {};
+
+export function terrainBytes(terrain: World['terrain']): number {
+  return (terrain.heights.length + terrain.types.length) * JS_SLOT_BYTES + (terrain.routes?.byteLength ?? 0);
+}
+
+export function workerMemory(terrain: World['terrain']): WorkerMemory {
+  if (!memory.isHeld(terrain)) memory.hold('worker.terrain', 'worker', terrain, terrainBytes(terrain));
+  if (memory.isHeld(navHold)) memory.resize(navHold, navBytes(terrain));
+  else memory.hold('worker.nav', 'worker', navHold, navBytes(terrain));
+  return memory.workerShare();
 }
 
 const STOPPED = 0.05;

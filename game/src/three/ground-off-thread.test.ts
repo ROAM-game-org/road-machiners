@@ -1,8 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GroundBake } from "../render/groundPaint";
 import { packTypes } from "../sim/terrain";
 import { TEST_MAP } from "../test/map";
 import { startGroundBaker, type GroundBakerParts } from "./ground-off-thread";
+import { installMemoryTier } from "./memory-tier";
+import { memory } from "../memory-ledger";
+import { groundSide } from "./render/terrain";
 
 vi.mock("../render/groundPaint", async (original) => ({
   ...(await original<typeof import("../render/groundPaint")>()),
@@ -10,15 +13,20 @@ vi.mock("../render/groundPaint", async (original) => ({
   adoptGroundBake: vi.fn(),
 }));
 
-const bake = { pixels: new Uint8ClampedArray(4), glass: new Uint8Array(1), look: new Uint8Array(1) } as unknown as GroundBake;
+function freshBake(): GroundBake {
+  return { pixels: new Uint8ClampedArray(4), glass: new Uint8Array(1), look: new Uint8Array(1) } as unknown as GroundBake;
+}
+
+const bake = freshBake();
 
 class FakeWorker {
   posted: unknown[] = [];
   terminated = false;
   onmessage: ((event: { data: GroundBake }) => void) | null = null;
+  readonly answer = freshBake();
   postMessage(message: unknown): void {
     this.posted.push(message);
-    queueMicrotask(() => this.onmessage?.({ data: bake }));
+    queueMicrotask(() => this.onmessage?.({ data: this.answer }));
   }
   terminate(): void {
     this.terminated = true;
@@ -49,6 +57,21 @@ function parts(cached: GroundBake | null, useCache = true) {
 }
 
 describe("the ground baker", () => {
+  afterEach(() => void installMemoryTier({ shape: "desktop", chosenBy: "device" }));
+
+  it("bakes a handheld ground at its own side and caches it apart from the desktop one", async () => {
+    installMemoryTier({ shape: "handheld", chosenBy: "device" });
+    const { fake, workers, writes } = parts(null);
+
+    const baking = startGroundBaker(fake)(TEST_MAP.terrain, "k", noStep);
+    await baking.baked;
+    baking.keep();
+
+    const side = groundSide(TEST_MAP.terrain.size, "handheld");
+    expect((workers[0].posted[0] as { side: number }).side).toBe(side);
+    expect(writes).toEqual([`k|${side}`]);
+  });
+
   it("sends the worker the tile types, size and atlas and no heights", async () => {
     const { fake, workers } = parts(null);
 
@@ -83,8 +106,23 @@ describe("the ground baker", () => {
     expect(workers).toHaveLength(1);
     expect(workers[0].posted).toHaveLength(1);
     expect(workers[0].terminated).toBe(true);
-    expect(writes).toEqual(["k"]);
-    expect(written).toEqual([bake]);
+    expect(writes).toEqual([`k|${groundSide(TEST_MAP.terrain.size, "desktop")}`]);
+    expect(written).toEqual([workers[0].answer]);
+  });
+
+  it("counts a fresh bake's pixels until the cache has them", async () => {
+    const { fake, workers } = parts(null);
+    let saved = (): void => undefined;
+    fake.writeCache = () => new Promise<void>((resolve) => { saved = resolve; });
+
+    const baking = startGroundBaker(fake)(TEST_MAP.terrain, "k", noStep);
+    await baking.baked;
+    baking.keep();
+    const pixels = workers[0].answer.pixels.buffer;
+    expect(memory.isHeld(pixels)).toBe(true);
+
+    saved();
+    await vi.waitFor(() => expect(memory.isHeld(pixels)).toBe(false));
   });
 
   it("keeps nothing when the worker could not bake", async () => {

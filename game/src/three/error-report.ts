@@ -8,6 +8,8 @@ import { noteError } from './crash';
 import { TurnFailure } from './travel';
 import { uiSize } from '../ui/ui-size';
 import type { FramePaceSummary, PaceSlice } from './frame-pace';
+import { memory, type MemorySnapshot } from '../memory-ledger';
+import type { ReportStart } from './start-shape';
 
 export type GraphicsFacts = { renderer: string; drawn: { width: number; height: number }; renderScale: number; autoScale: number; frames: FramePaceSummary; timeline: PaceSlice[] };
 
@@ -19,12 +21,16 @@ export type ReportContext = {
   host: 'web' | 'desktop';
   screen: { width: number; height: number; pixelRatio: number; uiSize: number };
   graphics: GraphicsFacts | null;
+  memory: HeldSnapshot;
   turn: number | null;
   log: string[];
   world: object | null;
   autosave: string | null;
   autosaveIsWorld: boolean;
+  start?: ReportStart;
 };
+
+export type HeldSnapshot = MemorySnapshot & { peakMb: number };
 
 export type ErrorReport = ReportContext & {
   error: { name: string; message: string; stack: string };
@@ -44,6 +50,7 @@ export class GameContext {
   private slots: SaveSlots | null = null;
   private graphics: (() => GraphicsFacts) | null = null;
   private runId: string | null = null;
+  private start: ReportStart | null = null;
 
   constructor(
     private readonly build: string,
@@ -63,6 +70,10 @@ export class GameContext {
     if (this.runId !== null) return autosaveSlot('auto', this.runId);
     const newest = this.slots ? listSaves(this.slots, CONFIG.saveSlots).find((info) => autosaveOf(info.slot)?.kind === 'auto') : undefined;
     return newest?.slot ?? null;
+  }
+
+  watchStart(start: ReportStart): void {
+    this.start = start;
   }
 
   watchGraphics(source: () => GraphicsFacts): void {
@@ -88,7 +99,9 @@ export class GameContext {
       language: document.documentElement.lang,
       host: desktopHost(window) === null ? 'web' as const : 'desktop' as const,
       graphics: this.graphicsFacts(),
+      memory: { ...memory.snapshot(), peakMb: memory.peak().totalMb },
       screen: { width: window.innerWidth, height: window.innerHeight, pixelRatio: window.devicePixelRatio, uiSize: uiSize().applied() },
+      ...(this.start && { start: this.start }),
     };
   }
 

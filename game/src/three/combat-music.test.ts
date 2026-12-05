@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const SUPPORT = { ogg: 'probably', m4a: 'maybe' };
-const ctx = { sampleRate: 100, state: 'suspended', createBuffer: (_c: number, length: number) => ({ length, duration: length / 100 }), decodeAudioData: async () => ({ length: 100 }) } as unknown as BaseAudioContext;
+const ctx = { sampleRate: 100, state: 'suspended', createBuffer: (_c: number, length: number) => ({ length, duration: length / 100, numberOfChannels: 1 }), decodeAudioData: async () => ({ length: 100, numberOfChannels: 1 }) } as unknown as BaseAudioContext;
 const EXPECTED = Object.fromEntries(
   ['song-clash-a', 'song-clash-a-guitars', 'song-clash-a-cymbals'].flatMap((name) => [1, 2].flatMap((n) => ['ogg', 'm4a'].map((ext) => [`${name}-${n}.${ext}`, 24]))),
 );

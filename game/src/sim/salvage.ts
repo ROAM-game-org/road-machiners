@@ -11,7 +11,7 @@ import { makePart, newId, partWithId } from './factory';
 import { atlasOf, icarusAtlas, type AtlasKey } from './atlas';
 import { clearOfSites, findRoadWreckSpot, isBreakable, mapObstacles, propReach } from './mapgen';
 import { startComponent } from './nav/astar';
-import { CELL, CLEARANCE, climbNeed, componentOf, navLayer, type NavLayer } from './nav/layer';
+import { CELL, CLEARANCE, climbReach, componentOf, navLayer, type NavLayer } from './nav/layer';
 import { ROAD_INDEX } from './road-index';
 import { playerVehicle, vehicleById } from './damage';
 import { isKnockedOut } from './defeat';
@@ -950,8 +950,7 @@ export function reachable(layer: NavLayer, o: Obstacle, climb: number): boolean 
 export function standPoint(layer: NavLayer, o: Obstacle, climb: number): Vec | null {
   const road = startComponent(layer, cellAt(layer, nearestRoadPoint(o.pos)));
   if (road === 0) return null;
-  const need = climbNeed(layer);
-  const steps = Math.floor(climb / REGION.navigation.climbStep + 1e-9);
+  const climbable = climbReach(layer, Math.floor(climb / REGION.navigation.climbStep + 1e-9));
   const ring = propReach(o) + layer.radius + CLEARANCE;
   const inReach = (propReach(o) + ECONOMY.useRange) * ECONOMY.interactionScale;
   for (let k = 0; k < RING_DIRECTIONS; k++) {
@@ -959,7 +958,7 @@ export function standPoint(layer: NavLayer, o: Obstacle, climb: number): Vec | n
     for (let past = 0; past <= RING_PAST; past++) {
       const at = { x: o.pos.x + Math.cos(angle) * (ring + past), y: o.pos.y + Math.sin(angle) * (ring + past) };
       const cell = cellAt(layer, at);
-      if (dist(centreOf(layer, cell), o.pos) <= inReach && componentOf(layer, cell) === road && need[cell] <= steps) return centreOf(layer, cell);
+      if (dist(centreOf(layer, cell), o.pos) <= inReach && componentOf(layer, cell) === road && climbable(cell)) return centreOf(layer, cell);
     }
   }
   return null;

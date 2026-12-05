@@ -1,7 +1,10 @@
 import * as THREE from "three";
 import type { Terrain } from "../../sim/terrain";
 import { TUNING } from "./inkTuning";
-import { GroundLandform } from "./groundLandform";
+import { groundLandformSteps, halfFloatSteps, type GroundLandform } from "./groundLandform";
+import { finishSteps } from "../../perf";
+import { uploadOnce } from './upload-once';
+import { sliced, type Piece } from "./stepped";
 
 const CREST_REACH_TILES = 4;
 const CREST_BROAD_REACH_TILES = 10;
@@ -25,6 +28,8 @@ const CREST_GAP_METERS = 9;
 const CREST_SWELL_METERS = 6;
 const CREST_NONE_METERS = 100;
 const CREST_NONE = -1;
+const CREST_BAND_ROWS = 256;
+const CREST_FIELD_LINES = 512;
 const CORNERS = [[0, 0], [1, 0], [0, 1], [1, 1]] as const;
 const LINK_STEPS = squareSteps(CREST_LINK_TILES).filter((step) => step.x !== 0 || step.y !== 0);
 const CLAIM_STEPS = squareSteps(1);
@@ -45,21 +50,29 @@ export const CREST_SHAPE: CrestShape = { leastFoldMeters: 3, leastTiles: CREST_M
 type FoldTest = { reach: number; leastFold: number; standout: number; corners: ArrayLike<number> };
 
 export function crestLines(form: Float32Array, corners: ArrayLike<number>, side: number, metersPerTile: number, shape: CrestShape): CrestPoint[][] {
+  return finishSteps(crestLineSteps(form, corners, side, metersPerTile, shape));
+}
+
+function* crestLineSteps(form: Float32Array, corners: ArrayLike<number>, side: number, metersPerTile: number, shape: CrestShape): Generator<void, CrestPoint[][]> {
   if (!(shape.leastFoldMeters > 0)) throw new Error(`A crest needs a positive least fold, got ${shape.leastFoldMeters}`);
   if (!(shape.standout >= 0 && shape.standout <= 1)) throw new Error(`A crest standout share must be from 0 to 1, got ${shape.standout}`);
   const leastFold = shape.leastFoldMeters / metersPerTile;
-  const fine = crestCorners(form, side, { reach: CREST_REACH_TILES, leastFold, standout: shape.standout, corners });
-  const broad = crestCorners(form, side, { reach: CREST_BROAD_REACH_TILES, leastFold: leastFold * (CREST_BROAD_REACH_TILES / CREST_REACH_TILES), standout: 0, corners });
+  const fine = yield* crestCornerSteps(form, side, { reach: CREST_REACH_TILES, leastFold, standout: shape.standout, corners });
+  const broad = yield* crestCornerSteps(form, side, { reach: CREST_BROAD_REACH_TILES, leastFold: leastFold * (CREST_BROAD_REACH_TILES / CREST_REACH_TILES), standout: 0, corners });
   const crest = joined(fine, apart(broad, fine, side), side);
+  yield;
   return chained(crest, side)
     .filter((line) => lengthOf(line) >= shape.leastTiles)
     .map((line) => smoothed(line.map((p) => snapped(form, corners, side, p))));
 }
 
-function crestCorners(f: Float32Array, side: number, test: FoldTest): Uint8Array {
+function* crestCornerSteps(f: Float32Array, side: number, test: FoldTest): Generator<void, Uint8Array> {
   const crest = new Uint8Array(side * side);
   const edge = test.reach + 2;
-  for (let y = edge; y < side - edge; y++) for (let x = edge; x < side - edge; x++) crest[y * side + x] = isCrest(f, side, x, y, test) ? 1 : 0;
+  for (let y = edge; y < side - edge; y++) {
+    if ((y - edge) % CREST_BAND_ROWS === CREST_BAND_ROWS - 1) yield;
+    for (let x = edge; x < side - edge; x++) crest[y * side + x] = isCrest(f, side, x, y, test) ? 1 : 0;
+  }
   return crest;
 }
 
@@ -236,6 +249,10 @@ function smoothed(line: CrestPoint[]): CrestPoint[] {
 }
 
 export function crestField(lines: CrestPoint[][], side: number, metersPerTile: number): Float32Array {
+  return finishSteps(crestFieldSteps(lines, side, metersPerTile));
+}
+
+function* crestFieldSteps(lines: CrestPoint[][], side: number, metersPerTile: number): Generator<void, Float32Array> {
   const field = new Float32Array(side * side * 4);
   const best = new Float32Array(side * side).fill(Infinity);
   for (let k = 0; k < side * side; k++) {
@@ -243,7 +260,8 @@ export function crestField(lines: CrestPoint[][], side: number, metersPerTile: n
     field[k * 4 + 1] = CREST_NONE_METERS;
     field[k * 4 + 3] = CREST_NONE;
   }
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
+    if (index % CREST_FIELD_LINES === CREST_FIELD_LINES - 1) yield;
     const total = lengthOf(line);
     let along = 0;
     for (let n = 1; n < line.length; n++) {
@@ -311,12 +329,12 @@ export type CrestUniforms = {
 
 export type Land = { landform: GroundLandform; crest: GroundCrest };
 
-export function* landPieces(t: Terrain, metersPerTile: number): Generator<string, Land> {
+export function* landPieces(t: Terrain, metersPerTile: number): Generator<Piece, Land> {
   yield "shaping the land";
-  const landform = new GroundLandform(t.heights, t.size + 1, metersPerTile);
+  const landform = yield* sliced(groundLandformSteps(t.heights, t.size + 1, metersPerTile));
   const crest = new GroundCrest(landform.form, t.heights, t.size + 1, metersPerTile);
   yield "building the crest";
-  crest.build();
+  yield* sliced(crest.buildSteps());
   return { landform, crest };
 }
 
@@ -355,17 +373,26 @@ export class GroundCrest {
   }
 
   build(): void {
+    finishSteps(this.buildSteps());
+  }
+
+  private *halfFieldSteps(fold: number): Generator<void, Uint16Array> {
+    const lines = yield* crestLineSteps(this.form, this.corners, this.side, this.metersPerTile, { ...CREST_SHAPE, leastFoldMeters: fold });
+    yield;
+    const field = yield* crestFieldSteps(lines, this.side, this.metersPerTile);
+    return yield* halfFloatSteps(field);
+  }
+
+  *buildSteps(): Generator<void, void> {
     const fold = TUNING.crestFold.value;
-    const lines = crestLines(this.form, this.corners, this.side, this.metersPerTile, { ...CREST_SHAPE, leastFoldMeters: fold });
-    const field = crestField(lines, this.side, this.metersPerTile);
-    const half = new Uint16Array(field.length);
-    for (let k = 0; k < field.length; k++) half[k] = THREE.DataUtils.toHalfFloat(field[k]);
+    const half = yield* this.halfFieldSteps(fold);
     const texture = new THREE.DataTexture(half, this.side, this.side, THREE.RGBAFormat, THREE.HalfFloatType);
     texture.magFilter = THREE.NearestFilter;
     texture.minFilter = THREE.NearestFilter;
     texture.needsUpdate = true;
     this.uniforms.groundCrest.value.dispose();
-    this.uniforms.groundCrest.value = texture;
+    const refill = () => ({ data: finishSteps(this.halfFieldSteps(fold)), width: this.side, height: this.side });
+    this.uniforms.groundCrest.value = uploadOnce(texture, 'ground.crest', refill);
     this.uniforms.groundCrestReady.value = 1;
     this.built = fold;
     this.pending = false;

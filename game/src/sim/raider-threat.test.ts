@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { REGION } from '../data/region';
-import { raiderGrounds, raiderPatrolPosts } from './npc-decisions';
+import RAIDER_POSTS_FILE from '../data/raider-posts.json';
 import { raiderPosts, threatAt, threatAlong, threatOfCount } from './raider-threat';
 import { emptyWorld } from './testkit';
 
@@ -16,11 +15,9 @@ describe('raider threat steps', () => {
 });
 
 describe('raider posts', () => {
-  it('lists every camp post and is built once per terrain', () => {
+  it('reads the bake on the committed map, once per terrain', () => {
     const w = emptyWorld();
-    const camps = REGION.locations.filter((site) => site.kind === 'camp');
-    const expected = camps.flatMap((camp) => [...raiderGrounds(w, camp), ...raiderPatrolPosts(w, camp)]);
-    expect(raiderPosts(w)).toEqual(expected);
+    expect(raiderPosts(w)).toEqual(RAIDER_POSTS_FILE.posts);
     expect(raiderPosts(w)).toBe(raiderPosts(w));
   });
 

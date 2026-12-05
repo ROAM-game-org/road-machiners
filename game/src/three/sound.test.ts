@@ -3,12 +3,13 @@ import type { GameEvent, ShotRound } from "../sim/types";
 import { CHASSIS } from "../data/chassis";
 import { engineFileFor, engineStrainFileFor, hornSoundFor, MIX, SCORE_BLOCKS, SOUND_EVENTS, SOUNDS } from "../data/sounds";
 import type { SoundPlayer } from "../audio/player";
-import type { MusicTracks } from "../audio/music-shelf";
+import { NO_MUSIC_SHELF, type MusicTracks } from "../audio/music-shelf";
 import { REGION } from "../data/region";
 import { OUTPOSTS, siteGates } from "../sim/sites";
 import { ACCENT, engineGlide, EngineStrain, glideAt, loopLevels, musicPlaceAt, PLAIN, scoreEventOf, SoundDirector, SoundLoops, stingOf, strainGlides, panelCue, PanelSounds, utilityCue } from "./sound";
 import type { BlockEvent } from "./block-session";
 import type { CameraRig } from "./render/camera";
+import { NO_COMBAT_MUSIC } from "./combat-music";
 import { TEST_MAP } from '../test/map';
 
 describe("stingOf", () => {
@@ -424,6 +425,22 @@ describe("music on demand", () => {
     const loops = new SoundLoops(player, { setCombat: (on) => void combat.push(on), nextSong: () => songs.push("next") }, tracks, random);
     return { clock, combat, opened, wanted, released, songs, loops, calm: () => opened["music-calm"] ?? [], quest: () => opened["music-quest"] ?? [], abandoned: () => opened["music-abandoned"] ?? [] };
   };
+
+  it("opens no music track in a shape without the shelf, wherever the truck is", async () => {
+    const { opened, wanted, released, loops } = fake(NO_MUSIC_SHELF.want);
+    loops.update({ ...road, place: "town" });
+    loops.update({ ...road, inQuest: true });
+    await landed();
+
+    expect(Object.keys(opened).filter((cue) => cue.startsWith("music-"))).toEqual([]);
+    expect(released).toEqual(wanted);
+  });
+
+  it("fires no score block in a shape without the combat kit", () => {
+    const kind = Object.keys(SCORE_BLOCKS.weights)[0] as BlockEvent;
+    NO_COMBAT_MUSIC.setCombat(true);
+    expect(NO_COMBAT_MUSIC.fire(kind, 0)).toBeNull();
+  });
 
   it("loads nothing until a track is about to play", async () => {
     const { wanted, loops } = fake();

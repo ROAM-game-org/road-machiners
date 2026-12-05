@@ -94,7 +94,7 @@ import { getUnstuck } from "../sim/unstuck";
 import { abandonRun, canAbandonRun } from "../sim/chaos-highway";
 import { confirmEndRun, DeathScreen, deathShows } from "../ui/death";
 import { MIX } from "../data/sounds";
-import type { CombatMusic } from "./combat-music";
+import type { CombatScore } from "./combat-music";
 import type { MusicTracks } from "../audio/music-shelf";
 import { ACCENT, computeEngineGlide, EngineStrain, musicPlaceAt, PLAIN, SoundDirector, SoundLoops, stingOf, PanelSounds, TurnCues } from "./sound";
 import type { SoundPlayer } from "../audio/player";
@@ -211,7 +211,7 @@ export class Game {
   private readonly sightLimit: SightLimit;
   readonly follow: TruckFollow;
   private planFor: World | null = null;
-  private readonly plans = new PlanPreparation();
+  private readonly plans: PlanPreparation;
   private last = performance.now();
   private framesSeen = 0;
   readonly pace = new FramePace();
@@ -231,11 +231,8 @@ export class Game {
   private readonly death: DeathScreen;
   private readonly saves: GameSaves;
 
-  warmPlans(): void {
-    this.plans.warm(this.world);
-  }
-
-  constructor(world: World, run: Run, private readonly view: HTMLElement, overlay: HTMLElement, player: SoundPlayer, readonly music: CombatMusic, private readonly soundSettings: SoundSettings, radio: RadioPanel, core: SceneCore, readonly gpu: GpuContext, private readonly travel: Travel, tracks: MusicTracks, views: WorldViews) {
+  constructor(world: World, run: Run, private readonly view: HTMLElement, overlay: HTMLElement, player: SoundPlayer, readonly music: CombatScore, private readonly soundSettings: SoundSettings, radio: RadioPanel, core: SceneCore, readonly gpu: GpuContext, private readonly travel: Travel, tracks: MusicTracks, views: WorldViews) {
+    this.plans = new PlanPreparation(travel.sim);
     ({ renderer: this.renderer, scene: this.scene, rig: this.rig, shaders: this.shaders, ground: this.ground, props: this.props, play: this.play, vehicleLights: this.vehicleLights } = core);
     this.trucks = new TruckViews(this.scene, this.rebuilds);
     this.picker = new PointerPicker({ world: () => this.world, hit: (x, y, object) => this.rig.hitDistance(x, y, object), views: this.trucks.views, visible: (v) => this.isVehicleVisible(v), radiusPick: (x, y) => this.pickVehicle(x, y)?.id ?? null });

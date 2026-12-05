@@ -3,8 +3,8 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { initPhysics } from './drive';
 import { driveSnapshotOf, SentObstacles, startTurnWorker, type IdleFailure, type TurnResponse } from './turn';
 import { resetPerf } from '../perf';
-import { emptyWorld } from '../sim/testkit';
-import { buildCellsAround } from '../sim/nav/layer';
+import { emptyWorld, flatTerrain } from '../sim/testkit';
+import { buildCellsAround, navBytes } from '../sim/nav/layer';
 import { campWarmSteps } from '../sim/camp-warm';
 
 vi.mock('../sim/nav/layer', async (actual) => {
@@ -20,6 +20,8 @@ vi.mock('../sim/terrain', async (actual) => {
   const terrain = await actual<typeof import('../sim/terrain')>();
   return { ...terrain, unpackTerrain: vi.fn(terrain.unpackTerrain) };
 });
+
+const SMALL_SIDE = 64;
 
 type Answer = Extract<TurnResponse, { turn: unknown }>;
 
@@ -51,7 +53,11 @@ function turnWorker() {
       expect(posted.splice(0)).toEqual([{ terrainReady: true }]);
     },
     ask: (id: number) => worker.onmessage({ data: request(id) }),
-    warm: () => worker.onmessage({ data: { kind: 'warm', ...sent.split(state) } }),
+    sendTerrain: (next: typeof terrain) => {
+      vi.mocked(unpackTerrain).mockReturnValueOnce(next);
+      return worker.onmessage({ data: { kind: 'terrain', terrain: packTerrain(next) } });
+    },
+    terrain,
   };
 }
 
@@ -114,45 +120,17 @@ it('posts a failure of a camp warm step once, skips the steps after it and still
   expect(Object.keys(answers[1].idle ?? {})).toEqual(expect.arrayContaining(['idle', 'camp-warm']));
 });
 
-it('builds the nav layers while idle after a warm request, posts nothing for it, and the next answer builds none', async () => {
+it('stops the idle work of the old terrain when a new terrain arrives and drops its route layers', async () => {
+  vi.mocked(buildCellsAround).mockClear();
   const worker = turnWorker();
   await worker.start();
-  await worker.warm();
-  expect(posted).toEqual([]);
-  await idleWorkRuns();
   await worker.ask(1);
-  const [answer] = posted as Answer[];
-  expect(Object.keys(answer.idle ?? {})).toEqual(expect.arrayContaining(['idle', 'warm-routes']));
-  expect(answer.perf['nav-layer']).toBeUndefined();
-});
-
-it('answers a turn after a warm request with the same turn a cold worker gives', async () => {
-  const cold = turnWorker();
-  await cold.start();
-  await cold.ask(1);
-  const [coldAnswer] = posted as Answer[];
-  posted.length = 0;
-  const warmed = turnWorker();
-  await warmed.start();
-  await warmed.warm();
+  expect(navBytes(worker.terrain)).toBeGreaterThan(0);
+  const next = flatTerrain(SMALL_SIDE);
+  expect(next).not.toBe(worker.terrain);
+  await worker.sendTerrain(next);
   await idleWorkRuns();
-  await warmed.ask(1);
-  const [warmAnswer] = posted as Answer[];
-  expect(warmAnswer.turn.world).toEqual(coldAnswer.turn.world);
-  expect(warmAnswer.turn.result.frames).toEqual(coldAnswer.turn.result.frames);
-});
-
-it('answers a request that arrives while warm slices remain and ends that warm run', async () => {
-  const worker = turnWorker();
-  await worker.start();
-  await worker.warm();
-  await worker.ask(1);
-  expect(posted.map((message) => ('id' in message ? message.id : 'idle'))).toEqual([1]);
-  await idleWorkRuns();
-  expect(posted).toHaveLength(1);
-});
-
-it('fails a warm request that comes before any terrain', async () => {
-  const worker = turnWorker();
-  await expect(worker.warm()).rejects.toThrow('Turn worker has no terrain');
+  expect(navBytes(worker.terrain)).toBe(0);
+  expect(buildCellsAround).not.toHaveBeenCalled();
+  expect(idleFailures()).toEqual([]);
 });

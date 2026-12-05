@@ -53,9 +53,9 @@ export interface GraphicsSettings {
   blur: ChoiceSetting<Switch>;
 }
 
-export function loadGraphicsSettings(storage: SettingStore | null): GraphicsSettings {
+export function loadGraphicsSettings(storage: SettingStore | null, shadowDefault: ShadowQuality): GraphicsSettings {
   return {
-    shadows: new ChoiceSetting<ShadowQuality>("roam.gfx.shadows", ["full", "low", "off"], "full", storage),
+    shadows: new ChoiceSetting<ShadowQuality>("roam.gfx.shadows", ["full", "low", "off"], shadowDefault, storage),
     antialias: new ChoiceSetting<Switch>("roam.gfx.antialias", ["on", "off"], "on", storage),
     dust: new ChoiceSetting<Detail>("roam.gfx.dust", ["full", "light"], "full", storage),
     clouds: new ChoiceSetting<Detail>("roam.gfx.clouds", ["full", "light"], "full", storage),
@@ -63,11 +63,11 @@ export function loadGraphicsSettings(storage: SettingStore | null): GraphicsSett
   };
 }
 
-let active = loadGraphicsSettings(null);
+let active = loadGraphicsSettings(null, "full");
 let runningAntialias: Switch = "on";
 
-export function installGraphicsSettings(storage: SettingStore): GraphicsSettings {
-  active = loadGraphicsSettings(storage);
+export function installGraphicsSettings(storage: SettingStore, shadowDefault: ShadowQuality): GraphicsSettings {
+  active = loadGraphicsSettings(storage, shadowDefault);
   runningAntialias = active.antialias.value();
   return active;
 }
@@ -86,16 +86,16 @@ export function antialiasPending(stored: Switch, running: Switch): boolean {
 
 export const SUN_SHADOW_SIZE: Record<ShadowQuality, number> = { full: 4096, low: 2048, off: 2048 };
 
-export function sunShadowSize(quality: ShadowQuality): number {
-  return SUN_SHADOW_SIZE[quality];
+export function sunShadowSize(quality: ShadowQuality, cap: number): number {
+  return Math.min(SUN_SHADOW_SIZE[quality], cap);
 }
 
-export function spotShadowsOn(fit: boolean, quality: ShadowQuality): boolean {
-  return fit && quality === "full";
+export function spotShadowsOn(fit: boolean, quality: ShadowQuality, allowed: boolean): boolean {
+  return allowed && fit && quality === "full";
 }
 
-export function frameSamples(antialias: Switch, onSamples: number): number {
-  return antialias === "on" ? onSamples : 0;
+export function frameSamples(antialias: Switch, onSamples: number, allowed: boolean): number {
+  return allowed && antialias === "on" ? onSamples : 0;
 }
 
 export function scaledBudget(full: number, detail: Detail): number {

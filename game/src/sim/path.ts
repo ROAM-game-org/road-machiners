@@ -5,7 +5,7 @@ import { crossesRail, onWalledDeck } from './bridge';
 import { count, timed } from '../perf';
 import { canStepOut, coarseCells, coarseWaypoint, connected, findCellsToward, nearestFreeCell, stampOverlay, startComponent, type Overlay } from './nav/astar';
 import type { Blocker } from './nav/buckets';
-import { CELL, CLEARANCE, berthTaste, blockerKey, climbNeedOnRoads, climbTaste, componentOf, cutTaste, dynamicBlockers, navLayer, NO_CLIMB, nearCliff, nightTaste, offRoadTaste, staticSet, tastedAlong, tasteKey, tasteOf, terrainNav, tileIndex, type Berth, type NavLayer, type StaticSet, type Taste, type TerrainNav } from './nav/layer';
+import { CELL, CLEARANCE, berthTaste, blockerKey, climbReach, climbTaste, componentOf, cutTaste, isRetired, dynamicBlockers, navLayer, NO_CLIMB, nearCliff, nightTaste, offRoadTaste, staticSet, tastedAlong, tasteKey, tasteOf, terrainNav, tileIndex, type Berth, type NavLayer, type StaticSet, type Taste, type TerrainNav } from './nav/layer';
 import { routeStyle, type RouteStyle } from './off-road';
 import { climbGrade } from './stats';
 import type { Vehicle, World } from './types';
@@ -133,21 +133,26 @@ export function drivable(world: World, from: Vec, to: Vec, radius: number): bool
 }
 
 export function reachesFrom(world: World, anchor: Vec, radius: number, climbSteps: number): (p: Vec) => boolean {
+  let reach = reachOnLayer(world, anchor, radius, climbSteps);
+  return (p) => {
+    if (isRetired(reach.layer)) reach = reachOnLayer(world, anchor, radius, climbSteps);
+    return reach.reaches(p);
+  };
+}
+
+function reachOnLayer(world: World, anchor: Vec, radius: number, climbSteps: number): { layer: NavLayer; reaches: (p: Vec) => boolean } {
   const layer = navLayer(world.terrain, world.obstacles, radius);
   const target = startComponent(layer, cellOf(layer, anchor));
   if (target === 0) throw new Error(`No nav component at anchor (${anchor.x}, ${anchor.y}) for radius ${radius}`);
   const size = world.terrain.size;
   const anyClimb = climbSteps >= NO_CLIMB - 1;
-  let need: Uint8Array | null | undefined;
-  const climbable = (cell: number) => {
-    if (need === undefined) need = climbNeedOnRoads(layer);
-    return need === null || need[cell] <= climbSteps;
-  };
-  return (p) => {
+  const climbable = anyClimb ? () => true : climbReach(layer, climbSteps);
+  const reaches = (p: Vec) => {
     if (!withinMap(p, size)) return false;
     const cell = cellOf(layer, p);
-    return startComponent(layer, cell) === target && (anyClimb || climbable(cell));
+    return startComponent(layer, cell) === target && climbable(cell);
   };
+  return { layer, reaches };
 }
 
 function withinMap(p: Vec, size: number): boolean {

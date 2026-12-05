@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { memory } from "../memory-ledger";
 import { SCORE_BLOCKS } from "../data/sounds";
 import { BlockSequencer, blocksOf } from "../audio/designer";
 import { BlockSession, type BlockOutput, type BlockSong, type Part, type VoiceHandle } from "./block-session";
@@ -170,10 +171,17 @@ describe("lanes at a jump", () => {
 });
 
 describe("CombatMusic", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
   const fakeCtx = () => {
     const param = { value: 1, setValueAtTime: () => {}, linearRampToValueAtTime: () => {}, cancelScheduledValues: () => {} };
     const node = () => ({ gain: param, connect: (n: unknown) => n, buffer: null, start: () => {}, stop: () => {} });
     return { currentTime: 1, createGain: node, createBufferSource: node } as unknown as BaseAudioContext;
+  };
+  const fadeOut = (ctx: BaseAudioContext, music: CombatMusic) => {
+    (ctx as { currentTime: number }).currentTime += 1000;
+    music.tick();
   };
   const buffer = { duration: 300 } as AudioBuffer;
   const kitOf = (name: string): Kit => ({ name, song: COMBAT_SONGS[name], buffers: { song: buffer, guitars: buffer, cymbals: buffer } });
@@ -181,17 +189,47 @@ describe("CombatMusic", () => {
   it("keeps one song for the whole fight and plays the next one only from the next start", async () => {
     const names = Object.keys(COMBAT_SONGS);
     let pick = 0;
-    const music = new CombatMusic(fakeCtx(), {} as AudioNode, async (name) => kitOf(name), () => pick / names.length, (e) => { throw e; });
+    const ctx = fakeCtx();
+    const music = new CombatMusic(ctx, {} as AudioNode, async (name) => kitOf(name), () => pick / names.length, (e) => { throw e; });
     await music.ready();
     music.setCombat(true);
     const first = music.session!;
     pick = 1;
     music.setCombat(false);
     expect(music.title).toBe(COMBAT_SONGS[names[0]].title);
+    fadeOut(ctx, music);
     await music.ready();
     expect(music.session).toBe(first);
     music.setCombat(true);
     expect(music.session!.inCombat).toBe(true);
+    expect(music.title).toBe(COMBAT_SONGS[names[1]].title);
+    music.setCombat(false);
+  });
+
+  it("holds one song's sounds at a time, and asks for the next only once the last fight's music faded", async () => {
+    const names = Object.keys(COMBAT_SONGS);
+    let pick = 0;
+    const ctx = fakeCtx();
+    const kitHeld = (name: string): Kit => {
+      const buffers = { song: { duration: 300 } as AudioBuffer, guitars: { duration: 300 } as AudioBuffer, cymbals: { duration: 300 } as AudioBuffer };
+      for (const buffer of Object.values(buffers)) memory.hold("music.kit", "sound", buffer, 10 * 1024 * 1024);
+      return { name, song: COMBAT_SONGS[name], buffers };
+    };
+    const kitMb = () => memory.topOf("sound").find((t) => t.owner === "music.kit")?.mb ?? 0;
+    const music = new CombatMusic(ctx, {} as AudioNode, async (name) => kitHeld(name), () => pick / names.length, (e) => { throw e; });
+    await music.ready();
+    music.setCombat(true);
+    pick = 1;
+    music.setCombat(false);
+    await music.ready();
+    expect(music.log.filter((line) => line.endsWith("asked"))).toHaveLength(1);
+    expect(kitMb()).toBe(30);
+
+    fadeOut(ctx, music);
+    await music.ready();
+    expect(kitMb()).toBe(30);
+    music.setCombat(true);
+    expect(music.inCombat).toBe(true);
     expect(music.title).toBe(COMBAT_SONGS[names[1]].title);
     music.setCombat(false);
   });

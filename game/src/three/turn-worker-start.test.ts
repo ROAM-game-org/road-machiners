@@ -82,7 +82,6 @@ function recordingSteps(calls: string[], jobs: { turns?: Promise<void>; tiles?: 
       calls.push('turns');
       return jobs.turns ?? Promise.resolve();
     },
-    warmPlans: () => void calls.push('plans'),
     keep: () => void calls.push('keep'),
     tilesFilled: jobs.tiles ?? Promise.resolve(),
     end: () => void calls.push('end'),
@@ -108,7 +107,7 @@ describe('the boot order', () => {
     turns.done();
     await ordered;
 
-    expect(calls).toEqual(['mark starting the turn worker', 'turns', 'mark warming the plans', 'plans', 'mark writing the ground cache', 'keep', 'mark filling the ground tiles', 'end']);
+    expect(calls).toEqual(['mark starting the turn worker', 'turns', 'mark writing the ground cache', 'keep', 'mark filling the ground tiles', 'end']);
   });
 
   it('keeps the boot mark while the ground tiles still fill', async () => {

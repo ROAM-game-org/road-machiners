@@ -3,6 +3,8 @@ import { packTypes, type Terrain } from "../sim/terrain";
 import { reportError } from "./crash";
 import { readGroundCache, writeGroundCache } from "./ground-cache";
 import { groundSide } from "./render/terrain";
+import { sessionTier } from "./memory-tier";
+import { memory } from "../memory-ledger";
 import { workerFailure } from "./worker-load";
 
 export type GroundBaking = { baked: Promise<void>; keep: () => void };
@@ -25,7 +27,8 @@ export type BakeStep = (piece: string) => Promise<void>;
 
 export function startGroundBaker(parts: GroundBakerParts = REAL_PARTS): (terrain: Terrain, key: string, step: BakeStep) => GroundBaking {
   return (terrain, key, step) => {
-    const side = groundSide(terrain.size);
+    const side = groundSide(terrain.size, sessionTier());
+    const sideKey = `${key}|${side}`;
     let fresh: GroundBake | null = null;
     let kept = false;
     const writeFresh = (): void => {
@@ -33,7 +36,7 @@ export function startGroundBaker(parts: GroundBakerParts = REAL_PARTS): (terrain
       kept = true;
       const bake = fresh;
       fresh = null;
-      void parts.writeCache(key, bake);
+      void parts.writeCache(sideKey, bake).finally(() => memory.release(bake.pixels.buffer));
     };
     const adopt = (bake: GroundBake | null): void => {
       if (bake && groundBakeFits(terrain, side, bake)) adoptGroundBake(terrain, bake);
@@ -44,11 +47,14 @@ export function startGroundBaker(parts: GroundBakerParts = REAL_PARTS): (terrain
       return new Promise((resolve) => {
         const worker = parts.openWorker();
         if (!worker) return resolve();
+        memory.hold("worker.bake", "worker", worker, bakeWorkerBytes(side));
         let finished = false;
         const finish = (bake: GroundBake | null): void => {
           if (finished) return;
           finished = true;
           worker.terminate();
+          memory.release(worker);
+          if (bake) memory.hold("ground.bake.unsaved", "arrays", bake.pixels.buffer, bake.pixels.byteLength);
           fresh = bake;
           adopt(bake);
           resolve();
@@ -70,7 +76,7 @@ export function startGroundBaker(parts: GroundBakerParts = REAL_PARTS): (terrain
     const readCached = async (): Promise<GroundBake | null> => {
       if (!parts.useCache) return null;
       await step('reading the ground cache');
-      return parts.readCache(key).catch(() => null);
+      return parts.readCache(sideKey).catch(() => null);
     };
     const baked = readCached().then((hit) => {
       if (hit && groundBakeFits(terrain, side, hit)) return adopt(hit);
@@ -78,6 +84,12 @@ export function startGroundBaker(parts: GroundBakerParts = REAL_PARTS): (terrain
     });
     return { baked, keep: writeFresh };
   };
+}
+
+const BAKE_COPIES = 2;
+
+export function bakeWorkerBytes(side: number): number {
+  return side * side * 4 * BAKE_COPIES;
 }
 
 function openWorker(): Worker | null {

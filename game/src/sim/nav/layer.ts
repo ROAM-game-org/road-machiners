@@ -16,7 +16,7 @@ import { isTerritory, siteGap, type Site } from '../sites';
 import type { Vec } from '../vec';
 import { CellPages } from '../cell-pages';
 import { ObstacleBuckets, type Blocker } from './buckets';
-import { buildPieces, cellOfFine, cellWindow, ensureAll, ensureFine, finishPendingCells, loadPieces, newGrid, pieceTable, regionAt, stepCell, type CellGrid, type CellSource, type PieceTable, type Window } from './cells';
+import { buildPieces, cellOfFine, cellWindow, ensureAll, ensureFine, finishPendingCells, loadPieces, newGrid, pieceTable, regionAt, retireCells, stepCell, type CellGrid, type CellSource, type PieceTable, type Window } from './cells';
 import { ObstacleCache } from './obstacle-cache';
 
 const SITE_ROAD_REACH = roadClassWidth('road');
@@ -42,6 +42,7 @@ export type TerrainNav = {
   slopeY: Int8Array;
   decks: DeckSet;
   climbBlocks: Map<number, Uint8Array>;
+  hasRoad: boolean;
 };
 
 export const COARSE = 8;
@@ -66,12 +67,40 @@ type TerrainEntry = { nav: TerrainNav; layers: Map<string, NavLayer>; tileKeys: 
 const terrains = new WeakMap<Terrain, TerrainEntry>();
 let nextLayerId = 1;
 
+function groundBytes(e: TerrainEntry): number {
+  const nav = e.nav;
+  const arrays = [nav.cliffTile, nav.tileCost, nav.flatCost, nav.roadTile, nav.openTile, nav.roadShy, nav.steep, nav.slopeX, nav.slopeY, e.tileKeys];
+  return arrays.reduce((sum, a) => sum + (a?.byteLength ?? 0), 0) + (e.summary?.keys.buffer.byteLength ?? 0);
+}
+
+function layerBytes(layer: NavLayer): number {
+  const g = layer.grid;
+  return layer.blocked.bytes() + layer.marks.bytes() + g.local.bytes() + g.built.byteLength + g.first.byteLength + g.pieces.comp.byteLength + climbAnswerBytes(layer);
+}
+
+function droppableBytes(e: TerrainEntry): number {
+  let bytes = e.nav.slow.bytes();
+  for (const counts of e.nav.climbBlocks.values()) bytes += counts.byteLength;
+  for (const layer of e.layers.values()) bytes += layerBytes(layer);
+  return bytes;
+}
+
+export function navBytes(t: Terrain): number {
+  const entry = terrains.get(t);
+  return entry ? groundBytes(entry) + droppableBytes(entry) : 0;
+}
+
+export function droppableNavBytes(t: Terrain): number {
+  const entry = terrains.get(t);
+  return entry ? droppableBytes(entry) : 0;
+}
+
 function terrainEntry(t: Terrain) {
   let e = terrains.get(t);
   if (!e) {
     const n = Math.ceil(t.size / CELL);
     const tiles = tileLayers(t);
-    e = { nav: { size: t.size, n, ...tiles, slow: slowPages(t.size, n, tiles.tileCost), decks: atlasOf(t).decks, climbBlocks: new Map() }, layers: new Map(), tileKeys: null, summary: t.routes ? readSummary(t, t.routes) : null };
+    e = { nav: { size: t.size, n, ...tiles, hasRoad: tiles.roadTile.includes(1), slow: slowPages(t.size, n, tiles.tileCost), decks: atlasOf(t).decks, climbBlocks: new Map() }, layers: new Map(), tileKeys: null, summary: t.routes ? readSummary(t, t.routes) : null };
     terrains.set(t, e);
   }
   return e;
@@ -325,19 +354,54 @@ export function navLayer(terrain: Terrain, obstacles: Obstacle[], radius: number
   }
   const layer = timed('nav-layer', () => newLayer(e, terrain, statics, radius));
   e.layers.set(key, layer);
-  if (e.layers.size > LAYERS_KEPT) e.layers.delete(e.layers.keys().next().value!);
   return layer;
 }
 
-const LAYERS_KEPT = 16;
+function dropLayer(e: TerrainEntry, key: string): void {
+  const layer = e.layers.get(key);
+  if (!layer) throw new Error(`No route layer ${key} to drop`);
+  e.layers.delete(key);
+  retireLayer(layer);
+}
+
+function retireLayer(layer: NavLayer): void {
+  retireCells(layer.cells);
+  layer.blocked.release();
+  layer.marks.release();
+  climbAnswers.delete(layer);
+}
+
+export function isRetired(layer: NavLayer): boolean {
+  return layer.cells.retired;
+}
+
+export function trimNav(t: Terrain, budget: number): void {
+  const e = terrains.get(t);
+  if (!e) return;
+  if (droppableBytes(e) <= budget) return;
+  e.nav.slow.release();
+  e.nav.climbBlocks.clear();
+  while (e.layers.size > 1 && droppableBytes(e) > budget) dropLayer(e, e.layers.keys().next().value!);
+}
+
+export function hasNavRoom(t: Terrain, budget: number): boolean {
+  return droppableNavBytes(t) < budget;
+}
+
+export function dropTerrainNav(t: Terrain): void {
+  const e = terrains.get(t);
+  if (!e) return;
+  for (const key of [...e.layers.keys()]) dropLayer(e, key);
+  terrains.delete(t);
+}
 
 function newLayer(e: TerrainEntry, terrain: Terrain, statics: StaticSet, radius: number): NavLayer {
   if (radius + CLEARANCE > MAX_GROW) throw new Error(`Radius ${radius} is wider than the widest chassis the route cells hold`);
   const nav = e.nav;
   const grid = newGrid(nav.n, SIDE, COARSE);
   const blocked = bytePages(nav.n);
-  const layer: NavLayer = { ...nav, id: nextLayerId++, radius, blocked, marks: bytePages(nav.n), grid, statics, cells: { grid, blocked, slowOf: () => 0, fill: () => {} } };
-  layer.cells = { grid, blocked, slowOf: (x, y) => markedSlow(layer, x, y), fill: (cell) => fillCell(layer, cell) };
+  const layer: NavLayer = { ...nav, id: nextLayerId++, radius, blocked, marks: bytePages(nav.n), grid, statics, cells: { grid, blocked, slowOf: () => 0, fill: () => {}, retired: false } };
+  layer.cells = { grid, blocked, slowOf: (x, y) => markedSlow(layer, x, y), fill: (cell) => fillCell(layer, cell), retired: false };
   const baked = e.summary?.pieces.get(radius);
   if (!baked) {
     buildPieces(layer.cells, Array.from({ length: grid.m * grid.m }, (_, cell) => cell));
@@ -547,7 +611,7 @@ export function bakeRouteSummary(map: BakedMap, obstacles: Obstacle[], radii: nu
   const parts: ArrayBufferView[] = [cellKeys(e, plain, staticSet(obstacles, plain))];
   for (const radius of radii) {
     const table = pieceTable(navLayer(plain, obstacles, radius).grid);
-    e.layers.clear();
+    for (const key of [...e.layers.keys()]) dropLayer(e, key);
     parts.push(Uint32Array.of(table.a.length, table.tri.length), table.counts, table.a, table.b, table.ra, table.rb, table.x, table.y, table.tri);
   }
   const header = new TextEncoder().encode(JSON.stringify(summaryHeader(plain, map.hash, radii)));
@@ -640,14 +704,16 @@ export function buildEveryCell(layer: NavLayer): void {
   ensureAll(layer.cells);
 }
 
-export function buildCellsAround(terrain: Terrain, center: Vec, until: number, ring: number, radii: readonly number[]): boolean {
+export type WarmLimit = { until: number; budget: number };
+
+export function buildCellsAround(terrain: Terrain, center: Vec, limit: WarmLimit, ring: number, radii: readonly number[]): boolean {
   const layers = terrains.get(terrain)?.layers;
   if (!layers) return false;
-  for (const layer of layers.values()) if (radii.includes(layer.radius) && !buildNearest(layer, center, until, ring)) return true;
+  for (const layer of layers.values()) if (radii.includes(layer.radius) && !buildNearest(terrain, layer, center, limit, ring)) return hasNavRoom(terrain, limit.budget);
   return false;
 }
 
-function buildNearest(layer: NavLayer, center: Vec, until: number, limit: number): boolean {
+function buildNearest(terrain: Terrain, layer: NavLayer, center: Vec, warm: WarmLimit, limit: number): boolean {
   const g = layer.grid;
   const span = SIDE * CELL;
   const cx = Math.min(g.m - 1, Math.max(0, Math.floor(center.x / span)));
@@ -655,9 +721,13 @@ function buildNearest(layer: NavLayer, center: Vec, until: number, limit: number
   for (let ring = 0; ring <= Math.min(limit, g.m - 1); ring++)
     for (const cell of ringCells(g.m, cx, cy, ring)) {
       if (g.built[cell] === 1) continue;
-      if (performance.now() >= until || !stepCell(layer.cells, cell, until)) return false;
+      if (!warmCell(terrain, layer, cell, warm)) return false;
     }
   return true;
+}
+
+function warmCell(terrain: Terrain, layer: NavLayer, cell: number, { until, budget }: WarmLimit): boolean {
+  return performance.now() < until && hasNavRoom(terrain, budget) && stepCell(layer.cells, cell, until);
 }
 
 function ringCells(m: number, cx: number, cy: number, ring: number): number[] {
@@ -670,21 +740,72 @@ function ringCells(m: number, cx: number, cy: number, ring: number): number[] {
 export const NO_CLIMB = 255;
 const STEEP_TOLERANCE = 1e-4;
 const CLIMB_NEIGHBOURS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-const climbNeeds = new WeakMap<NavLayer, Uint8Array | null>();
+const UNKNOWN = 0;
+const REACHES = 1;
+const STRANDED = 2;
+const climbAnswers = new WeakMap<NavLayer, Map<number, CellPages<Uint8Array>>>();
 
-export function climbNeed(layer: NavLayer): Uint8Array {
-  const need = climbNeedOnRoads(layer);
-  if (need === null) throw new Error('climbNeed: the nav layer has no free road cell');
-  return need;
+export function climbReach(layer: NavLayer, steps: number): (cell: number) => boolean {
+  if (!layer.hasRoad) return () => true;
+  const answers = climbAnswersOf(layer, steps);
+  return (cell) => {
+    const known = answers.at(cell);
+    return (known === UNKNOWN ? floodToRoad(layer, steps, answers, cell) : known) === REACHES;
+  };
 }
 
-export function climbNeedOnRoads(layer: NavLayer): Uint8Array | null {
-  const hit = climbNeeds.get(layer);
-  if (hit !== undefined) return hit;
-  ensureAll(layer.cells);
-  const need = floodClimb(layer);
-  climbNeeds.set(layer, need);
-  return need;
+function climbAnswersOf(layer: NavLayer, steps: number): CellPages<Uint8Array> {
+  let bySteps = climbAnswers.get(layer);
+  if (!bySteps) {
+    bySteps = new Map();
+    climbAnswers.set(layer, bySteps);
+  }
+  let answers = bySteps.get(steps);
+  if (!answers) {
+    answers = bytePages(layer.n);
+    bySteps.set(steps, answers);
+  }
+  return answers;
+}
+
+function climbAnswerBytes(layer: NavLayer): number {
+  let bytes = 0;
+  for (const answers of climbAnswers.get(layer)?.values() ?? []) bytes += answers.bytes();
+  return bytes;
+}
+
+function passable(layer: NavLayer, steps: number, cell: number): boolean {
+  return !blockedAt(layer, cell) && stepOf(layer, cell) <= steps;
+}
+
+function floodToRoad(layer: NavLayer, steps: number, answers: CellPages<Uint8Array>, start: number): number {
+  const visited = [start];
+  answers.set(start, STRANDED);
+  let answer = passable(layer, steps, start) ? STRANDED : UNKNOWN;
+  for (let head = 0; answer === STRANDED && head < visited.length; head++) answer = floodStep(layer, steps, answers, visited, visited[head]);
+  const settled = answer === UNKNOWN ? STRANDED : answer;
+  for (const c of visited) answers.set(c, settled);
+  return settled;
+}
+
+function floodStep(layer: NavLayer, steps: number, answers: CellPages<Uint8Array>, visited: number[], c: number): number {
+  return onRoad(layer, c) ? REACHES : spreadFrom(layer, steps, answers, visited, c);
+}
+
+function spreadFrom(layer: NavLayer, steps: number, answers: CellPages<Uint8Array>, visited: number[], c: number): number {
+  const n = layer.n;
+  const cx = c % n;
+  const cy = (c - cx) / n;
+  for (const [dx, dy] of CLIMB_NEIGHBOURS) {
+    const next = neighbourCell(n, cx + dx, cy + dy);
+    if (next < 0) continue;
+    const known = answers.at(next);
+    if (known === REACHES) return REACHES;
+    if (known !== UNKNOWN || !passable(layer, steps, next)) continue;
+    answers.set(next, STRANDED);
+    visited.push(next);
+  }
+  return STRANDED;
 }
 
 function stepOf(layer: NavLayer, cell: number): number {
@@ -695,61 +816,10 @@ function stepOf(layer: NavLayer, cell: number): number {
   return Math.min(NO_CLIMB - 1, Math.ceil(steep / REGION.navigation.climbStep - STEEP_TOLERANCE));
 }
 
-function floodClimb(layer: NavLayer): Uint8Array | null {
-  const need = new Uint8Array(layer.n * layer.n).fill(NO_CLIMB);
-  const steps = stepsOf(layer);
-  const buckets: number[][] = Array.from({ length: NO_CLIMB }, () => []);
-  seedRoadCells(layer, steps, need, buckets);
-  if (!buckets.some((b) => b.length > 0)) return null;
-  for (let level = 0; level < NO_CLIMB; level++) floodLevel(layer, steps, need, buckets, level);
-  return need;
-}
-
-function stepsOf(layer: NavLayer): Uint8Array {
-  const n = layer.n;
-  const steps = new Uint8Array(n * n);
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const c = y * n + x;
-      steps[c] = layer.blocked.atXY(x, y) === 1 ? NO_CLIMB : stepOf(layer, c);
-    }
-  return steps;
-}
-
 function onRoad(layer: NavLayer, c: number): boolean {
   const x = ((c % layer.n) + 0.5) * CELL;
   const y = (Math.floor(c / layer.n) + 0.5) * CELL;
   return layer.roadTile[tileIndex(layer.size, x, y)] === 1;
-}
-
-function seedRoadCells(layer: NavLayer, steps: Uint8Array, need: Uint8Array, buckets: number[][]): void {
-  for (let c = 0; c < need.length; c++) {
-    if (steps[c] === NO_CLIMB || !onRoad(layer, c)) continue;
-    need[c] = steps[c];
-    buckets[steps[c]].push(c);
-  }
-}
-
-function floodLevel(layer: NavLayer, steps: Uint8Array, need: Uint8Array, buckets: number[][], level: number): void {
-  const queue = buckets[level];
-  while (queue.length > 0) {
-    const c = queue.pop() as number;
-    if (need[c] === level) relaxAround(layer, steps, need, buckets, c, level);
-  }
-}
-
-function relaxAround(layer: NavLayer, steps: Uint8Array, need: Uint8Array, buckets: number[][], c: number, level: number): void {
-  const n = layer.n;
-  const cx = c % n;
-  const cy = (c - cx) / n;
-  for (const [dx, dy] of CLIMB_NEIGHBOURS) {
-    const next = neighbourCell(n, cx + dx, cy + dy);
-    if (next < 0 || steps[next] === NO_CLIMB) continue;
-    const through = Math.max(level, steps[next]);
-    if (through >= need[next]) continue;
-    need[next] = through;
-    buckets[through].push(next);
-  }
 }
 
 function neighbourCell(n: number, x: number, y: number): number {
@@ -758,7 +828,7 @@ function neighbourCell(n: number, x: number, y: number): number {
 
 export type Berth = { x: number; y: number; r: number };
 
-export type Taste = { seed: number; side: number; values: Float32Array | null; shy: Float32Array | null; night: Float32Array | null; cut: Float32Array | null; size: number; climb: number; slope: Slope | null; counts: Uint8Array | null; berths: Berth[] | null };
+export type Taste = { seed: number; side: number; values: Float32Array | null; shy: Float32Array | null; night: NightBox | null; cut: Uint8Array | null; size: number; climb: number; slope: Slope | null; counts: Uint8Array | null; berths: Berth[] | null };
 
 type Slope = { x: Int8Array; y: Int8Array; limit2: number };
 
@@ -791,43 +861,45 @@ export function offRoadTaste(taste: Taste, nav: TerrainNav): Taste {
   return { ...taste, shy: nav.roadShy, size: nav.size };
 }
 
-const cutMasks = new WeakMap<TerrainNav, Float32Array>();
+const OPEN_CUT = Math.fround(REGION.navigation.shortcutCost / REGION.navigation.offRoadCost);
 
 export function cutTaste(taste: Taste, nav: TerrainNav): Taste {
-  let mask = cutMasks.get(nav);
-  if (!mask) {
-    mask = cutMask(nav);
-    cutMasks.set(nav, mask);
-  }
-  return { ...taste, cut: mask, size: nav.size };
+  return { ...taste, cut: nav.openTile, size: nav.size };
 }
 
-function cutMask(nav: TerrainNav): Float32Array {
-  const open = REGION.navigation.shortcutCost / REGION.navigation.offRoadCost;
-  const mask = new Float32Array(nav.size * nav.size);
-  for (let i = 0; i < mask.length; i++) mask[i] = nav.openTile[i] === 1 ? open : 1;
-  return mask;
+function cutAt(open: Uint8Array, i: number): number {
+  return open[i] === 1 ? OPEN_CUT : 1;
 }
 
 export type NightZone = { center: Vec; reach: number; cost: number; inside: (x: number, y: number) => boolean };
 
-const nightMasks = new WeakMap<TerrainNav, Float32Array>();
+export type NightBox = { x0: number; y0: number; w: number; h: number; values: Float32Array };
+
+const nightBoxes = new WeakMap<NightZone, NightBox>();
 
 export function nightTaste(taste: Taste, nav: TerrainNav, zone: NightZone): Taste {
-  let mask = nightMasks.get(nav);
-  if (!mask) {
-    mask = nightMask(nav, zone);
-    nightMasks.set(nav, mask);
+  let box = nightBoxes.get(zone);
+  if (!box) {
+    box = nightBox(zone);
+    nightBoxes.set(zone, box);
   }
-  return { ...taste, night: mask, size: nav.size };
+  return { ...taste, night: box, size: nav.size };
 }
 
-function nightMask(nav: TerrainNav, zone: NightZone): Float32Array {
-  const mask = new Float32Array(nav.size * nav.size).fill(1);
-  const lo = (v: number) => Math.max(0, Math.floor(v - zone.reach));
-  const hi = (v: number) => Math.min(nav.size - 1, Math.ceil(v + zone.reach));
-  for (let y = lo(zone.center.y); y <= hi(zone.center.y); y++) for (let x = lo(zone.center.x); x <= hi(zone.center.x); x++) if (zone.inside(x + 0.5, y + 0.5)) mask[y * nav.size + x] = zone.cost;
-  return mask;
+function nightBox(zone: NightZone): NightBox {
+  const x0 = Math.floor(zone.center.x - zone.reach);
+  const y0 = Math.floor(zone.center.y - zone.reach);
+  const w = Math.ceil(zone.center.x + zone.reach) - x0 + 1;
+  const h = Math.ceil(zone.center.y + zone.reach) - y0 + 1;
+  const values = new Float32Array(w * h).fill(1);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (zone.inside(x0 + x + 0.5, y0 + y + 0.5)) values[y * w + x] = zone.cost;
+  return { x0, y0, w, h, values };
+}
+
+function nightAt(box: NightBox, size: number, x: number, y: number): number {
+  const tx = Math.min(size - 1, Math.max(0, Math.floor(x))) - box.x0;
+  const ty = Math.min(size - 1, Math.max(0, Math.floor(y))) - box.y0;
+  return tx >= 0 && ty >= 0 && tx < box.w && ty < box.h ? box.values[ty * box.w + tx] : 1;
 }
 
 export function berthTaste(taste: Taste, berths: Berth[]): Taste {
@@ -910,7 +982,7 @@ export function tasteAt(t: Taste, x: number, y: number): number {
 }
 
 function noisy(t: Taste, cost: number, x: number, y: number): number {
-  const c = cost * tasteAt(t, x, y) * (t.night ? t.night[tileIndex(t.size, x, y)] : 1) * (t.cut ? t.cut[tileIndex(t.size, x, y)] : 1) * (t.berths && inBerth(t.berths, x, y) ? NPC_BEHAVIOR.berthCost : 1);
+  const c = cost * tasteAt(t, x, y) * (t.night ? nightAt(t.night, t.size, x, y) : 1) * (t.cut ? cutAt(t.cut, tileIndex(t.size, x, y)) : 1) * (t.berths && inBerth(t.berths, x, y) ? NPC_BEHAVIOR.berthCost : 1);
   return t.shy ? c * t.shy[tileIndex(t.size, x, y)] : c;
 }
 

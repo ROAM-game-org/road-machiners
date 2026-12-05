@@ -5,6 +5,7 @@ import { bakeClaimClues } from '../src/sim/claims.ts';
 import { makeHuntingSpots, preyTraffic } from '../src/sim/hunting-spots-bake.ts';
 import { divideTurf, turfClaimants } from '../src/sim/hunting-spots.ts';
 import { newWorld } from '../src/sim/world.ts';
+import { deriveRaiderPosts } from '../src/sim/raider-threat.ts';
 import { defaultSetup } from '../src/sim/settings.ts';
 import { TYPE_IDS } from '../src/sim/terrain.ts';
 import { START_KITS } from '../src/data/start.ts';
@@ -15,7 +16,7 @@ import { decodeMap } from '../src/sim/terrain.ts';
 import { paintDisc, paintMap } from './map-preview.mjs';
 import { encodePng } from './png.mjs';
 
-const FILES = { oldSpots: 'src/data/old-spots.json', surveySites: 'src/data/survey-sites.json', claimClues: 'src/data/claim-clues.json', huntingSpots: 'src/data/hunting-spots.json' };
+const FILES = { oldSpots: 'src/data/old-spots.json', surveySites: 'src/data/survey-sites.json', claimClues: 'src/data/claim-clues.json', huntingSpots: 'src/data/hunting-spots.json', raiderPosts: 'src/data/raider-posts.json' };
 const DRAFT_FILE = MAP_DRAFT === null ? null : `src/data/drafts/${draftName(MAP_DRAFT)}.json`;
 
 function write(kind, value, indent = 1) {
@@ -45,8 +46,10 @@ write('claimClues', clues);
 const hunting = makeHuntingSpots(world, preyTraffic(world, (line) => console.log(line)));
 write('huntingSpots', { mapHash: BAKED_MAP.hash, ...hunting }, 0);
 drawHuntingSpots(hunting.spots);
+const raiderPosts = deriveRaiderPosts(world);
+write('raiderPosts', { mapHash: BAKED_MAP.hash, posts: raiderPosts });
 console.log(`Wrote claim clues for ${Object.keys(clues.wrecks).length} claim wrecks. Run this twice when the picks or clues changed.`);
-console.log(`Wrote ${picks.length} old spots, ${sites.length} survey sites and ${hunting.spots.length} hunting spots of map ${BAKED_MAP.hash}, ${Math.round(performance.now() - start)} ms`);
+console.log(`Wrote ${picks.length} old spots, ${sites.length} survey sites, ${hunting.spots.length} hunting spots and ${raiderPosts.length} raider posts of map ${BAKED_MAP.hash}, ${Math.round(performance.now() - start)} ms`);
 
 function drawHuntingSpots(spots) {
   const PX = 2;

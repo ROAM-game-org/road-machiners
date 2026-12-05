@@ -9,9 +9,11 @@ import { perfSnapshot, resetPerf } from "../perf";
 import { emptyWorld } from "../sim/testkit";
 import type { World } from "../sim/types";
 import { setMoveOrder } from "../sim/world";
+import { memory } from "../memory-ledger";
 import { noteError, reportError } from "./crash";
 import { PAL } from "../render/palette";
 import { firstTurnColor, PlanPreparation, throttleColor } from "./plan-preview";
+import { SimWorker } from "./shared-sim-worker";
 
 vi.mock("./crash", () => ({ reportError: vi.fn(), noteError: vi.fn() }));
 
@@ -72,7 +74,7 @@ function moved(): World {
 }
 
 it("asks for a preview of the player's truck and hands the answer over once for the same world", () => {
-  const plans = new PlanPreparation();
+  const plans = new PlanPreparation(new SimWorker());
   plans.request(world, drive, world.player.vehicleId);
   const worker = TestWorker.latest;
   expect(worker.requests).toHaveLength(1);
@@ -85,7 +87,7 @@ it("asks for a preview of the player's truck and hands the answer over once for 
 });
 
 it("sends the terrain only with the first request", () => {
-  const plans = new PlanPreparation();
+  const plans = new PlanPreparation(new SimWorker());
   plans.request(world, drive, world.player.vehicleId);
   const worker = TestWorker.latest;
   worker.answer(0, plan(true));
@@ -96,33 +98,8 @@ it("sends the terrain only with the first request", () => {
   expect("terrain" in worker.requests[0].world).toBe(false);
 });
 
-it("warms with the terrain and the full obstacle list, so the first preview sends the same obstacles and no terrain", () => {
-  const plans = new PlanPreparation();
-  plans.warm(world);
-  const worker = TestWorker.latest;
-  const posted = worker.requests as unknown as { kind: string; terrain?: unknown; obstacles?: { kind: string; list?: unknown } }[];
-  expect(posted.map((request) => request.kind)).toEqual(["terrain", "warm"]);
-  expectPackedFrom(posted[0].terrain as PackedTerrain, world.terrain);
-  expect(posted[1].obstacles).toEqual({ kind: "full", list: world.obstacles });
-  plans.request(world, drive, world.player.vehicleId);
-  expect(worker.requests[2].terrain).toBeNull();
-  expect(worker.requests[2].obstacles).toEqual({ kind: "same" });
-});
-
-it("posts nothing when it warms a worker that is still loading", () => {
-  const plans = new PlanPreparation();
-  plans.request(world, drive, world.player.vehicleId);
-  const worker = TestWorker.latest;
-  vi.useFakeTimers();
-  worker.onerror?.({ preventDefault() {} } as ErrorEvent);
-  const posts = worker.requests.length;
-  plans.warm(world);
-  expect(worker.requests).toHaveLength(posts);
-  vi.useRealTimers();
-});
-
 it("drops an answer for a world the game has moved on from", () => {
-  const plans = new PlanPreparation();
+  const plans = new PlanPreparation(new SimWorker());
   plans.request(world, drive, world.player.vehicleId);
   TestWorker.latest.answer(0, plan(true));
   expect(plans.take(moved())).toBeNull();
@@ -130,7 +107,7 @@ it("drops an answer for a world the game has moved on from", () => {
 });
 
 it("posts only the newest of the requests made while a preview is running, and drops the superseded answer", () => {
-  const plans = new PlanPreparation();
+  const plans = new PlanPreparation(new SimWorker());
   const changed = moved();
   const last = setMoveOrder(world, { kind: "stopAt", dest: { x: 20, y: 20 } });
   plans.request(world, drive, world.player.vehicleId);
@@ -148,8 +125,21 @@ it("posts only the newest of the requests made while a preview is running, and d
   expect(plans.take(last)).toBe(answer);
 });
 
+it("holds each snapshot only until its request is answered or superseded", () => {
+  const plans = new PlanPreparation(new SimWorker());
+  const drives = [drive, driveSnapshotOf(world), driveSnapshotOf(world)];
+  plans.request(world, drives[0], world.player.vehicleId);
+  plans.request(moved(), drives[1], world.player.vehicleId);
+  plans.request(world, drives[2], world.player.vehicleId);
+  expect(drives.map((d) => memory.isHeld(d.snapshot))).toEqual([true, false, true]);
+  TestWorker.latest.answer(0, plan(true));
+  expect(memory.isHeld(drives[0].snapshot)).toBe(false);
+  TestWorker.latest.answer(1, plan(true));
+  expect(memory.isHeld(drives[2].snapshot)).toBe(false);
+});
+
 it("merges the worker's perf counters", () => {
-  const plans = new PlanPreparation();
+  const plans = new PlanPreparation(new SimWorker());
   plans.request(world, drive, world.player.vehicleId);
   const worker = TestWorker.latest;
   worker.respond({ id: worker.requests[0].id, preview: plan(true), perf: { preview: { last: 7, max: 7, total: 7, calls: 1 } } });
@@ -157,7 +147,7 @@ it("merges the worker's perf counters", () => {
 });
 
 it("reports a failed preview with the worker's stack and hands nothing over", () => {
-  const plans = new PlanPreparation();
+  const plans = new PlanPreparation(new SimWorker());
   plans.request(world, drive, world.player.vehicleId);
   const worker = TestWorker.latest;
   worker.respond({ id: worker.requests[0].id, error: "Error: Player vehicle p missing from the preview world\n    at planTurns" });
@@ -168,7 +158,7 @@ it("reports a failed preview with the worker's stack and hands nothing over", ()
 });
 
 it("hands over a running preview after the worker's idle work failed, and only notes the failure", () => {
-  const plans = new PlanPreparation();
+  const plans = new PlanPreparation(new SimWorker());
   plans.request(world, drive, world.player.vehicleId);
   const changed = moved();
   plans.request(changed, drive, world.player.vehicleId);
@@ -185,17 +175,17 @@ it("hands over a running preview after the worker's idle work failed, and only n
 });
 
 it("reports a worker error event and still posts the next request", () => {
-  const plans = new PlanPreparation();
+  const plans = new PlanPreparation(new SimWorker());
   plans.request(world, drive, world.player.vehicleId);
   const worker = TestWorker.latest;
   worker.onerror?.({ message: "boom", preventDefault() {} } as ErrorEvent);
-  expect(reportError).toHaveBeenCalledWith(new Error("Preview worker failed: boom"));
+  expect(reportError).toHaveBeenCalledWith(new Error("Sim worker failed: boom"));
   plans.request(moved(), drive, world.player.vehicleId);
   expect(worker.requests).toHaveLength(2);
 });
 
 it("transfers a copy of the drive snapshot and leaves the main snapshot in place", () => {
-  const plans = new PlanPreparation();
+  const plans = new PlanPreparation(new SimWorker());
   const before = drive.snapshot.slice();
   plans.request(world, drive, world.player.vehicleId);
   const worker = TestWorker.latest;
@@ -204,9 +194,9 @@ it("transfers a copy of the drive snapshot and leaves the main snapshot in place
   expect(drive.snapshot).toEqual(before);
 });
 
-it("restarts a preview worker whose script did not load and posts the lost request again", () => {
+it("restarts a sim worker whose script did not load and posts the lost request again", () => {
   vi.useFakeTimers();
-  const plans = new PlanPreparation();
+  const plans = new PlanPreparation(new SimWorker());
   plans.request(world, drive, "me");
   const first = TestWorker.latest;
   first.onerror?.({ preventDefault() {} } as ErrorEvent);
@@ -223,9 +213,9 @@ it("restarts a preview worker whose script did not load and posts the lost reque
   vi.useRealTimers();
 });
 
-it("gives up on a preview worker that never loads with one download failure", () => {
+it("gives up on a sim worker that never loads with one download failure", () => {
   vi.useFakeTimers();
-  const plans = new PlanPreparation();
+  const plans = new PlanPreparation(new SimWorker());
   plans.request(world, drive, "me");
   for (let i = 0; i < 6; i++) {
     TestWorker.latest.onerror?.({ preventDefault() {} } as ErrorEvent);
@@ -233,7 +223,7 @@ it("gives up on a preview worker that never loads with one download failure", ()
   }
   expect(reportError).toHaveBeenCalledOnce();
   expect((vi.mocked(reportError).mock.calls[0][0] as Error).name).toBe("DownloadFailed");
-  expect((vi.mocked(reportError).mock.calls[0][0] as Error).message).toContain("preview worker");
+  expect((vi.mocked(reportError).mock.calls[0][0] as Error).message).toContain("sim worker");
   expect(TestWorker.created).toBe(6);
   plans.request(world, drive, "me");
   expect(TestWorker.created).toBe(6);
@@ -254,13 +244,12 @@ it("colors the hover ring and the first turn by the pace the click would hold", 
   expect(firstTurnColor(slow, me3)).toBe(PAL.throttle.brake);
 });
 
-it("starts no worker until the first plan or the warm, and a plan asked before the warm answers and keeps the terrain", () => {
-  const plans = new PlanPreparation();
+it("starts no worker until the first plan, and sends the terrain with it", () => {
+  const plans = new PlanPreparation(new SimWorker());
   expect(TestWorker.created).toBe(0);
 
   plans.request(world, drive, world.player.vehicleId);
   const worker = TestWorker.latest;
-  plans.warm(world);
   const answer = plan(true);
   worker.answer(0, answer);
 
@@ -269,15 +258,4 @@ it("starts no worker until the first plan or the warm, and a plan asked before t
   expect(worker.requests[0]).toMatchObject({ kind: "preview" });
   expectPackedFrom(worker.requests[0].terrain, world.terrain);
   expect(plans.take(world)).toBe(answer);
-});
-
-it("sends the terrain once when it warms first and leaves it out of the plan that follows", () => {
-  const plans = new PlanPreparation();
-
-  plans.warm(world);
-  plans.request(world, drive, world.player.vehicleId);
-  const worker = TestWorker.latest;
-
-  expect(worker.requests.map((request) => request.kind)).toEqual(["terrain", "warm", "preview"]);
-  expect(worker.requests[2]).toMatchObject({ terrain: null });
 });
