@@ -179,6 +179,39 @@ export class GroundCache {
   private fill(camera: THREE.OrthographicCamera, target: THREE.WebGLRenderTarget, areas: Area[], x: number, y: number, width: number, height: number): void {
     const wide = this.widened(camera, width, height);
     const autoClear = this.renderer.autoClear;
+    this.renderer.autoClear = false;
+    try {
+      this.withWriter(() => {
+        for (const area of areas)
+          for (const across of wrapped(area.x, target.width))
+            for (const down of wrapped(area.y, target.height)) {
+              target.viewport.set(x - HAZE_REACH_PX - across.wrap * target.width, y - HAZE_REACH_PX - down.wrap * target.height, target.width, target.height);
+              target.scissor.set(across.from - across.wrap * target.width, down.from - down.wrap * target.height, across.to - across.from, down.to - down.from);
+              target.scissorTest = true;
+              this.renderer.setRenderTarget(target);
+              this.renderer.clear(true, true, false);
+              this.renderer.render(this.root, wide);
+            }
+      });
+    } finally {
+      this.renderer.autoClear = autoClear;
+    }
+  }
+
+  compileWriter(camera: THREE.Camera): void {
+    const before = this.renderer.getRenderTarget();
+    try {
+      if (before) this.drawSize.set(before.width, before.height);
+      else this.renderer.getDrawingBufferSize(this.drawSize);
+      const target = this.targetFor(this.drawSize.x + 2 * HAZE_REACH_PX, this.drawSize.y + 2 * HAZE_REACH_PX);
+      this.renderer.setRenderTarget(target);
+      this.withWriter(() => this.renderer.compile(this.root, camera, this.root as THREE.Scene));
+    } finally {
+      this.renderer.setRenderTarget(before);
+    }
+  }
+
+  private withWriter<T>(run: () => T): T {
     const swapped: THREE.Mesh[] = [];
     this.root.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -186,20 +219,9 @@ export class GroundCache {
       mesh.material = this.writer;
       swapped.push(mesh);
     });
-    this.renderer.autoClear = false;
     try {
-      for (const area of areas)
-        for (const across of wrapped(area.x, target.width))
-          for (const down of wrapped(area.y, target.height)) {
-            target.viewport.set(x - HAZE_REACH_PX - across.wrap * target.width, y - HAZE_REACH_PX - down.wrap * target.height, target.width, target.height);
-            target.scissor.set(across.from - across.wrap * target.width, down.from - down.wrap * target.height, across.to - across.from, down.to - down.from);
-            target.scissorTest = true;
-            this.renderer.setRenderTarget(target);
-            this.renderer.clear(true, true, false);
-            this.renderer.render(this.root, wide);
-          }
+      return run();
     } finally {
-      this.renderer.autoClear = autoClear;
       for (const mesh of swapped) mesh.material = this.reader;
     }
   }

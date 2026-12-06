@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Piece } from './render/stepped';
 import type { World } from '../sim/types';
 import { PERF } from '../data/perf';
 import { playerVehicle } from '../sim/damage';
@@ -135,27 +136,39 @@ export function* worldViewPieces(world: World, host: WorldViewHost): Generator<s
   return { sightLimit, scopes, craters, siteLights, obstacles, fog, shade, streamer, groundMaterial };
 }
 
-export function compileDayAndNight(shaders: ShaderWarmup, vehicleLights: VehicleLights, siteLights: SiteLights): void {
-  shaders.compileScene();
-  vehicleLights.withNightPools(() => siteLights.withNightPool(() => shaders.compileScene()));
+export function* warmDayAndNight(shaders: ShaderWarmup, vehicleLights: VehicleLights, siteLights: SiteLights): Generator<Piece, void> {
+  const night = {
+    hold: () => {
+      const releaseVehicles = vehicleLights.holdNightPools();
+      const releaseSites = siteLights.holdNightPool();
+      return () => {
+        releaseSites();
+        releaseVehicles();
+      };
+    },
+  };
+  yield* shaders.warmSteps([{ hold: () => () => {} }, night]);
 }
 
 export type NamedTexture = [name: string, texture: THREE.Texture];
 
 export type FirstFrameHost = {
   upload: (texture: THREE.Texture) => void;
-  compile: () => void;
+  warm: () => Generator<Piece, void>;
+  placeView: () => void;
   fillGroundCache: () => void;
   drawFirstFrame: () => void;
 };
 
-export function* firstFramePieces(textures: readonly NamedTexture[], host: FirstFrameHost): Generator<string, void> {
+export function* firstFramePieces(textures: readonly NamedTexture[], host: FirstFrameHost): Generator<Piece, void> {
   for (const [name, texture] of textures.filter(([, texture]) => !isUploaded(texture))) {
     yield `uploading ${name}`;
     host.upload(texture);
   }
   yield 'compiling the shaders';
-  host.compile();
+  yield* host.warm();
+  yield 'placing the first view';
+  host.placeView();
   yield 'drawing the ground cache';
   host.fillGroundCache();
   yield 'drawing the first frame';

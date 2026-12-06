@@ -299,8 +299,9 @@ describe('VehicleLights night rehearsal', () => {
     const lights = new VehicleLights(scene, true);
     lights.update(false, 0.5, origin, [litAt(10)]);
     const day = lightSet(scene);
-    let seen: string[] = [];
-    lights.withNightPools(() => (seen = lightSet(scene)));
+    const release = lights.holdNightPools();
+    const seen = lightSet(scene);
+    release();
     expect(seen).toEqual(lightSet(night));
     expect(lightSet(scene)).toEqual(day);
   });

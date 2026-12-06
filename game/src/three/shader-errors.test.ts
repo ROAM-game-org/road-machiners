@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeGpu } from '../test/fake-gpu';
 import { TUNING } from './render/inkTuning';
+import { runNow, SLICE } from './render/stepped';
 import { failLoudOnShaderError, SHADER_LOSS_GRACE_MS, ShaderBuildFailed, ShaderVerdicts, ShaderWarmup } from './shader-errors';
 
 describe('failLoudOnShaderError', () => {
@@ -289,6 +290,8 @@ describe('ShaderWarmup', () => {
         info: { programs: [] },
         properties: { get: () => ({}) },
         ...targetSwitch(),
+        compile: () => {},
+        getContext: () => ({}),
         compileAsync: () => Promise.resolve(),
         render: () => seen.push(shown.map((o) => o.visible)),
         getSize: (target: THREE.Vector2) => target.set(800, 600),
@@ -311,9 +314,10 @@ describe('ShaderWarmup', () => {
       const scene = new THREE.Scene();
       const group = new THREE.Group();
       const counted = countedMeshes(group, 40);
-      scene.add(group);
       const { renderer } = groupRenderer([group]);
       const warmup = new ShaderWarmup(renderer, scene, new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
+      runNow(warmup.warmSteps([]));
+      scene.add(group);
       warmup.prepare(group);
       await compilesSettle();
       warmup.render(false);
@@ -327,10 +331,11 @@ describe('ShaderWarmup', () => {
       const scene = new THREE.Scene();
       const group = new THREE.Group();
       countedMeshes(group, 3);
-      scene.add(group);
       const late = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
       const { renderer, seen } = groupRenderer([late]);
       const warmup = new ShaderWarmup(renderer, scene, new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
+      runNow(warmup.warmSteps([]));
+      scene.add(group);
       warmup.prepare(group);
       await compilesSettle();
       warmup.render(false);
@@ -347,9 +352,10 @@ describe('ShaderWarmup', () => {
       const group = new THREE.Group();
       const kept = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
       group.add(kept);
-      scene.add(group);
       const { renderer, seen } = groupRenderer([kept]);
       const warmup = new ShaderWarmup(renderer, scene, new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
+      runNow(warmup.warmSteps([]));
+      scene.add(group);
       warmup.prepare(group);
       await compilesSettle();
       warmup.render(false);
@@ -360,5 +366,91 @@ describe('ShaderWarmup', () => {
       warmup.render(false);
       expect(seen.at(-1)).toEqual([false]);
     });
+  });
+});
+
+describe('the boot warmup', () => {
+  const day = { hold: () => () => {} };
+
+  function bootRenderer(events: string[], ready: () => boolean = () => true) {
+    const programs: { program: object; isReady: () => boolean }[] = [];
+    const renderer = {
+      ...targetSwitch(),
+      debug: { onShaderError: null },
+      info: { programs },
+      properties: { get: () => ({}) },
+      compile: (o: THREE.Mesh) => {
+        events.push(`compile ${o.name}`);
+        programs.push({ program: { name: o.name }, isReady: ready });
+      },
+      getContext: () => ({
+        LINK_STATUS: 1,
+        getProgramParameter: (program: { name: string }) => events.push(`link ${program.name}`),
+      }),
+      getSize: (target: THREE.Vector2) => target.set(800, 600),
+    };
+    return renderer as unknown as THREE.WebGLRenderer;
+  }
+
+  function sceneOf(...names: string[]): THREE.Scene {
+    const scene = new THREE.Scene();
+    for (const name of names) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+      mesh.name = name;
+      scene.add(mesh);
+    }
+    return scene;
+  }
+
+  const warmupOf = (renderer: THREE.WebGLRenderer, scene: THREE.Scene) => new ShaderWarmup(renderer, scene, new THREE.PerspectiveCamera(), (e) => { throw e; }, fakeGpu());
+
+  it('links each program before it compiles the next one', () => {
+    const events: string[] = [];
+    runNow(warmupOf(bootRenderer(events), sceneOf('a', 'b')).warmSteps([day]));
+    expect(events.slice(0, 4)).toEqual(['compile a', 'link a', 'compile b', 'link b']);
+  });
+
+  it('compiles the scene for the screen and again for a render target, for every light variant', () => {
+    const events: string[] = [];
+    const night = { hold: () => { events.push('hold night'); return () => events.push('release night'); } };
+    runNow(warmupOf(bootRenderer(events), sceneOf('a')).warmSteps([day, night]));
+    expect(events.filter((e) => e.startsWith('compile') || e.endsWith('night'))).toEqual(['compile a', 'hold night', 'compile a', 'release night', 'compile a', 'hold night', 'compile a', 'release night']);
+  });
+
+  it('yields a paint when a program is still linking, and when a batch took longer than the slice budget', () => {
+    let linking = 2;
+    const steps = [...warmupOf(bootRenderer([], () => linking-- <= 0), sceneOf('a')).warmSteps([day])];
+    expect(steps.filter((s) => s === SLICE).length).toBeGreaterThanOrEqual(2);
+    let clock = 0;
+    const slow = [...warmupOf(bootRenderer([]), sceneOf('a', 'b')).warmSteps([day], () => (clock += 1000))];
+    expect(slow.filter((s) => s === SLICE).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('releases the light variant and the render target when it is stopped halfway', () => {
+    const events: string[] = [];
+    const renderer = bootRenderer(events);
+    const night = { hold: () => { events.push('hold'); return () => events.push('release'); } };
+    const steps = warmupOf(renderer, sceneOf('a', 'b')).warmSteps([night], () => 1e9);
+    steps.next();
+    steps.return();
+    expect(events).toContain('release');
+    expect(renderer.getRenderTarget()).toBeNull();
+  });
+
+  it('queues no compile in prepare until the boot warmup is done, and compiles after it', async () => {
+    const events: string[] = [];
+    const renderer = Object.assign(bootRenderer(events), { compileAsync: () => { events.push('compileAsync'); return Promise.resolve(); } });
+    const scene = new THREE.Scene();
+    const warmup = warmupOf(renderer, scene);
+    const group = new THREE.Group();
+    group.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()));
+    scene.add(group);
+    warmup.prepare(group);
+    expect(events).toEqual([]);
+    runNow(warmup.warmSteps([day]));
+    events.length = 0;
+    group.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()));
+    warmup.prepare(group);
+    expect(events.filter((e) => e === 'compileAsync').length).toBeGreaterThan(0);
   });
 });

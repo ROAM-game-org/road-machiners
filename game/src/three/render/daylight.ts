@@ -381,20 +381,18 @@ export class VehicleLights {
     }
   }
 
-  withNightPools(compile: () => void): void {
+  holdNightPools(): () => void {
     const shadowed = this.shadowed.length;
     const plain = this.plain.length;
     const glow = this.glow !== null;
     this.aim(this.shadowed, [], true, 0, SHADOW_BEAMS);
     this.aim(this.plain, [], false, 0, PLAIN_BEAMS);
     this.addGlow();
-    try {
-      compile();
-    } finally {
+    return () => {
       this.trim(this.shadowed, shadowed);
       this.trim(this.plain, plain);
       if (!glow) this.removeGlow();
-    }
+    };
   }
 
   sync(world: World, frames: Record<string, VehicleFrame>, lightTurn: number, reaches: (pos: V3) => boolean, truck: V3): void {

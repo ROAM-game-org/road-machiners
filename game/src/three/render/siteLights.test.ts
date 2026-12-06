@@ -140,8 +140,9 @@ describe('groundHits', () => {
 describe('site lights night rehearsal', () => {
   it('compiles with the full night pool by day, then removes it again', () => {
     const { scene, pool } = setup([light('a', 0)]);
-    let during = 0;
-    pool.withNightPool(() => (during = spotsIn(scene).length));
+    const release = pool.holdNightPool();
+    const during = spotsIn(scene).length;
+    release();
     expect(during).toBe(SITE_LIGHT_POOL);
     expect(spotsIn(scene)).toHaveLength(0);
   });

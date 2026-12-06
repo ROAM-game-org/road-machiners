@@ -11,7 +11,10 @@ function fakeTexture(name: string): THREE.Texture {
 function recordingHost(events: string[]): FirstFrameHost {
   return {
     upload: (texture) => events.push(`upload ${texture.name}`),
-    compile: () => events.push('compile'),
+    warm: function* () {
+      events.push('warm');
+    },
+    placeView: () => events.push('place view'),
     fillGroundCache: () => events.push('fill ground cache'),
     drawFirstFrame: () => events.push('draw first frame'),
   };
@@ -38,7 +41,9 @@ describe('the first frame boot pieces', () => {
       'mark uploading tints',
       'upload tints',
       'mark compiling the shaders',
-      'compile',
+      'warm',
+      'mark placing the first view',
+      'place view',
       'mark drawing the ground cache',
       'fill ground cache',
       'mark drawing the first frame',
