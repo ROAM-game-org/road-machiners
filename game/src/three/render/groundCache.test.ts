@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { cachePlan, exposedAreas, visibleArea, wrapped, type Area } from "./groundCache";
+import { cachePlan, exposedAreas, GroundCache, groundCacheUniforms, visibleArea, wrapped, type Area } from "./groundCache";
 import { groundDetailPx } from "./groundDetail";
 
 function viewOf(halfWidth: number): THREE.OrthographicCamera {
@@ -71,5 +71,47 @@ describe("ground cache redraw plan", () => {
   it("picks a new pixel grid only when the lens changes", () => {
     expect(cachePlan(true, false)).toEqual({ reanchor: true, whole: true });
     expect(cachePlan(false, false)).toEqual({ reanchor: false, whole: false });
+  });
+});
+
+describe("ground cache writer compile", () => {
+  function cacheOf(compile: () => void) {
+    const reader = new THREE.MeshBasicMaterial();
+    const writer = new THREE.MeshBasicMaterial();
+    const root = new THREE.Scene();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), reader);
+    root.add(mesh);
+    let target: THREE.WebGLRenderTarget | null = null;
+    const seen: THREE.Material[] = [];
+    const renderer = {
+      extensions: { has: () => true },
+      getRenderTarget: () => target,
+      setRenderTarget: (next: THREE.WebGLRenderTarget | null) => (target = next),
+      getDrawingBufferSize: (size: THREE.Vector2) => size.set(100, 50),
+      compile: () => {
+        seen.push(mesh.material as THREE.Material);
+        compile();
+      },
+    } as unknown as THREE.WebGLRenderer;
+    const uniforms = groundCacheUniforms();
+    const cache = new GroundCache(renderer, root, reader, writer, {}, uniforms);
+    return { cache, mesh, reader, writer, seen, renderer };
+  }
+
+  it("compiles the root with the writer on its meshes, then gives back the reader and the render target", () => {
+    const { cache, mesh, reader, writer, seen, renderer } = cacheOf(() => {});
+    cache.compileWriter(viewOf(20));
+    expect(seen).toEqual([writer]);
+    expect(mesh.material).toBe(reader);
+    expect(renderer.getRenderTarget()).toBeNull();
+  });
+
+  it("restores both when the compile throws", () => {
+    const { cache, mesh, reader, renderer } = cacheOf(() => {
+      throw new Error("link failed");
+    });
+    expect(() => cache.compileWriter(viewOf(20))).toThrow("link failed");
+    expect(mesh.material).toBe(reader);
+    expect(renderer.getRenderTarget()).toBeNull();
   });
 });

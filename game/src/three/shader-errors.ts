@@ -5,6 +5,8 @@ import type { InkLayer } from './render/inkLayer';
 import type { GroundCache } from './render/groundCache';
 import { INK_DUST_LAYER } from './render/particles/cards';
 import type { PulseWave } from './render/pulse';
+import { SLICE, type Piece } from './render/stepped';
+import { PERF } from '../data/perf';
 import { PulseWavePass, waveFrame } from './render/pulseWave';
 import { TUNING, tuningVersion } from './render/inkTuning';
 
@@ -124,7 +126,12 @@ export function compileForEveryOutput<T>(renderer: THREE.WebGLRenderer, offscree
   }
 }
 
+export type LightVariant = { hold: () => () => void };
+
+type Linkable = { program?: unknown; isReady?: () => boolean };
+
 export class ShaderWarmup {
+  private warmed = false;
   private compiled = new Variants();
   private compiling = new Variants();
   private generation = 0;
@@ -153,8 +160,75 @@ export class ShaderWarmup {
     gpu.onRestored(() => this.forget());
   }
 
-  compileScene(): void {
-    compileForEveryOutput(this.renderer, this.offscreen, () => this.renderer.compile(this.scene, this.camera));
+  *warmSteps(variants: readonly LightVariant[], now: () => number = () => performance.now()): Generator<Piece, void> {
+    const before = this.renderer.getRenderTarget();
+    let paintedAt = now();
+    const settled = function* (this: ShaderWarmup, programs: number): Generator<Piece, void> {
+      yield* this.settleLinks(programs);
+      if (now() - paintedAt < PERF.boot.compileSliceMs) return;
+      yield SLICE;
+      paintedAt = now();
+    }.bind(this);
+    try {
+      for (const output of [null, this.offscreen]) {
+        for (const variant of variants) {
+          const release = variant.hold();
+          try {
+            this.renderer.setRenderTarget(output);
+            yield* this.warmScene(settled);
+          } finally {
+            release();
+          }
+        }
+      }
+      yield* this.warmWriter(settled);
+    } finally {
+      this.renderer.setRenderTarget(before);
+    }
+    this.markSceneCompiled();
+    this.warmed = true;
+  }
+
+  private *warmScene(settled: (programs: number) => Generator<Piece, void>): Generator<Piece, void> {
+    const seen = new Variants();
+    const batch: Drawn[] = [];
+    this.scene.traverse((o) => {
+      if (!isDrawn(o)) return;
+      const variant = variantOf(o);
+      const fresh = materialsOf(o).filter((m) => !seen.has(m, variant));
+      if (fresh.length === 0) return;
+      for (const m of fresh) seen.add(m, variant);
+      batch.push(o);
+    });
+    for (const o of batch) {
+      const programs = this.programCount();
+      this.renderer.compile(o, this.camera, this.scene);
+      yield* settled(programs);
+    }
+  }
+
+  private *warmWriter(settled: (programs: number) => Generator<Piece, void>): Generator<Piece, void> {
+    if (!this.groundCache) return;
+    const programs = this.programCount();
+    this.groundCache.compileWriter(this.camera);
+    yield* settled(programs);
+  }
+
+  private markSceneCompiled(): void {
+    this.scene.traverseVisible((o) => {
+      if (!isDrawn(o)) return;
+      const variant = variantOf(o);
+      for (const m of materialsOf(o)) this.compiled.add(m, variant);
+    });
+  }
+
+  private *settleLinks(from: number): Generator<Piece, void> {
+    const programs = (this.renderer.info.programs ?? []).slice(from) as Linkable[];
+    const gl = this.renderer.getContext();
+    for (const program of programs) {
+      while (program.isReady && !program.isReady()) yield SLICE;
+      if (program.program) gl.getProgramParameter(program.program as WebGLProgram, gl.LINK_STATUS);
+    }
   }
 
   private compileAsync(root: THREE.Object3D): Promise<unknown> {
@@ -262,6 +336,7 @@ export class ShaderWarmup {
 
   prepare(root: THREE.Object3D): void {
     this.watch(root);
+    if (!this.warmed) return;
     this.sealed.delete(root);
     const fresh: [THREE.Material, string][] = [];
     root.traverse((o) => {

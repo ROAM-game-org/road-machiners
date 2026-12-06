@@ -62,7 +62,7 @@ import { PathView } from "./render/path";
 import { firstTurnColor, PlanPreparation, throttleColor } from "./plan-preview";
 import type { RenderScope, SightLimit } from "./render/scope";
 import type { CellStreamer } from "./render/streamer";import type { SiteLights } from "./render/siteLights";
-import { compileDayAndNight, sightAround, type FirstFrameHost, type SceneCore, type WorldViews } from "./world-views";
+import { warmDayAndNight, sightAround, type FirstFrameHost, type SceneCore, type WorldViews } from "./world-views";
 import { drawingRenderer } from "./webgl";
 import { FramePace, RenderScaler } from "./frame-pace";
 import type { GraphicsFacts } from "./error-report";
@@ -1227,7 +1227,7 @@ export class Game {
   }
 
   firstFrame(): FirstFrameHost {
-    return { upload: (texture) => this.renderer.initTexture(texture), compile: () => compileDayAndNight(this.shaders, this.vehicleLights, this.siteLights), fillGroundCache: () => { this.frame((this.last = performance.now())); this.shaders.fillGroundCache(); }, drawFirstFrame: () => this.tick((this.last = performance.now())) };
+    return { upload: (texture) => this.renderer.initTexture(texture), warm: () => warmDayAndNight(this.shaders, this.vehicleLights, this.siteLights), placeView: () => this.frame((this.last = performance.now())), fillGroundCache: () => this.shaders.fillGroundCache(), drawFirstFrame: () => this.tick((this.last = performance.now())) };
   }
 
   private syncMinimap(): void {
