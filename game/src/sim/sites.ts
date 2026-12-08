@@ -9,7 +9,7 @@ import { inCombat, settleAims } from './combat';
 import { fortressOutline, fortressPads } from './fortress';
 import { contractTruck, isMet } from './market';
 import { handOnMoments } from './moments';
-import { footprint, straighten } from './rig';
+import { footprint, straighten, stillTrail } from './rig';
 import { isFree } from './spawn';
 import { blocksShelter, settleStates } from './states';
 import { isOnRope } from './tow';
@@ -324,7 +324,7 @@ function placeOutside(v: Vehicle, spot: Vec, heading: number): void {
   v.pos = { ...spot };
   v.heading = heading;
   v.speed = 0;
-  v.trail = [];
   v.order = null;
   straighten(v);
+  v.trail = stillTrail(v);
 }

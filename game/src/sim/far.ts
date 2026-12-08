@@ -26,7 +26,7 @@ import type { Blocker } from './nav/buckets';
 import type { MoveOrder, Obstacle, Pose, Vehicle, World } from './types';
 import { avoidsCrater } from './sunward';
 import { bearing, dist, segmentDist, type Vec } from './vec';
-import { bendField, followPose, poseOf, rigDiscs } from './rig';
+import { bendField, followPose, poseOf, rigDiscs, stillTrail } from './rig';
 
 export function isNear(w: World, v: Vehicle): boolean {
   return !isOnRope(w, v.id) && inLiveRange(w, v.pos);
@@ -467,7 +467,7 @@ export class FarCombatMotion {
       return;
     }
     v.speed = 0;
-    v.trail = [poseOf(v), poseOf(v)];
+    v.trail = stillTrail(v);
   }
 }
 

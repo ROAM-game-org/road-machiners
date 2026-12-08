@@ -1,4 +1,5 @@
 
+import { stillTrail } from './rig';
 import { chassisDef, PLAYER_CHASSIS } from '../data/chassis';
 import { GOOD_IDS, GOODS } from '../data/goods';
 import { GEAR_LEVEL_IDS, NPCS, type GearLevel, type NpcTemplate } from '../data/npcs';
@@ -210,7 +211,7 @@ export function teleport(world: World, target: Vec): World {
     me.pos = spot;
     me.order = null;
     me.speed = 0;
-    me.trail = [];
+    me.trail = stillTrail(me);
     refreshVision(w);
   });
 }
@@ -229,7 +230,7 @@ export function noclipMove(world: World, target: Vec): World {
     me.pos = { x: Math.min(Math.max(target.x, 0), w.size), y: Math.min(Math.max(target.y, 0), w.size) };
     me.order = null;
     me.speed = 0;
-    me.trail = [];
+    me.trail = stillTrail(me);
     refreshVision(w);
   });
 }

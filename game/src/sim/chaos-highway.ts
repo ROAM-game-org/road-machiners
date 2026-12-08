@@ -6,7 +6,7 @@ import { RULES } from '../data/rules';
 import { chassisDef } from '../data/chassis';
 import { partDef, type PartKind } from '../data/parts';
 import { HAULER_KIT } from '../data/start';
-import { footprint } from './rig';
+import { footprint, stillTrail } from './rig';
 import { makeVehicle } from './factory';
 import { groupPrey } from './combat';
 import { holdAlong, stretchSpan } from './hunters';
@@ -495,7 +495,7 @@ function shiftVehicles(world: World, shift: Vec): void {
   for (const truck of kept) {
     truck.pos = shifted(truck.pos, shift);
     truck.order = null;
-    truck.trail = [];
+    truck.trail = stillTrail(truck);
     truck.weaponOrders = {};
     truck.utilityOrders = {};
   }

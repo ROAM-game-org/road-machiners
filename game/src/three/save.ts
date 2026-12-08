@@ -20,7 +20,7 @@ import type { NewGameActions } from '../ui/new-game';
 import { settleAims } from '../sim/combat';
 import { stockOldSpots } from '../sim/salvage';
 import { checkCompanies } from '../sim/companies';
-import { checkRigs } from '../sim/rig';
+import { checkRigs, stillTrail } from '../sim/rig';
 import { clockOf } from '../sim/sun';
 import { autosaveSlot, envelopeRunId, hasListedSave, listSaves, manualSlots, requestBoot, slotLabel, type BootRequest, type SlotId } from './save-slots';
 import type { SaveSlots } from './save-db';
@@ -216,6 +216,7 @@ function loadedWorld(envelope: unknown, icarus: BakedMap): World {
   repairContent(loaded);
   if (rebaked) settleTrucks(loaded);
   else settleOffHollow(loaded);
+  standTrails(loaded);
   restoredQuests(loaded, world, revisions, repaired);
   stockOldSpots(loaded, map);
   checkCompanies(loaded);
@@ -237,14 +238,19 @@ export function savedMisfit(saved: SavedWorld): SaveError | null {
   }
 }
 
+function standTrails(world: World): void {
+  for (const v of world.vehicles) v.trail = stillTrail(v);
+  for (const s of world.sheltered) s.vehicle.trail = stillTrail(s.vehicle);
+}
+
 function stagedWorld(world: SavedWorld, quests: QuestRepair): SavedMapWorld {
   const explored = unpackExplored(world.player.explored, world.size * world.size);
   return {
     ...world,
     combat: { ...newTimedCombat(), ...world.combat },
     player: { ...world.player, explored, visible: [], contacts: [], clouds: [], notes: quests.notes, quests: { ...quests.quests, live: null } },
-    vehicles: world.vehicles.map((v) => ({ ...v, trail: [] })),
-    sheltered: world.sheltered.map((s) => ({ ...s, vehicle: { ...s.vehicle, trail: [] } })),
+    vehicles: world.vehicles.map((v) => ({ ...v, trail: stillTrail(v) })),
+    sheltered: world.sheltered.map((s) => ({ ...s, vehicle: { ...s.vehicle, trail: stillTrail(s.vehicle) } })),
     events: [],
     removed: [],
   };

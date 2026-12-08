@@ -26,7 +26,7 @@ import { spotTable } from './territory';
 import { refreshVision } from './vision';
 import { openingStockOf } from './opening';
 import { haulerOf, playerVehicle } from './damage';
-import { poseOf } from './rig';
+import { poseOf, stillTrail } from './rig';
 import { stormDepth } from './weather';
 import { cloneWorld, endTurn, newWorld } from './world';
 import { driveOn } from './chaos-highway';
@@ -271,7 +271,7 @@ export function testDrive(world: World): void {
 }
 
 function standStill(v: Vehicle): void {
-  v.trail = [poseOf(v), poseOf(v)];
+  v.trail = stillTrail(v);
 }
 
 function driveOne(world: World, v: Vehicle): void {
