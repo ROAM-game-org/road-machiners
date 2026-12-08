@@ -25,6 +25,39 @@ async function download(label: string, path: string): Promise<string | null> {
   }
 }
 
+export class PictureUndecodable extends Error {
+  constructor(label: string, url: string, bytes: number, cause: unknown) {
+    const reason = cause instanceof Error || (typeof cause === 'object' && cause !== null && 'name' in cause) ? `${(cause as Error).name}: ${(cause as Error).message}` : String(cause);
+    super(`${label} ${url} arrived (${bytes} bytes) but did not decode: ${reason}`, { cause });
+    this.name = 'PictureUndecodable';
+  }
+}
+
+async function checkBytes(label: string, url: string, bytes: ArrayBuffer): Promise<void> {
+  try {
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/webp' }));
+    bitmap.close();
+  } catch (cause) {
+    throw new PictureUndecodable(label, url, bytes.byteLength, cause);
+  }
+}
+
+async function warmUrl(url: string): Promise<void> {
+  const img = new Image();
+  img.src = url;
+  try {
+    await img.decode();
+  } catch (cause) {
+    console.warn(`${url} arrived but the browser could not warm it`, cause);
+  }
+}
+
+export async function warmPicture(label: string, path: string): Promise<void> {
+  const url = publicUrl(path);
+  await checkBytes(label, url, await fetchAsset(label, url));
+  await warmUrl(url);
+}
+
 export function askPicture(label: string, path: string): Promise<string | null> {
   const known = arrived.get(path);
   if (known) return Promise.resolve(known);

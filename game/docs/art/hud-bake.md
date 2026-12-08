@@ -34,6 +34,7 @@ Build the part with `new BakedPart(name, BAKED.name, className, layout)` from `s
 - `follow(node, up, down)` returns a function that moves a node between the up and the pressed zone.
 - `sprite(name, firstFrame)` returns the frames. `show(frame)` shows one and `hide()` hides them all.
 - `place()` and `pin()` put a node in layout units, for live drawings like the speed dial.
+- `preloadPieceArt()` warms the key cap pieces at boot through `warmPicture()` in `src/ui/picture-store.ts`. A dropped download retries and only logs, and only a picture that arrived and does not decode is reported.
 
 ## Review loop
 
