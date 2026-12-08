@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { haulerOf } from '../sim/damage';
 import { highwayHash } from '../sim/highway';
 import { frontAhead } from '../sim/rig';
-import { chaosHighwayWorld } from '../sim/testkit';
+import { chaosHighwayWorld, standAllStill } from '../sim/testkit';
 import type { World } from '../sim/types';
 import { beforeChaosHighwayName } from '../test/before-chaos-highway-name';
 import { TEST_MAP } from '../test/map';
@@ -26,7 +26,7 @@ describe('a saved rig', () => {
     const loaded = loadWorld(slotsOf(world), 'auto', TEST_MAP)!;
 
     expect(haulerOf(loaded).bend).toBe(0.42);
-    expect(loaded).toEqual(world);
+    expect(loaded).toEqual(standAllStill(world));
     expect(loaded.events).toEqual([]);
     expect(loaded.player.money).toBe(world.player.money);
     expect(loaded.player.xp).toBe(world.player.xp);

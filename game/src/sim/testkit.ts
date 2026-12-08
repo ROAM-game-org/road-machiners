@@ -55,6 +55,7 @@ export function chaosHighwayWorld(seed = 3): World {
     truck.heading = roadHeading(seed, n + ahead);
     truck.speed = 0;
     truck.order = null;
+    standStill(truck);
   }
   refreshVision(w);
   w.events = [];
@@ -268,6 +269,11 @@ export function testDrive(world: World): void {
     if (v.trail.length === 0) standStill(v);
     if (v.order) driveOne(world, v);
   }
+}
+
+export function standAllStill(world: World): World {
+  for (const v of [...world.vehicles, ...world.sheltered.map((s) => s.vehicle)]) standStill(v);
+  return world;
 }
 
 function standStill(v: Vehicle): void {

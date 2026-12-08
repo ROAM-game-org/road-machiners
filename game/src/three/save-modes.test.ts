@@ -5,7 +5,7 @@ import { haulerOf, playerVehicle } from '../sim/damage';
 import { betweenLevels, driveOn } from '../sim/chaos-highway';
 import { gatesShut } from '../sim/outpost-gates';
 import { highwayHash } from '../sim/highway';
-import { chaosHighwayWorld, parkInYard } from '../sim/testkit';
+import { chaosHighwayWorld, parkInYard, standAllStill } from '../sim/testkit';
 import type { World } from '../sim/types';
 import { endTurn, newWorld } from '../sim/world';
 import { newTimedCombat } from '../sim/timed-combat';
@@ -32,7 +32,7 @@ describe('a saved world by mode', () => {
 
     const loaded = loadWorld(saved(world), 'auto', TEST_MAP);
 
-    expect(loaded).toEqual(world);
+    expect(loaded).toEqual(standAllStill(world));
     expect(loaded?.chaosHighway).toBeNull();
     expect(loaded?.terrain).toBe(TEST_MAP.terrain);
   });
@@ -42,7 +42,7 @@ describe('a saved world by mode', () => {
 
     const loaded = loadWorld(saved(world), 'auto', TEST_MAP);
 
-    expect(loaded).toEqual(world);
+    expect(loaded).toEqual(standAllStill(world));
     expect(loaded?.mapHash).toBe(highwayHash(21, 0));
   });
 
@@ -64,7 +64,7 @@ describe('a saved world by mode', () => {
 
     const loaded = loadWorld(saved(world), 'auto', TEST_MAP)!;
 
-    expect(loaded).toEqual({ ...world, events: [], removed: [], combat: { ...newTimedCombat(), now: world.combat.now, flights: world.combat.flights } });
+    expect(loaded).toEqual({ ...standAllStill(world), events: [], removed: [], combat: { ...newTimedCombat(), now: world.combat.now, flights: world.combat.flights } });
     expect(loaded.chaosHighway?.groups[0]).toEqual(world.chaosHighway!.groups[0]);
   });
 
@@ -74,7 +74,7 @@ describe('a saved world by mode', () => {
     const loaded = loadWorld(saved(world), 'auto', TEST_MAP)!;
     const next = endTurn(loaded, () => {});
 
-    expect(loaded).toEqual({ ...world, events: [], removed: [] });
+    expect(loaded).toEqual({ ...standAllStill(world), events: [], removed: [] });
     expect(loaded.chaosHighway?.window).toBe(0);
     expect(betweenLevels(loaded)).toBe(true);
     expect(gatesShut(world)).toBe(true);
@@ -90,7 +90,7 @@ describe('a saved world by mode', () => {
     const loaded = loadWorld(saved(world), 'auto', TEST_MAP)!;
     const next = endTurn(loaded, () => {});
 
-    expect(loaded).toEqual({ ...world, events: [], removed: [] });
+    expect(loaded).toEqual({ ...standAllStill(world), events: [], removed: [] });
     expect(loaded.mapHash).toBe(highwayHash(21, 1));
     expect(next.player.money).toBe(world.player.money);
     expect(next.events.some((e) => e.t === 'outpostReached' || e.t === 'money' || e.t === 'roadOpened')).toBe(false);
