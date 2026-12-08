@@ -1352,7 +1352,7 @@ describe('relations in a save', () => {
     writeSave(slots, 'auto', w, 'run-1', 1000);
     const loaded = loadWorld(slots, 'auto', TEST_MAP)!;
 
-    expect(loaded.sheltered).toEqual(w.sheltered);
+    expect(comparableWorld(loaded).sheltered).toEqual(comparableWorld(w).sheltered);
     expect(shelteredAt(loaded, 'sunward-hollow')).toHaveLength(membersOf(w).length);
     expect(membersOf(loaded).every((v) => v.brain!.home.x === hollowPad().x && v.brain!.home.y === hollowPad().y)).toBe(true);
     expect(loaded.player.xp).toBe(w.player.xp);

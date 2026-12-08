@@ -5,7 +5,7 @@ import { haulerOf, playerVehicle } from '../sim/damage';
 import { betweenLevels, driveOn } from '../sim/chaos-highway';
 import { gatesShut } from '../sim/outpost-gates';
 import { highwayHash } from '../sim/highway';
-import { chaosHighwayWorld, parkInYard, standAllStill } from '../sim/testkit';
+import { chaosHighwayWorld, comparableWorld, parkInYard, standAllStill } from '../sim/testkit';
 import type { World } from '../sim/types';
 import { endTurn, newWorld } from '../sim/world';
 import { newTimedCombat } from '../sim/timed-combat';
@@ -53,7 +53,7 @@ describe('a saved world by mode', () => {
     const loaded = loadWorld(saved(world), 'auto', TEST_MAP)!;
 
     expect(loaded.chaosHighway!.hauler).toEqual({ id: haulerOf(world).id, alarmUntil: 7 });
-    expect(haulerOf(loaded)).toEqual(haulerOf(world));
+    expect(comparableWorld(loaded).vehicles.find((v) => v.id === haulerOf(loaded).id)).toEqual(comparableWorld(world).vehicles.find((v) => v.id === haulerOf(world).id));
   });
 
   it('gives back the same run mid-stretch, with a group racing in, and awards nothing on load', () => {

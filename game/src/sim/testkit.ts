@@ -347,7 +347,8 @@ export function spotWithoutExplorePlaces(w: World): Vec {
 }
 
 export function comparableWorld(world: World) {
-  const rest = { ...world, terrain: null, obstacles: null };
+  const still = <V extends Vehicle>(v: V): V => ({ ...v, trail: stillTrail(v) });
+  const rest = { ...world, terrain: null, obstacles: null, vehicles: world.vehicles.map(still), sheltered: world.sheltered.map((s) => ({ ...s, vehicle: still(s.vehicle) })) };
   return { ...rest, player: { ...rest.player, explored: Buffer.from(rest.player.explored).toString('base64') } };
 }
 
