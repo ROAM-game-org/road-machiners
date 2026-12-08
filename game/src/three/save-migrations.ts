@@ -138,18 +138,6 @@ function withoutRefit(job: unknown): unknown {
   return (job as SavedJson | null)?.kind === 'refit' ? null : job;
 }
 
-function packExplored_3_4(list: unknown[]): string {
-  const bytes = new Uint8Array(Math.ceil(list.length / 8));
-  list.forEach((value, i) => {
-    if (value !== 0 && value !== 1) throw new Error(`Explored tile ${i} is ${String(value)}, not 0 or 1`);
-    bytes[i >> 3] |= (value as number) << (i & 7);
-  });
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
-
-const HANDOVER_TURNS_5_6 = 1;
 const CAB_IDS_6_7 = ['cab', 'cabPickup', 'cabHardtop'];
 
 function withGaveUp_6_7(vehicle: SavedJson): SavedJson {
@@ -671,38 +659,11 @@ export function relaidTrucks_1_2(world: SavedJson): SavedJson {
   return { ...world, player, vehicles };
 }
 
-function withAidXpAndPackedExplored_2_4(world: SavedJson): SavedJson {
-  const player = world.player as SavedJson;
-  return { ...world, player: { ...player, xpBySource: { ...(player.xpBySource as SavedJson), aid: 0 }, explored: packExplored_3_4(player.explored as unknown[]) } };
-}
-
-function withContractWindows_4_5(world: SavedJson): SavedJson {
-  const turn = world.turn as number;
-  const windowed = (c: SavedJson): SavedJson => {
-    const window = Math.max(1, (c.deadline as number) - turn);
-    return c.kind === 'haul' ? { ...c, window, rush: false } : { ...c, window };
-  };
-  const player = world.player as SavedJson;
-  const shops = Object.fromEntries(
-    Object.entries(world.shops as Record<string, SavedJson>).map(([id, shop]) => [id, { ...shop, contracts: (shop.contracts as SavedJson[]).map(windowed) }]),
-  );
-  return { ...world, player: { ...player, contracts: (player.contracts as SavedJson[]).map(windowed) }, shops };
-}
-
-function withAidHandover_5_6(world: SavedJson): SavedJson {
-  const handover = (s: SavedJson): SavedJson => {
-    const data = s.data as SavedJson;
-    return data.kind === 'aid' ? { ...s, data: { ...data, started: false, work: HANDOVER_TURNS_5_6, workLeft: HANDOVER_TURNS_5_6 } } : s;
-  };
-  return { ...world, states: (world.states as SavedJson[]).map(handover) };
-}
-
 function withPooledSkillsAndHeadlights_9_13(world: SavedJson): SavedJson {
   const { skills, ...player } = world.player as SavedJson;
   return { ...world, player: { ...player, ...pooledSkills_9_10(skills as Record<string, number>), headlights: false } };
 }
 
-const release_1_6 = inOrder([relaidTrucks_1_2, withAidXpAndPackedExplored_2_4, withContractWindows_4_5, withAidHandover_5_6]);
 
 const release_6_25 = inOrder([
   (world) => ({ ...world, vehicles: (world.vehicles as SavedJson[]).map(withGaveUp_6_7) }),
@@ -862,7 +823,6 @@ export const FOLDED_AND_TINY_STEPS: readonly NamedStep[] = [
 const foldedSlice = (from: number, to: number) => FOLDED_AND_TINY_STEPS.slice(from - FIRST_TINY, to - FIRST_TINY);
 
 export const RELEASE_STEPS: readonly ReleaseStep[] = [
-  { from: 1, to: 6, step: release_1_6, names: null },
   { from: 6, to: 25, step: release_6_25, names: null },
   { from: 25, to: 61, step: release_25_61, names: null },
   { from: 61, to: 62, step: withSceneHubsAtSceneStart_61_62, names: null },
