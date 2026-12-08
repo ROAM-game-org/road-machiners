@@ -76,7 +76,7 @@ function inlineArt(key: string, atMs: number): HTMLElement {
   const known = pictureUrl(path);
   const img = el('img', { class: 'qt-img qt-unit', ...(known ? { src: known } : {}), 'aria-hidden': 'true', style: `animation-delay: ${atMs}ms` }) as HTMLImageElement;
   if (!known)
-    void askPicture('Quest art', path).then((url) => {
+    void askPicture('quest-art', path).then((url) => {
       if (url) img.src = url;
       else img.hidden = true;
     });

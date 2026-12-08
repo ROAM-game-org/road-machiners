@@ -45,7 +45,7 @@ beforeEach(async () => {
   vi.resetModules();
   fetchAsset.mockReset();
   let n = 0;
-  vi.stubGlobal('URL', { createObjectURL: () => `blob:${++n}` });
+  vi.stubGlobal('URL', Object.assign(function URL() {}, { createObjectURL: () => `blob:${++n}` }));
   vi.stubGlobal('document', {
     createElement: (tag: string) => new FakeNode(tag),
     createTextNode: (data: string) => Object.assign(new FakeNode('#text'), { data }),

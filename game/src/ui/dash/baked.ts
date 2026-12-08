@@ -300,7 +300,7 @@ export function pickScale(scales: readonly number[], ratio: number): number {
 
 export async function preloadPieceArt(files: readonly string[]): Promise<void> {
   const scale = pickScale(BAKED.pieces.desktop.scales, window.devicePixelRatio || 1);
-  await Promise.all(files.map((file) => warmPicture("Key cap picture", `hud/baked/pieces/desktop/${file}@${scale}x.webp`).catch(noteError)));
+  await Promise.all(files.map((file) => warmPicture("key-cap-picture", `hud/baked/pieces/desktop/${file}@${scale}x.webp`).catch(noteError)));
 }
 
 export function pieceImage(file: string, className: string): HTMLImageElement {
