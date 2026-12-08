@@ -7,8 +7,8 @@ import { canDriveOn, stretchPlan, driveOn } from '../sim/chaos-highway';
 import { inYard } from '../sim/outpost-gates';
 import { highwayHash, mapAt } from '../sim/highway';
 import { isDriveObstacle, touchesObstacle } from '../sim/mapgen';
-import { stillTrail } from '../sim/rig';
 import { defaultSetup } from '../sim/settings';
+import { comparableWorld } from '../sim/testkit';
 import type { Vehicle, World } from '../sim/types';
 import { carriedWorld, endTurn, type Carried } from '../sim/world';
 import { maxHp } from '../sim/wear';
@@ -90,9 +90,8 @@ function expectWaitingAt(world: World, milestone: number): void {
 }
 
 function expectRescueSurvivesReload(world: World, slots: SaveSlots, runId: string): void {
-  // Trails are derived on load, not serialized by rescueSave.
-  const vehicles = world.vehicles.map((truck) => ({ ...truck, trail: stillTrail(truck) }));
-  expect(loadWorld(slots, autosaveSlot('auto', runId), TEST_MAP)).toEqual({ ...world, vehicles, events: [], removed: [] });
+  const loaded = loadWorld(slots, autosaveSlot('auto', runId), TEST_MAP);
+  expect(comparableWorld(loaded!)).toEqual(comparableWorld({ ...world, events: [], removed: [] }));
 }
 
 describe('rescueSave on a Chaos Highway run from an older highway', () => {
