@@ -55,7 +55,6 @@ export function chaosHighwayWorld(seed = 3): World {
     truck.heading = roadHeading(seed, n + ahead);
     truck.speed = 0;
     truck.order = null;
-    standStill(truck);
   }
   refreshVision(w);
   w.events = [];
