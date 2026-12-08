@@ -249,7 +249,7 @@ const nightProblems = await checkNightGround(page, {
   turnLimitMs: TURN_LIMIT_MS,
   nightTurns: software ? 0 : NIGHT_TURNS,
   atNight: async () => {
-    overrunLines = overrunVerdict(await overrunReading(page));
+    overrunLines = [...new Set([...overrunLines, ...overrunVerdict(await overrunReading(page))])];
   },
 });
 

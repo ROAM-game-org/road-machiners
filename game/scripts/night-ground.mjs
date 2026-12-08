@@ -217,13 +217,13 @@ export async function checkNightGround(page, { mode, shot, bootLimitMs, turnLimi
     await playNightTurns(page, nightTurns, turnLimitMs);
     await check('night turns');
   }
-  await atNight();
   await loseAndRestore(page, mode, shot, check, problems);
   await page.screenshot({ path: shot.replace(/\.png$/, '-restored.png') });
   await reloadPage(page);
   await waitForGame(page, bootLimitMs);
   if (!(await isNight(page))) await lightUpNight(page);
   await check('a reload at night');
+  await atNight();
   await page.screenshot({ path: shot });
   return problems;
 }
