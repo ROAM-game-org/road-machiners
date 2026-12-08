@@ -1,7 +1,13 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AssetUnreachable } from "../../fetch-asset";
+import { onReport } from "../../three/crash";
+import { PictureUndecodable } from "../picture-store";
 import { sourceHash } from "../../../tools/hud-bake/source-hash.mjs";
 import { BakedPart, artSet, bakeView, pickScale, homography, mapPoint, warpTransform, type BakedMeta, type Quad } from "./baked";
+
+const { warmPicture } = vi.hoisted(() => ({ warmPicture: vi.fn() }));
+vi.mock("../picture-store", async (original) => ({ ...(await original<object>()), warmPicture }));
 
 const BOXES = new URL("./baked/", import.meta.url);
 const PICTURES = new URL("../../../public/hud/baked/", import.meta.url);
@@ -114,36 +120,54 @@ describe("baked part zones", () => {
 });
 
 describe("key cap art preload", () => {
-  const stubImage = (decode: () => Promise<void>) => {
-    const requested: string[] = [];
-    class FakeImage {
-      decode = decode;
-      set src(url: string) {
-        requested.push(url);
-      }
-    }
-    vi.stubGlobal("Image", FakeImage);
+  const sink = vi.fn();
+  onReport(sink);
+
+  beforeEach(() => {
+    warmPicture.mockReset();
+    warmPicture.mockResolvedValue(undefined);
+    sink.mockReset();
     vi.stubGlobal("window", { devicePixelRatio: 1 });
     vi.stubGlobal("document", { baseURI: "http://localhost/" });
-    return requested;
-  };
-
-  afterEach(() => vi.unstubAllGlobals());
-
-  it("starts one load for each key cap picture when the skin is painted", async () => {
-    const requested = stubImage(() => Promise.resolve());
-    const { paintSkin } = await import("./skin");
-    paintSkin({ style: { setProperty: () => undefined } } as unknown as HTMLElement);
-    for (const name of ["keycap-up", "keycap-down", "keycapLit-up", "keycapLit-down", "keycapRed-up", "keycapRed-down"]) {
-      expect(requested.filter((url) => url.includes(`/${name}@`))).toHaveLength(1);
-    }
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it("keeps loading the other pictures when one fails to decode", async () => {
-    const requested = stubImage(() => Promise.reject(new Error("bad image")));
+  it("starts one warm-up for each key cap picture when the skin is painted", async () => {
+    const { paintSkin } = await import("./skin");
+    paintSkin({ style: { setProperty: () => undefined } } as unknown as HTMLElement);
+    const paths = warmPicture.mock.calls.map((call) => call[1]);
+    for (const name of ["keycap-up", "keycap-down", "keycapLit-up", "keycapLit-down", "keycapRed-up", "keycapRed-down"]) {
+      expect(paths).toContain(`hud/baked/pieces/desktop/${name}@2x.webp`);
+    }
+    expect(paths).toHaveLength(6);
+  });
+
+  it("keeps warming the other pictures when one fails", async () => {
+    warmPicture.mockRejectedValueOnce(new Error("bad image"));
     const { preloadPieceArt } = await import("./baked");
     await expect(preloadPieceArt(["keycap-up", "keycap-down"])).resolves.toBeUndefined();
-    expect(requested).toHaveLength(2);
+    expect(warmPicture).toHaveBeenCalledTimes(2);
+  });
+
+  it("logs an unreachable key cap picture without a report", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    warmPicture.mockRejectedValue(new AssetUnreachable("Key cap picture", "http://x/keycap-up@2x.webp", 4, new TypeError("Failed to fetch")));
+    const { preloadPieceArt } = await import("./baked");
+    await preloadPieceArt(["keycap-up"]);
+    expect(sink).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it("reports a key cap picture that arrived and did not decode", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fault = new PictureUndecodable("Key cap picture", "http://x/k.webp", 10, new Error("bad"));
+    warmPicture.mockRejectedValue(fault);
+    const { preloadPieceArt } = await import("./baked");
+    await preloadPieceArt(["keycap-up"]);
+    expect(sink).toHaveBeenCalledOnce();
   });
 });
 

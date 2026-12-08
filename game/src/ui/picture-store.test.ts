@@ -103,3 +103,67 @@ describe('picture store', () => {
     expect(fetchAsset).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('warmPicture', () => {
+  class FakeImage {
+    static made: FakeImage[] = [];
+    static decode: () => Promise<void> = () => Promise.resolve();
+    src = '';
+    constructor() {
+      FakeImage.made.push(this);
+    }
+    decode() {
+      return FakeImage.decode();
+    }
+  }
+  const close = vi.fn();
+
+  beforeEach(() => {
+    FakeImage.made = [];
+    FakeImage.decode = () => Promise.resolve();
+    close.mockReset();
+    vi.stubGlobal('Image', FakeImage);
+    vi.stubGlobal('createImageBitmap', () => Promise.resolve({ close }));
+  });
+
+  it('passes an unreachable picture on and never builds an image', async () => {
+    const gone = new AssetUnreachable('Key cap picture', 'x', 4, 'gone');
+    fetchAsset.mockRejectedValue(gone);
+    await expect(store.warmPicture('Key cap picture', 'k.webp')).rejects.toBe(gone);
+    expect(FakeImage.made).toHaveLength(0);
+  });
+
+  it('passes a missing file on with its status', async () => {
+    const missing = new AssetStatusError('k.webp failed to load: HTTP 404', 404);
+    fetchAsset.mockRejectedValue(missing);
+    await expect(store.warmPicture('Key cap picture', 'k.webp')).rejects.toBe(missing);
+  });
+
+  it('names the byte count and the decoder cause when arrived bytes do not decode', async () => {
+    fetchAsset.mockResolvedValue(new ArrayBuffer(7));
+    const cause = { name: 'EncodingError', message: 'The source image cannot be decoded.' };
+    vi.stubGlobal('createImageBitmap', () => Promise.reject(cause));
+    const error = await store.warmPicture('Key cap picture', 'k.webp').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(store.PictureUndecodable);
+    expect((error as Error).message).toContain('k.webp');
+    expect((error as Error).message).toContain('7 bytes');
+    expect((error as Error).message).toContain('EncodingError: The source image cannot be decoded.');
+    expect((error as Error).cause).toBe(cause);
+  });
+
+  it('only logs a warm-up that fails after the bytes checked out', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    fetchAsset.mockResolvedValue(new ArrayBuffer(7));
+    FakeImage.decode = () => Promise.reject(new Error('lifecycle'));
+    await expect(store.warmPicture('Key cap picture', 'k.webp')).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
+  it('warms the same URL the CSS draws from', async () => {
+    fetchAsset.mockResolvedValue(new ArrayBuffer(7));
+    await store.warmPicture('Key cap picture', 'k.webp');
+    expect(FakeImage.made.map((i) => i.src)).toEqual([fetchAsset.mock.calls[0]![1]]);
+  });
+});

@@ -1,6 +1,7 @@
 import { BUILD_FILES, publicUrl, type PublicFiles } from "../../public-url";
 import { noteError } from "../../three/crash";
 import { el } from "../dom";
+import { warmPicture } from "../picture-store";
 import { token } from "../tokens";
 import { uiSize } from "../ui-size";
 import { boxStyle, svgNode, type Box, type PlateSpec, type Point as PlatePoint } from "./skin";
@@ -297,19 +298,9 @@ export function pickScale(scales: readonly number[], ratio: number): number {
   return scales.find((s) => s >= ratio) ?? scales[scales.length - 1];
 }
 
-async function decodeUrl(url: string): Promise<void> {
-  const img = new Image();
-  img.src = url;
-  try {
-    await img.decode();
-  } catch (cause) {
-    noteError(new Error(`Key cap picture ${url} could not be decoded`, { cause }));
-  }
-}
-
 export async function preloadPieceArt(files: readonly string[]): Promise<void> {
   const scale = pickScale(BAKED.pieces.desktop.scales, window.devicePixelRatio || 1);
-  await Promise.all(files.map((file) => decodeUrl(new URL(publicUrl(`hud/baked/pieces/desktop/${file}@${scale}x.webp`), document.baseURI).href)));
+  await Promise.all(files.map((file) => warmPicture("Key cap picture", `hud/baked/pieces/desktop/${file}@${scale}x.webp`).catch(noteError)));
 }
 
 export function pieceImage(file: string, className: string): HTMLImageElement {

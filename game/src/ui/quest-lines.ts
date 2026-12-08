@@ -1,5 +1,5 @@
 
-import { questArtPath, questArtUrl } from '../data/quest-art';
+import { questArtPath } from '../data/quest-art';
 import { townWork } from '../sim/dialogue-rules';
 import { skillLevel } from '../sim/progress';
 import type { QuestView } from '../sim/quests';
@@ -7,7 +7,7 @@ import type { QuestLine, World } from '../sim/types';
 import { t, verbatim } from '../text/msg';
 import { skillName } from '../text/names';
 import { el } from './dom';
-import { pictureUrl } from './picture-store';
+import { askPicture, pictureUrl } from './picture-store';
 import { contractWindow, offerSummary } from './format';
 import { lineStyle, renderLine, rowCells, type LineStyle, type Reveal } from './quest-text';
 import { moneyMsg } from './units';
@@ -72,7 +72,14 @@ function revealOf(style: LineStyle, options: Options): Reveal {
 }
 
 function inlineArt(key: string, atMs: number): HTMLElement {
-  const img = el('img', { class: 'qt-img qt-unit', src: pictureUrl(questArtPath(key)) ?? questArtUrl(key), 'aria-hidden': 'true', style: `animation-delay: ${atMs}ms` });
+  const path = questArtPath(key);
+  const known = pictureUrl(path);
+  const img = el('img', { class: 'qt-img qt-unit', ...(known ? { src: known } : {}), 'aria-hidden': 'true', style: `animation-delay: ${atMs}ms` }) as HTMLImageElement;
+  if (!known)
+    void askPicture('Quest art', path).then((url) => {
+      if (url) img.src = url;
+      else img.hidden = true;
+    });
   img.onerror = () => {
     img.style.visibility = 'hidden';
   };
