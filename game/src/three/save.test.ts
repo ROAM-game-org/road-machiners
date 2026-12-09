@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { budget } from '../test/budget';
 import { startKit } from '../data/start';
+import { advanceDust } from '../sim/detect';
+import { poseOf } from '../sim/rig';
 import { cloneWorld, newWorld, update } from '../sim/world';
 import { playerVehicle } from '../sim/damage';
 import { gridOf, MOUNT_CELLS, mountedParts, mountSpots, placementError } from '../sim/grid';
@@ -120,6 +122,21 @@ describe('game save', () => {
     advanceWeather(ended);
     expect(ended.weather.some((e) => e.id === 'wx1')).toBe(false);
     expect(ended.events.filter((e) => e.t === 'weather' && e.outcome === 'ended')).toHaveLength(1);
+  });
+
+  it('loads every truck standing still at its pose, so a moving one drops dust on the first slot', () => {
+    const slots = makeSlots();
+    const world = cloneWorld(standardWorld());
+    world.turn = Array.from({ length: TIME.turnsPerDay }, (_, i) => i + 1).find((t) => sunAt(t))!;
+    const npc = addVehicle(world, 'scrapjaw', 'buggy', ['mg', 'stockEngine'], { x: 52, y: 30 });
+    npc.speed = 4;
+    npc.trail = [];
+    writeSave(slots, AUTO, world, RUN, 1000);
+    const loaded = loadWorld(slots, AUTO, TEST_MAP)!;
+    for (const v of [...loaded.vehicles, ...loaded.sheltered.map((s) => s.vehicle)]) expect(v.trail).toEqual([poseOf(v), poseOf(v)]);
+    expect(loaded.vehicles.some((v) => v.speed > 0)).toBe(true);
+    expect(() => advanceDust(loaded)).not.toThrow();
+    expect(loaded.events).toEqual([]);
   });
 
   it('saves by hand on any turn and clears for a new game', () => {
@@ -944,7 +961,8 @@ describe('game save', () => {
     const loaded = loadWorld(slots, 'auto', TEST_MAP)!;
     expect(loaded.player.visible).toEqual(world.player.visible);
     expect(loaded.broken).toEqual(world.broken);
-    expect([loaded.events, loaded.removed, loaded.vehicles[0].trail]).toEqual([[], [], []]);
+    expect([loaded.events, loaded.removed]).toEqual([[], []]);
+    expect(loaded.vehicles[0].trail).toEqual([poseOf(loaded.vehicles[0]), poseOf(loaded.vehicles[0])]);
   });
 
   it('rebuilds contacts on load without paying perception XP for them again', () => {
@@ -1197,7 +1215,7 @@ describe('saveKey', () => {
 
   it('throws a SaveError when a migration step cannot read an old save', () => {
     const slots = makeSlots();
-    slots.put('auto', { format: { major: SAVE_MAJOR, minor: 1 }, world: { vehicles: 5, player: 7 } });
+    slots.put('auto', { format: { major: SAVE_MAJOR, minor: RELEASE_STEPS[0].from }, world: { vehicles: 5, player: 7 } });
     expect(() => loadWorld(slots, 'auto', TEST_MAP)).toThrow(/notMigrated/);
   });
 });
@@ -1334,7 +1352,7 @@ describe('relations in a save', () => {
     writeSave(slots, 'auto', w, 'run-1', 1000);
     const loaded = loadWorld(slots, 'auto', TEST_MAP)!;
 
-    expect(loaded.sheltered).toEqual(w.sheltered);
+    expect(comparableWorld(loaded).sheltered).toEqual(comparableWorld(w).sheltered);
     expect(shelteredAt(loaded, 'sunward-hollow')).toHaveLength(membersOf(w).length);
     expect(membersOf(loaded).every((v) => v.brain!.home.x === hollowPad().x && v.brain!.home.y === hollowPad().y)).toBe(true);
     expect(loaded.player.xp).toBe(w.player.xp);

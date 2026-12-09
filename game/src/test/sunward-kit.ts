@@ -1,3 +1,4 @@
+import { stillTrail } from '../sim/rig';
 import { HOLLOW, SUNWARD } from '../data/sunward';
 import { REGION } from '../data/region';
 import { NPCS } from '../data/npcs';
@@ -95,7 +96,7 @@ export function watchedFromTheGate(w: World): World {
   const gate = HOLLOW.site.gates[0];
   const out = { x: (gate.x - HOLLOW.pos.x) / HOLLOW.radius, y: (gate.y - HOLLOW.pos.y) / HOLLOW.radius };
   playerVehicle(w).pos = { x: gate.x - out.y * 30, y: gate.y + out.x * 30 };
-  playerVehicle(w).trail = [];
+  playerVehicle(w).trail = stillTrail(playerVehicle(w));
   refreshVision(w);
   return w;
 }

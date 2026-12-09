@@ -5,6 +5,7 @@ import { contractReward, estimateTurns, shopState, siteOf, type Contract } from 
 import { claimedPartIn, type ClaimContract } from '../sim/salvage';
 import { defaultSetup } from '../sim/settings';
 import { newWorld } from '../sim/world';
+import { standAllStill } from '../sim/testkit';
 import { TEST_MAP } from '../test/map';
 import { memoryBackend, SaveSlots } from './save-db';
 import { loadWorld, saveWorld } from './save';
@@ -38,7 +39,7 @@ describe('saving salvage claims', () => {
     const slots = new SaveSlots(memoryBackend(), new Map());
     saveWorld(slots, world, 'run-1', 20, 1000);
     const loaded = loadWorld(slots, autosaveSlot('auto', 'run-1'), TEST_MAP)!;
-    expect(loaded).toEqual(world);
+    expect(loaded).toEqual(standAllStill(world));
     expect(loaded.events).toEqual([]);
     expect(loaded.player.money).toBe(world.player.money);
     expect(loaded.player.xp).toEqual(world.player.xp);

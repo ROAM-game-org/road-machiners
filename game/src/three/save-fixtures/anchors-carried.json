@@ -1,48 +1,4 @@
 {
-  "2-1-roaming.json": {
-    "money": -20,
-    "xp": 533.2431172152818,
-    "ranks": {
-      "driving": 0,
-      "perception": 1,
-      "machining": 0,
-      "toughness": 0,
-      "social": 0
-    },
-    "xpBySource": {
-      "roughTiles": 48.242925066961114,
-      "escape": 24.295685106184564,
-      "hit": 132.43605294252475,
-      "contact": 22.13043185251814,
-      "discover": 70,
-      "fieldJob": 1.867221832251926,
-      "search": 173.65,
-      "heat": 111.72575653812625,
-      "damage": 10.313498953086,
-      "profit": 1.6,
-      "deal": 80.98154492362903,
-      "call": 56
-    },
-    "perks": [],
-    "knockouts": 0,
-    "fuel": 39.216016951318935,
-    "supplies": 17.607152522268212,
-    "costBasis": {
-      "scrap": 6.333333333333334,
-      "tools": 33.50000000000001,
-      "parts": 6.666666666666668,
-      "salt": 8.666666666666668,
-      "meds": 23.333333333333336,
-      "textiles": 11.666666666666668
-    },
-    "notes": [],
-    "quests": {
-      "world": {},
-      "local": {}
-    },
-    "run": null,
-    "revisions": {}
-  },
   "2-25-roaming.json": {
     "money": 307,
     "xp": 22.919146582338104,

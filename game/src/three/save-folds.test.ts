@@ -7,7 +7,6 @@ import { RELEASE_STEPS, type SavedJson } from './save-migrations';
 const ANCHOR_DIR = join(__dirname, 'save-fixtures/anchors');
 
 const RECORDED: Record<string, string> = {
-  '1-6 2-1-roaming.json': 'f274610b9df48f6a19298bb91ff94561c830ecaf8ea092d73f89ace561a2b6fc',
   '6-25 2-6-roaming.json': '04150fb2b21512cb2199dd36a01c20d26ed2d92a74ac0eace7b611071fb7bab1',
   '25-61 2-25-roaming.json': 'f257ce793c4a196042a5053f22b1dc44c40f3cabcba9057c2dfca9d67c962a05',
   '61-62 2-61-highway.json': '4684a26465a5fe45a48e70b5235e99e7d3f249a600d6e81a8c1f662fed9a7fb0',

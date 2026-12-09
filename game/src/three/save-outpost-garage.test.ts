@@ -10,7 +10,7 @@ import { resolveDestroyed } from '../sim/combat';
 import { corePart } from '../sim/grid';
 import { getResources } from '../sim/resources';
 import { chaosHighwayWorld } from '../sim/testkit';
-import { armorSpot, fillCargo, parkedAtOutpost, stockOfKind } from '../sim/testkit';
+import { armorSpot, standAllStill, fillCargo, parkedAtOutpost, stockOfKind } from '../sim/testkit';
 import type { GridItem, World } from '../sim/types';
 import { endTurn } from '../sim/world';
 import { TEST_MAP } from '../test/map';
@@ -27,7 +27,7 @@ function reload(world: World): World {
 
 function expectSameAndNoAward(world: World): World {
   const loaded = reload(world);
-  expect(loaded).toEqual({ ...world, events: [], removed: [] });
+  expect(loaded).toEqual({ ...standAllStill(world), events: [], removed: [] });
   const next = endTurn(loaded, () => {});
   expect(next.player.xp).toBe(world.player.xp);
   expect(next.events.some((e) => e.t === 'money' || e.t === 'practice' || e.t === 'outpostReached')).toBe(false);

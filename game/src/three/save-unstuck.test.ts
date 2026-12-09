@@ -4,6 +4,7 @@ import { playerVehicle } from '../sim/damage';
 import { defaultSetup } from '../sim/settings';
 import { getUnstuck } from '../sim/unstuck';
 import { endTurn, newWorld } from '../sim/world';
+import { standAllStill } from '../sim/testkit';
 import { TEST_MAP } from '../test/map';
 import { memoryBackend, SaveSlots } from './save-db';
 import { loadWorld, saveWorld } from './save';
@@ -19,7 +20,7 @@ describe('saving after Get unstuck', () => {
     const slots = new SaveSlots(memoryBackend(), new Map());
     saveWorld(slots, world, 'run-1', 1, 1000);
     const loaded = loadWorld(slots, autosaveSlot('auto', 'run-1'), TEST_MAP)!;
-    expect(loaded).toEqual(world);
+    expect(loaded).toEqual(standAllStill(world));
     expect(loaded.events).toEqual([]);
     expect(loaded.player.money).toBe(world.player.money);
     expect(loaded.player.xp).toBe(world.player.xp);

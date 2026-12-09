@@ -1,4 +1,5 @@
 import { defaultSetup } from '../sim/settings';
+import { stillTrail } from '../sim/rig';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startKit } from '../data/start';
 import { newWorld } from '../sim/world';
@@ -20,6 +21,13 @@ function makeStorage(): Storage {
   };
 }
 
+function expectReloadedSave(world: ReturnType<typeof newWorld>, reloaded: ReturnType<typeof newWorld> | null): void {
+  expect(reloaded).not.toBeNull();
+  expect(saveOf(reloaded!)).toEqual(saveOf(world));
+  expect(reloaded!.vehicles.map((truck) => truck.trail)).toEqual(world.vehicles.map(stillTrail));
+  expect(reloaded!.sheltered.map((entry) => entry.vehicle.trail)).toEqual(world.sheltered.map((entry) => stillTrail(entry.vehicle)));
+}
+
 describe('SaveSlots.open', () => {
   it('moves every local storage save into the backend, loads it, and deletes the local storage key', async () => {
     const legacy = makeStorage();
@@ -31,7 +39,7 @@ describe('SaveSlots.open', () => {
 
     const slots = await SaveSlots.open(backend, legacy, 'roam.save');
 
-    expect(loadWorld(slots, 'auto', TEST_MAP)).toEqual(world);
+    expectReloadedSave(world, loadWorld(slots, 'auto', TEST_MAP));
     expect(loadWorld(slots, 'slot2', TEST_MAP)?.turn).toBe(9);
     expect([legacy.getItem('roam.save'), legacy.getItem('roam.save:slot2'), legacy.getItem('roam.tips')]).toEqual([null, null, '[]']);
     expect([...(await backend.readAll()).keys()].sort()).toEqual(['auto', 'slot2']);
@@ -68,7 +76,7 @@ describe('SaveSlots.open', () => {
 
     const reopened = await SaveSlots.open(backend, makeStorage(), 'roam.save');
 
-    expect(loadWorld(reopened, 'slot1', TEST_MAP)).toEqual(world);
+    expectReloadedSave(world, loadWorld(reopened, 'slot1', TEST_MAP));
   });
 });
 

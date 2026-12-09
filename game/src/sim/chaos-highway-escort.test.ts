@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { stillTrail } from './rig';
 import { describe, expect, it } from 'vitest';
 import { CHAOS_HIGHWAY, HIGHWAY } from '../data/modes';
 import { assignAutoOrders, inCombat, noteCollision } from './combat';
@@ -305,7 +307,7 @@ describe('driving on from the outpost', () => {
     after = driveOn(after);
     expect(after.chaosHighway!.window).toBe(1);
     expect(after.vehicles.map((v) => v.id)).toEqual([after.player.vehicleId, haulerOf(after).id]);
-    expect(playerTrucks(after).every((t) => t.order === null && t.trail.length === 0)).toBe(true);
+    expect(playerTrucks(after).every((t) => t.order === null && isDeepStrictEqual(t.trail, stillTrail(t)))).toBe(true);
     expect(dist(haulerOf(after).pos, playerVehicle(after).pos)).toBeLessThan(10);
     expect(() => moveWindow(after)).toThrow(/waits at outpost 2/);
   });

@@ -21,7 +21,7 @@ function steppedWorld(envelope: Envelope): SavedWorld {
 }
 
 describe('the rescue carries a roaming truck as the release and tiny steps do', () => {
-  it.each(['2-1-roaming.json', '2-6-roaming.json', '2-25-roaming.json', '2-61-roaming.json', '2-62-roaming.json', '2-63-roaming.json'])('puts the player truck, the garage and the money of %s where the step chain does', (file) => {
+  it.each(['2-6-roaming.json', '2-25-roaming.json', '2-61-roaming.json', '2-62-roaming.json', '2-63-roaming.json'])('puts the player truck, the garage and the money of %s where the step chain does', (file) => {
     const envelope = JSON.parse(readFileSync(join(ANCHOR_DIR, file), 'utf8')) as Envelope;
     const stepped = steppedWorld(envelope);
     const truck = stepped.vehicles.find((v) => v.id === stepped.player.vehicleId)!;

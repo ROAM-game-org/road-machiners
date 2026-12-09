@@ -8,6 +8,7 @@ import { inYard } from '../sim/outpost-gates';
 import { highwayHash, mapAt } from '../sim/highway';
 import { isDriveObstacle, touchesObstacle } from '../sim/mapgen';
 import { defaultSetup } from '../sim/settings';
+import { comparableWorld } from '../sim/testkit';
 import type { Vehicle, World } from '../sim/types';
 import { carriedWorld, endTurn, type Carried } from '../sim/world';
 import { maxHp } from '../sim/wear';
@@ -88,6 +89,11 @@ function expectWaitingAt(world: World, milestone: number): void {
   expect(world.chaosHighway!.groups).toEqual(stretchPlan(world, milestone + 1));
 }
 
+function expectRescueSurvivesReload(world: World, slots: SaveSlots, runId: string): void {
+  const loaded = loadWorld(slots, autosaveSlot('auto', runId), TEST_MAP);
+  expect(comparableWorld(loaded!)).toEqual(comparableWorld({ ...world, events: [], removed: [] }));
+}
+
 describe('rescueSave on a Chaos Highway run from an older highway', () => {
   it('refuses to load the v3 saves as they are', () => {
     for (const save of [MID_STRETCH, PAID]) expect(() => loadWorld(slotsWith(save), 'auto', TEST_MAP)).toThrow(SaveError);
@@ -99,7 +105,7 @@ describe('rescueSave on a Chaos Highway run from an older highway', () => {
     expectWaitingAt(world, MID_STRETCH.world.furyRoad.window);
     expectKept(world, MID_STRETCH);
     expect(report!.runId).toBe(MID_STRETCH.runId);
-    expect(loadWorld(slots, autosaveSlot('auto', MID_STRETCH.runId), TEST_MAP)).toEqual({ ...world, events: [], removed: [] });
+    expectRescueSurvivesReload(world, slots, MID_STRETCH.runId);
   });
 
   it('puts a run paid at the next outpost on that outpost, ready for the next stretch, with nothing paid twice', () => {
@@ -108,7 +114,7 @@ describe('rescueSave on a Chaos Highway run from an older highway', () => {
     expectWaitingAt(world, PAID.world.furyRoad.waitingAt);
     expectKept(world, PAID);
     expect(world.chaosHighway!.outposts.map((o) => [o.milestone, o.paid])).toEqual([[2, true], [3, false]]);
-    expect(loadWorld(slots, autosaveSlot('auto', PAID.runId), TEST_MAP)).toEqual({ ...world, events: [], removed: [] });
+    expectRescueSurvivesReload(world, slots, PAID.runId);
   });
 
   it('puts a gun carried on the hauler back on the hauler', () => {

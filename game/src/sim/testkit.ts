@@ -26,7 +26,7 @@ import { spotTable } from './territory';
 import { refreshVision } from './vision';
 import { openingStockOf } from './opening';
 import { haulerOf, playerVehicle } from './damage';
-import { poseOf } from './rig';
+import { poseOf, stillTrail } from './rig';
 import { stormDepth } from './weather';
 import { cloneWorld, endTurn, newWorld } from './world';
 import { driveOn } from './chaos-highway';
@@ -270,8 +270,13 @@ export function testDrive(world: World): void {
   }
 }
 
+export function standAllStill(world: World): World {
+  for (const v of [...world.vehicles, ...world.sheltered.map((s) => s.vehicle)]) standStill(v);
+  return world;
+}
+
 function standStill(v: Vehicle): void {
-  v.trail = [poseOf(v), poseOf(v)];
+  v.trail = stillTrail(v);
 }
 
 function driveOne(world: World, v: Vehicle): void {
@@ -342,7 +347,8 @@ export function spotWithoutExplorePlaces(w: World): Vec {
 }
 
 export function comparableWorld(world: World) {
-  const rest = { ...world, terrain: null, obstacles: null };
+  const still = <V extends Vehicle>(v: V): V => ({ ...v, trail: stillTrail(v) });
+  const rest = { ...world, terrain: null, obstacles: null, vehicles: world.vehicles.map(still), sheltered: world.sheltered.map((s) => ({ ...s, vehicle: still(s.vehicle) })) };
   return { ...rest, player: { ...rest.player, explored: Buffer.from(rest.player.explored).toString('base64') } };
 }
 

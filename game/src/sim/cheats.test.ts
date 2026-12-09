@@ -22,6 +22,7 @@ import type { World } from './types';
 import { dist } from './vec';
 import { stormStrength } from './weather';
 import { canUseSite, isTerritory, siteGap, worldPlaces } from './sites';
+import { stillTrail } from './rig';
 import { endTurn, hostileToPlayer, newWorld, update } from './world';
 import { highwayMap } from './highway';
 import { standardWorld } from '../test/world-cache';
@@ -289,7 +290,7 @@ describe('noclipMove', () => {
     me.speed = 3;
     me.order = { kind: 'through', dest: { x: 50, y: 50 } };
     const next = noclipMove(w, { x: 80, y: 90 });
-    expect(playerVehicle(next)).toMatchObject({ pos: { x: 80, y: 90 }, speed: 0, order: null, trail: [] });
+    expect(playerVehicle(next)).toMatchObject({ pos: { x: 80, y: 90 }, speed: 0, order: null, trail: [{ x: 80, y: 90, heading: playerVehicle(next).heading }, { x: 80, y: 90, heading: playerVehicle(next).heading }] });
     expect(next.player.explored[90 * next.size + 80]).toBe(1);
   });
 
@@ -313,7 +314,7 @@ describe('teleport', () => {
     me.order = { kind: 'through', dest: { x: 50, y: 50 } };
     const moved = playerVehicle(teleport(w, { x: 80, y: 90 }));
     expect(moved.pos).toEqual({ x: 80, y: 90 });
-    expect(moved).toMatchObject({ speed: 0, order: null, trail: [] });
+    expect(moved).toMatchObject({ speed: 0, order: null, trail: stillTrail(moved) });
   });
 
   it('finds the nearest free spot next to an obstacle', () => {
