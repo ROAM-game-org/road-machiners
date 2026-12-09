@@ -1,3 +1,4 @@
+import { stillTrail } from './rig';
 import { FARM_TOWER_ID } from '../data/arrival';
 import { AMBUSH, WAKE_TOWN } from '../data/intro';
 import { chassisDef } from '../data/chassis';
@@ -86,7 +87,7 @@ function parkInWakeTown(w: World): void {
   me.pos = parkingSpot(w, pad, me);
   me.heading = Math.atan2(pad.y - site.pos.y, pad.x - site.pos.x);
   me.speed = 0;
-  me.trail = [];
+  me.trail = stillTrail(me);
 }
 
 function stockLostKitParts(w: World): void {

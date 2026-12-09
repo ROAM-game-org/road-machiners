@@ -1,4 +1,5 @@
 
+import { stillTrail } from './rig';
 import { NPC_BEHAVIOR, SPAWN } from '../data/npcs';
 import { RULES } from '../data/rules';
 import { vehicleById } from './damage';
@@ -125,7 +126,7 @@ function jumpClear(world: World, v: Vehicle): void {
   v.pos = spot;
   v.speed = 0;
   v.order = null;
-  v.trail = [];
+  v.trail = stillTrail(v);
   delete v.brain!.farRoute;
 }
 

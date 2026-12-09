@@ -66,6 +66,10 @@ export function poseOf(v: Posed): Pose {
   return { x: v.pos.x, y: v.pos.y, heading: v.heading, ...bendField(v.bend) };
 }
 
+export function stillTrail(v: Posed): Pose[] {
+  return [poseOf(v), poseOf(v)];
+}
+
 export function followPose(chassisId: string, prev: Pose, next: Pose): Pose {
   return prev.bend === undefined ? next : { ...next, bend: bendStep(chassisId, prev.bend, prev, next) };
 }

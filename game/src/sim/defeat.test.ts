@@ -1,4 +1,5 @@
 import { NPCS } from '../data/npcs';
+import { stillTrail } from './rig';
 import { describe, expect, it } from 'vitest';
 import { RULES } from '../data/rules';
 import { CONDITION } from '../data/wear';
@@ -169,7 +170,7 @@ describe('knockout', () => {
     expect(me.speed).toBe(0);
     expect(me.job).toBeNull();
     expect(me.weaponOrders).toEqual({});
-    expect(me.trail).toEqual([]);
+    expect(me.trail).toEqual(stillTrail(me));
     expect(stateOf(w, 'feud', raider.id, me.id)).toBeNull();
     expect(w.events).toContainEqual({ t: 'stateEnded', state: expect.objectContaining({ kind: 'feud', holder: raider.id }), ending: 'fulfilled' });
     expect(w.events).toContainEqual(expect.objectContaining({ t: 'job', outcome: 'cancelled' }));

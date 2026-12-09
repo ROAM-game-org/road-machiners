@@ -180,6 +180,12 @@ describe('dust clouds', () => {
     }
   });
 
+  it('a moving truck with an empty trail is a bug and throws', () => {
+    const { w, v } = dustyWorld();
+    v.trail = [];
+    expect(() => advanceDust(w)).toThrow('moved without a trail');
+  });
+
   it('a moving dusty truck raises a cloud behind it, and a parked one does not', () => {
     const { w, v } = dustyWorld();
     advanceDust(w);

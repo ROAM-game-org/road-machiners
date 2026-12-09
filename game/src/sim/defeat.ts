@@ -1,4 +1,5 @@
 
+import { stillTrail } from './rig';
 import { reportLostTruck } from './road-news';
 import { NPC_BEHAVIOR, NPCS } from "../data/npcs";
 import { chassisDef } from "../data/chassis";
@@ -70,7 +71,7 @@ function layPlayerDown(world: World, me: Vehicle, foes: string[], gaveUp: boolea
   p.state = "knockedOut";
   p.knockoutTurns = 0;
   stopKnockedOut(world, me);
-  me.trail = [];
+  me.trail = stillTrail(me);
   for (const s of world.states.filter((x) => x.kind === "feud" && x.other === me.id))
     endState(world, s, "fulfilled");
   for (const s of world.states.filter((x) => x.kind === "combat" && (x.holder === me.id || x.other === me.id)))
@@ -279,7 +280,7 @@ function teleportHome(world: World, v: Vehicle, spot: Vec): void {
   v.pos = { ...spot };
   v.speed = 0;
   v.order = null;
-  v.trail = [];
+  v.trail = stillTrail(v);
   delete v.brain!.farRoute;
 }
 

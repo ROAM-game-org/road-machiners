@@ -1,3 +1,4 @@
+import { stillTrail } from '../sim/rig';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 import { canVehicleSee } from '../sim/vision';
@@ -227,7 +228,7 @@ describe('a client that jumps home as its NPC tow ends', () => {
 
     expect(after.events.some((e) => e.t === 'towDropped')).toBe(true);
     const c = after.vehicles.find((v) => v.id === client.id)!;
-    expect(c.trail).toHaveLength(0);
+    expect(c.trail).toEqual(stillTrail(c));
     expect(sitePads(npcHomeSite(TEST_MAP, c)!).some((pad) => dist(pad, c.pos) < 0.01)).toBe(true);
     const frames: Parameters<typeof addRopeFrames>[2] = {};
     addRopeFrames(before, after, frames, {});

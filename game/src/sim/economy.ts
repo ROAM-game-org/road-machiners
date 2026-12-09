@@ -31,7 +31,7 @@ import { tankLeaks } from "./supplies";
 import { fuelCap, isStranded, isWorking, suppliesCap } from "./stats";
 import { modeRules } from './settings';
 import { isOutlaw } from "./relations";
-import { straighten } from './rig';
+import { straighten, stillTrail } from './rig';
 import { heldCrates, storeSwapOverflow } from './goods-store';
 
 export type Supply = "fuel" | "supplies";
@@ -770,7 +770,7 @@ export function swapChassis(world: World, chassisId: string): void {
   const parcels = me.items.filter((it): it is ParcelItem => it.kind === "parcel");
   me.chassisId = chassisId;
   straighten(me);
-  me.trail = [];
+  me.trail = stillTrail(me);
   me.items = [];
   addCoreParts(world, me);
   for (const part of parts) placeSwappedPart(world, me, part, mounted.has(part.id));
