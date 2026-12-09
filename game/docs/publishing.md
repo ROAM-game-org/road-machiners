@@ -29,6 +29,8 @@ The Windows installer is `ROAM-windows.exe`. It is not signed, so Windows SmartS
 
 The app version is the game version, such as `2.155.47+f70e2f3d2`, so the installed app names its build. `npm run build` in `game/` and `node desktop/scripts/game-version.mjs` print the same value. It needs the full git history, so the checkout uses `fetch-depth: 0`. The Mac bundle version takes the string as it is. The Windows file version becomes `2.155.47.0`, since only the numbers before the first plus count.
 
+`desktop/scripts/game-version.mjs` imports the game's version module by file URL, since Node rejects a Windows drive-letter path as a bare specifier. `desktop/electron-builder.yml` names the GitHub publish target, since electron-builder fails on update info without one. `desktop/src/packaging.test.ts` pins both. A fix to either must reach `main` with the next Ship or hotfix, because the workflow runs the dispatched commit's script and config.
+
 The dev channel packs as `ROAM Dev` with the app id `com.roam.game.dev` and its own app name. It installs next to the release app and keeps its own save folder.
 
 Both installers upload to the draft. When both pass, a last job deletes `game-dist.tar.gz` from the draft. The factory then publishes the draft. A failed run leaves the draft unpublished.
