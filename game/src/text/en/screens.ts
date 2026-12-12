@@ -7,6 +7,7 @@ export const SCREENS = {
   'menu.newGame': 'New game',
   'menu.mainMenu': 'Main menu',
   'menu.continue': 'Continue',
+  'menu.bootKilled': 'The browser closed the last start while it loaded, most often because the device ran out of memory. Close other tabs and apps, then try again. Road Machiners is made for computers and handhelds, not phones.',
   'menu.bootUnfinished': 'The last start did not finish. Try again.',
   'menu.loadSave': 'Load save',
   'menu.close': 'Close',
