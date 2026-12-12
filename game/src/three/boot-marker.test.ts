@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BootUnfinished, clearMark, markStep, markWaiting, takeUnfinished, watchBootEnd } from './boot-marker';
+import { BootUnfinished, clearMark, markStep, markWaiting, startEnding, takeUnfinished, watchBootEnd } from './boot-marker';
 
 const later = () => undefined;
 
@@ -283,5 +283,23 @@ describe('how an unfinished start ended', () => {
     boot.storage.setItem('roam.boot-mark', JSON.stringify({ step: 'running', request: 'new', version: '2.0.0', startedAt: 0, ended: 'crashed' }));
 
     expect(takeUnfinished(boot.storage, 'roam')).toBeNull();
+  });
+});
+
+describe('how a start is classed for the start menu', () => {
+  const base = { step: 'running', request: 'new', version: '2.0.0' };
+
+  it('reads a mark with no ending as killed', () => {
+    expect(startEnding(base)).toBe('killed');
+  });
+
+  it('keeps the ending the page recorded', () => {
+    expect(startEnding({ ...base, ended: 'left' })).toBe('left');
+    expect(startEnding({ ...base, ended: 'hidden' })).toBe('hidden');
+  });
+
+  it('keeps the ending when the report blames the previous step', () => {
+    const unsettled = { ...base, ended: 'hidden' as const, endedUnsettled: true, previous: { step: 'loading the map' } };
+    expect(startEnding(unsettled)).toBe('hidden');
   });
 });

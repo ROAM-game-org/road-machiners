@@ -1,4 +1,5 @@
 export type BootEnding = 'left' | 'hidden';
+export type StartEnding = 'killed' | BootEnding;
 
 export interface StepStart {
   step: string;
@@ -42,12 +43,17 @@ function lateMark(blame: Blame): string | null {
   return blame.after === undefined ? null : `The page took the leave only after the next step, ${blame.after}, was marked.`;
 }
 
+export function startEnding(unfinished: UnfinishedBoot): StartEnding {
+  return unfinished.ended ?? 'killed';
+}
+
 function endingOf(unfinished: UnfinishedBoot, blame: Blame, now: number): string | null {
   const { startedAt } = blame;
-  const { ended, endedAt } = unfinished;
+  const { endedAt } = unfinished;
+  const ending = startEnding(unfinished);
   if (startedAt === undefined) return null;
-  if (ended === 'left') return `The page was closed or reloaded ${secondsBetween(startedAt, endedAt ?? now)} s into the step.`;
-  if (ended === 'hidden') return `The page was hidden ${secondsBetween(startedAt, endedAt ?? now)} s into the step and never came back to finish it.`;
+  if (ending === 'left') return `The page was closed or reloaded ${secondsBetween(startedAt, endedAt ?? now)} s into the step.`;
+  if (ending === 'hidden') return `The page was hidden ${secondsBetween(startedAt, endedAt ?? now)} s into the step and never came back to finish it.`;
   return `The page stopped with no unload; the next start came ${secondsBetween(startedAt, now)} s after the step began.`;
 }
 
