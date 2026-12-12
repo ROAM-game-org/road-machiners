@@ -67,7 +67,7 @@ export function installCrashScreen(): void {
   window.addEventListener('error', (e) =>
     onWindowError({ error: e.error, message: e.message, filename: e.filename, lineno: e.lineno, colno: e.colno }),
   );
-  window.addEventListener('unhandledrejection', (e) => onError(e.reason));
+  window.addEventListener('unhandledrejection', (e) => onError(e.reason, null, true));
 }
 
 export function keepRunningOnErrors(to: (text: string) => void): void {
@@ -107,7 +107,7 @@ export function reportError(err: unknown): void {
 
 function onWindowError(facts: ErrorFacts): void {
   if (isForeignError(facts, location.origin)) return ignoreForeign(facts);
-  onError(facts.error ?? facts.message, facts);
+  onError(facts.error ?? facts.message, facts, true);
 }
 
 function ignoreForeign(facts: ErrorFacts): void {
@@ -119,9 +119,9 @@ function ignoreForeign(facts: ErrorFacts): void {
   report(FOREIGN_NOTE);
 }
 
-function onError(err: unknown, facts: ErrorFacts | null = null): void {
-  for (const listener of bootFailedListeners) listener(err);
+function onError(err: unknown, facts: ErrorFacts | null = null, thrown = false): void {
   const kind = faultKind(err);
+  if (thrown || kind === 'webgl' || kind === 'lost') for (const listener of bootFailedListeners) listener(err);
   if (kind === 'webgl') onNoWebGL(err as WebGLUnavailable);
   else if (kind === 'lost') showLostFiles(err as DownloadFailed);
   else if (kind === 'unreachable') warnUnreachable(err as AssetUnreachable);
