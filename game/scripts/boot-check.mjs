@@ -13,6 +13,7 @@ const buildDir = arg('build', '');
 const hostMode = arg('host', buildDir ? 'range' : '');
 const SLOW_PACK_BYTES_PER_SECOND = 400000;
 const CUT_FILE = 'models/base_sorokonoga_rear.glb';
+const RELOAD_STEPS = ['loading the map', 'loading the save', 'building the renderer', 'baking the ground', 'painting the ground texture', 'building the road field', 'shaping the land', 'building the HUD', 'uploading', 'compiling the shaders'];
 const NEEDS_BUILD = ['reloadedStart', 'reloadedThrice', 'brokenSlice'];
 if (NEEDS_BUILD.includes(only) && !buildDir) throw new Error(`${only} reloads a built game, and the dev server serves no packs. Pass --build <dir> with a built dist.`);
 let host = null;
@@ -637,6 +638,80 @@ async function gaveUp(browser, viewport) {
   await context.close();
 }
 
+const reachedPlay = (page) => page.waitForFunction(() => {
+  if (document.querySelector('#ui .start-menu') || document.querySelector('.crash-screen')) return 'stopped';
+  return !document.getElementById('boot') && document.querySelector('canvas') ? 'play' : null;
+}, null, { timeout: BOOT_LIMIT_MS * 3, polling: 250 }).then((handle) => handle.jsonValue());
+
+async function playedOnBuild(page, viewport, label, errors) {
+  const reached = await reachedPlay(page).catch(() => 'timeout');
+  expect(reached === 'play', `${viewport.name}: ${label}: the next load plays with no click (${reached})`);
+  expect(errors.length === 0, `${viewport.name}: ${label}: no page errors ${errors.join('; ')}`);
+  return reached === 'play';
+}
+
+async function reloadedStart(browser, viewport, step) {
+  const errors = [];
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  await page.addInitScript(WATCH);
+  page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
+  await startNewGame(page);
+  await waitForStep(page, step);
+  const first = JSON.parse(await page.evaluate((key) => sessionStorage.getItem(key), ATTEMPT_KEY));
+  expect(first.try === 1 && typeof first.seed === 'number', `${viewport.name}: ${step}: the attempt holds try 1 with a drawn seed`);
+  await page.reload();
+  if (!(await playedOnBuild(page, viewport, `reload at ${step}`, errors))) return context.close();
+  const retryLine = await page.evaluate(() => window.__retryNote ?? '');
+  expect(/Starting again.*try 2 of 3/.test(retryLine), `${viewport.name}: ${step}: the boot screen says it is starting again (${retryLine})`);
+  await page.waitForTimeout(1500);
+  const runs = await savedRuns(page);
+  expect(runs.length === 1 && runs[0].endsWith(first.runId), `${viewport.name}: ${step}: exactly one run is saved, with the attempt's run id (${runs.join(',')})`);
+  await context.close();
+}
+
+async function reloadedThrice(browser, viewport) {
+  const errors = [];
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  await page.addInitScript(WATCH);
+  page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
+  await startNewGame(page);
+  for (let reloads = 1; reloads <= 3; reloads++) {
+    await waitForStep(page, 'painting the ground texture');
+    await page.reload();
+  }
+  await page.waitForSelector('#ui .start-menu', { state: 'visible', timeout: BOOT_LIMIT_MS });
+  const notice = await page.locator('.start-refusal').textContent().catch(() => '');
+  expect(notice.includes('The last start did not finish'), `${viewport.name}: three reloads end on the start menu with the unfinished line (${notice})`);
+  expect((await savedRuns(page)).length === 0, `${viewport.name}: the reloaded New game left no run behind`);
+  expect(errors.length === 0, `${viewport.name}: no page errors ${errors.join('; ')}`);
+  await context.close();
+}
+
+async function brokenSlice(browser, viewport) {
+  const errors = [];
+  const warnings = [];
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  await page.addInitScript(WATCH);
+  page.on('pageerror', (e) => errors.push(e.stack ?? e.message));
+  page.on('console', (message) => message.type() === 'warning' && warnings.push(message.text()));
+  await startNewGame(page);
+  await playedOnBuild(page, viewport, 'a cut slice', errors);
+  expect(warnings.some((line) => line.includes(CUT_FILE) && line.includes('reading it again')), `${viewport.name}: one console warning names the cut file`);
+  await context.close();
+}
+
+async function withHost(options, run) {
+  await startHost(options);
+  try {
+    await run();
+  } finally {
+    await host.stop();
+  }
+}
+
 mkdirSync('.playtest', { recursive: true });
 async function inBrowser(run) {
   const browser = engine === 'chromium' ? (await launchChromium(chromium)).browser : await ENGINES[engine].launch({ headless: false });
@@ -676,6 +751,15 @@ for (const viewport of VIEWPORTS) {
     for (const step of ['baking the ground', 'building the renderer']) await inBrowser((browser) => killedStart(browser, viewport, step));
   }
   if (!only || only === 'gaveUp') await inBrowser((browser) => gaveUp(browser, viewport));
+  if (!only || only === 'reloadedStart') {
+    if (buildDir) for (const step of RELOAD_STEPS) await withHost({ slowBytesPerSecond: SLOW_PACK_BYTES_PER_SECOND }, () => inBrowser((browser) => reloadedStart(browser, viewport, step)));
+  }
+  if (!only || only === 'reloadedThrice') {
+    if (buildDir) await withHost({ slowBytesPerSecond: SLOW_PACK_BYTES_PER_SECOND }, () => inBrowser((browser) => reloadedThrice(browser, viewport)));
+  }
+  if (!only || only === 'brokenSlice') {
+    if (buildDir) await withHost({ cutFirst: [CUT_FILE] }, () => inBrowser((browser) => brokenSlice(browser, viewport)));
+  }
   if (!only || only === 'lostWorker') await inBrowser((browser) => lostWorker(browser, viewport));
 }
 if (problems.length) {
