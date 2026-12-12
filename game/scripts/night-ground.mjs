@@ -161,7 +161,7 @@ export const waitForGame = async (page, bootLimitMs) => {
 export async function startNewGame(page, mode, bootLimitMs) {
   await page.evaluate(async ([mode, settings]) => {
     const { SAVE_KEY } = await import('/src/three/save.ts');
-    const { requestBoot } = await import('/src/three/save-slots.ts');
+    const { requestBoot } = await import('/src/three/start-attempt.ts');
     requestBoot(sessionStorage, SAVE_KEY, { new: { mode, settings }, intro: false });
   }, [mode, NEW_GAME_SETTINGS]);
   await page.reload({ waitUntil: 'commit' });

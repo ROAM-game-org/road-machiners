@@ -20,6 +20,14 @@ function after(world: World, change: (w: World) => void): World {
 }
 
 describe('RunLog', () => {
+  it('writes nothing for a world noted before the run began', async () => {
+    const backend = memoryBackend();
+    const log = new RunLog(backend, 'early', 'v', () => {});
+    log.note(after(start(), (w) => { w.player.money += 10; }));
+    await log.flush();
+    expect(await backend.readLog('early')).toEqual([]);
+  });
+
   it('numbers records on across sessions and tabs, and writes a world once', async () => {
     const backend = memoryBackend();
     const errors: unknown[] = [];

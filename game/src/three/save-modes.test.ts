@@ -12,7 +12,7 @@ import { newTimedCombat } from '../sim/timed-combat';
 import { TEST_MAP } from '../test/map';
 import { changeMapIfMoved, loadWorld, mapFor, SAVE_KEY, saveImporter, writeSave, type Run } from './save';
 import { RunLog } from './run-log';
-import { takeBootRequest } from './save-slots';
+import { pendingRequest as takeBootRequest } from './start-attempt';
 import { memoryBackend, SaveSlots } from './save-db';
 
 function saved(world: World): SaveSlots {
