@@ -683,6 +683,7 @@ async function reloadedThrice(browser, viewport) {
   }
   await page.waitForSelector('#ui .start-menu', { state: 'visible', timeout: BOOT_LIMIT_MS });
   const notice = await page.locator('.start-refusal').textContent().catch(() => '');
+  await shot(page, `${SHOT_PREFIX}${viewport.name}-reloaded-thrice.png`);
   expect(notice.includes('The last start did not finish'), `${viewport.name}: three reloads end on the start menu with the unfinished line (${notice})`);
   expect((await savedRuns(page)).length === 0, `${viewport.name}: the reloaded New game left no run behind`);
   expect(errors.length === 0, `${viewport.name}: no page errors ${errors.join('; ')}`);
