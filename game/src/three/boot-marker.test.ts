@@ -323,7 +323,7 @@ describe('how an unfinished start ended', () => {
       const unfinished = takeUnfinished(boot.storage, 'roam');
       const report = unfinishedReport(unfinished!, 40_000, false);
 
-      expect(startUnfinished(unfinished)).toBe(false);
+      expect(startUnfinished(unfinished)).toBeNull();
       expect(report.name).toBe('PageDied');
       expect(report.message).toBe('The page of 2.1.0 died in play/new/starting-the-turn-worker with no unload. The next start came 28 s after the step began. The page last answered 28 s before it stopped. The longest gap between two answers was 2 s.');
     });
@@ -342,7 +342,7 @@ describe('how an unfinished start ended', () => {
       boot.leave();
       const unfinished = takeUnfinished(boot.storage, 'roam');
 
-      expect(startUnfinished(unfinished)).toBe(true);
+      expect(startUnfinished(unfinished)).toBe("left");
       expect(unfinishedReport(unfinished!, 20_000, false).name).toBe('StartLeft');
     });
 
@@ -677,5 +677,23 @@ describe('the boot frames', () => {
     page.paint(5_100);
 
     expect(gaps.longest()).toEqual({ ms: 5_100, step: 'building the renderer', piece: 'building the renderer' });
+  });
+});
+
+describe('how a start is classed for the start menu', () => {
+  const base = { step: 'running', request: 'new', version: '2.0.0' };
+
+  it('reads a mark with no ending as killed', () => {
+    expect(startUnfinished(base)).toBe('killed');
+  });
+
+  it('keeps the ending the page recorded', () => {
+    expect(startUnfinished({ ...base, ended: 'left' })).toBe('left');
+    expect(startUnfinished({ ...base, ended: 'hidden' })).toBe('hidden');
+  });
+
+  it('keeps the ending when the report blames the previous step', () => {
+    const unsettled = { ...base, ended: 'hidden' as const, endedUnsettled: true, previous: { step: 'loading the map' } };
+    expect(startUnfinished(unsettled)).toBe('hidden');
   });
 });

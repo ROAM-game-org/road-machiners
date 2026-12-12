@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { StartEnding } from "../three/boot-marker";
 import type { BootRequest, SlotId, SlotInfo } from "../three/save-slots";
 import { t } from "../text/msg";
 import { isNewGameOpen } from "./new-game";
@@ -47,7 +48,7 @@ const SAVES = [info('slot2', 900, 120), info('auto', 500, 40, 'chaosHighway')];
 
 const importSave = vi.fn();
 
-function open(saves: SlotInfo[], options: { unfinished?: boolean; hasAutosave?: boolean } = {}) {
+function open(saves: SlotInfo[], options: { unfinished?: StartEnding; hasAutosave?: boolean } = {}) {
   const ui = new FakeNode("div");
   const opener = new FakeNode("button");
   vi.stubGlobal("document", { createElement: (t: string) => new FakeNode(t), createTextNode: (text: string) => Object.assign(new FakeNode("#text"), { children: [text] }), getElementById: () => ui, activeElement: opener });
@@ -56,7 +57,7 @@ function open(saves: SlotInfo[], options: { unfinished?: boolean; hasAutosave?: 
   const actions = { requestBoot: (r: BootRequest) => requests.push(r), reload: vi.fn() };
   const chosen = vi.fn();
   const sound = new SoundSettings({ setBusVolume: vi.fn(), setMuted: vi.fn() } as unknown as Mixer, { getItem: () => null, setItem: vi.fn() } as unknown as Storage);
-  void chooseStart(saves, actions, sound, importSave, options.unfinished ?? false).then(chosen);
+  void chooseStart(saves, actions, sound, importSave, options.unfinished ?? null).then(chosen);
   const menu = ui.byClass("start-menu")[0];
   return { ui, menu, requests, actions, chosen };
 }
@@ -171,13 +172,27 @@ describe("the start menu", () => {
   });
 
   it("shows one muted line after a start that did not finish, and drops it once the next press lands", () => {
-    const { menu } = open(SAVES, { unfinished: true });
+    const { menu } = open(SAVES, { unfinished: 'left' });
 
     const notice = menu.byClass("start-refusal")[0];
     expect(notice.textContent).toBe("The last start did not finish. Try again.");
     expect(notice.byClass("bad")).toEqual([]);
     menu.fire("pointerdown");
     expect(menu.byClass("start-refusal")[0].textContent).toBe("The last start did not finish. Try again.");
+    menu.fire("click");
+    expect(menu.byClass("start-refusal")[0].children).toEqual([]);
+  });
+
+  it("shows the same line after a start that was hidden and never came back", () => {
+    const { menu } = open(SAVES, { unfinished: "hidden" });
+
+    expect(menu.byClass("start-refusal")[0].textContent).toBe("The last start did not finish. Try again.");
+  });
+
+  it("names the likely cause after a start the browser killed, and drops it on the next press", () => {
+    const { menu } = open(SAVES, { unfinished: "killed" });
+
+    expect(menu.byClass("start-refusal")[0].textContent).toBe("The browser closed the last start while it loaded, most often because the device ran out of memory. Close other tabs and apps, then try again. Road Machiners is made for computers and handhelds, not phones.");
     menu.fire("click");
     expect(menu.byClass("start-refusal")[0].children).toEqual([]);
   });

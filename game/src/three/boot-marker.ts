@@ -3,6 +3,7 @@ import type { FrameGaps } from '../session-budget';
 import type { PieceTimer } from './render/stepped';
 
 export type BootEnding = 'left' | 'hidden';
+export type StartEnding = 'killed' | BootEnding;
 
 export type BootPhase = 'play';
 
@@ -374,8 +375,9 @@ export function takeUnfinished(session: Storage, base: string): UnfinishedBoot |
   return mark.phase === 'play' && mark.ended !== undefined ? null : mark;
 }
 
-export function startUnfinished(unfinished: UnfinishedBoot | null): boolean {
-  return unfinished !== null && unfinished.phase !== 'play';
+export function startUnfinished(unfinished: UnfinishedBoot | null): StartEnding | null {
+  if (unfinished === null || unfinished.phase === 'play') return null;
+  return unfinished.ended ?? 'killed';
 }
 
 const REPORTS: Record<DeathKind, new (mark: UnfinishedBoot, now: number) => Error> = { discarded: PageDiscarded, left: StartLeft, died: PageDied };
