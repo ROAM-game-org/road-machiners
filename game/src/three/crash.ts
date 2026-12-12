@@ -14,6 +14,7 @@ const warned = new Set<string>();
 let step = 'starting the page';
 const listeners: (() => void)[] = [];
 const bootStopListeners: (() => void)[] = [];
+const bootFailedListeners: ((err: unknown) => void)[] = [];
 let lostContextReported = false;
 const FOREIGN_NOTE = 'Ignored an error from a script outside the game';
 const MUTED_MESSAGE = /^script error\.?$/i;
@@ -77,6 +78,10 @@ export function onBootStopped(listener: () => void): void {
   bootStopListeners.push(listener);
 }
 
+export function onBootFailed(listener: (err: unknown) => void): void {
+  bootFailedListeners.push(listener);
+}
+
 export function reloadPage(): void {
   for (const listener of bootStopListeners) listener();
   location.reload();
@@ -115,6 +120,7 @@ function ignoreForeign(facts: ErrorFacts): void {
 }
 
 function onError(err: unknown, facts: ErrorFacts | null = null): void {
+  for (const listener of bootFailedListeners) listener(err);
   const kind = faultKind(err);
   if (kind === 'webgl') onNoWebGL(err as WebGLUnavailable);
   else if (kind === 'lost') showLostFiles(err as DownloadFailed);
@@ -217,7 +223,7 @@ function showNotice(text: { title: Msg; lines: Msg[]; detail: string | null; act
   if (reload && text.action) {
     reload.className = 'crash-reload';
     setText(reload, text.action);
-    reload.addEventListener('click', () => location.reload());
+    reload.addEventListener('click', reloadPage);
     box.append(reload);
   }
   document.body.appendChild(box);

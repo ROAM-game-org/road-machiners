@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { StartEnding } from "../three/boot-marker";
+import { startNotice } from "../three/start-attempt";
 import type { BootRequest, SlotId, SlotInfo } from "../three/save-slots";
 import { t } from "../text/msg";
 import { isNewGameOpen } from "./new-game";
@@ -57,7 +58,7 @@ function open(saves: SlotInfo[], options: { unfinished?: StartEnding; hasAutosav
   const actions = { requestBoot: (r: BootRequest) => requests.push(r), reload: vi.fn() };
   const chosen = vi.fn();
   const sound = new SoundSettings({ setBusVolume: vi.fn(), setMuted: vi.fn() } as unknown as Mixer, { getItem: () => null, setItem: vi.fn() } as unknown as Storage);
-  void chooseStart(saves, actions, sound, importSave, options.unfinished ?? null).then(chosen);
+  void chooseStart(saves, actions, sound, importSave, options.unfinished ? startNotice(options.unfinished === 'killed' ? 'killed' : 'unfinished') : null).then(chosen);
   const menu = ui.byClass("start-menu")[0];
   return { ui, menu, requests, actions, chosen };
 }

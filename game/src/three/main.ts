@@ -38,7 +38,7 @@ import { loadLogViewSetting } from '../ui/log-setting';
 import type { SavedLog } from '../ui/log';
 import { loadCameraSetting, loadRenderScaleSetting } from '../ui/camera-setting';
 import { loadLanguage, relocalize } from '../text/language';
-import type { DevLocale } from '../text/msg';
+import type { DevLocale, Msg } from '../text/msg';
 import type { QuestLanguage } from '../data/quests';
 import { setQuestLanguage } from '../sim/quests';
 import { t } from '../text/msg';
@@ -48,15 +48,15 @@ import { mountPerfPanel } from '../ui/perf-panel';
 import { mountLookMenu } from './render/inkMenu';
 import { SoundSettings } from '../ui/sound';
 import { RadioPanel, RadioStation } from '../ui/radio';
-import { bootStep, installCrashScreen, keepRunningOnErrors, noteError, onBootStopped, onEveryError, onReport, reloadPage, reportError } from './crash';
-import { beat, BEAT_MS, clearMark, type ShapeMark, type DeviceReader, type HeapReader, markPlaying, markStep, markMemory, markWaiting, pageMemory, slowStartOf, startUnfinished, takeUnfinished, unfinishedReport, wasDiscarded, watchBootEnd, watchBootFrames } from './boot-marker';
+import { bootStep, installCrashScreen, keepRunningOnErrors, noteError, onBootFailed, onBootStopped, onEveryError, onReport, reloadPage, reportError } from './crash';
+import { beat, BEAT_MS, clearMark, type ShapeMark, type DeviceReader, type HeapReader, markPlaying, markStep, markMemory, markWaiting, pageMemory, slowStartOf, takeUnfinished, unfinishedReport, wasDiscarded, watchBootEnd, watchBootFrames } from './boot-marker';
 import { AssetUnreachable } from '../fetch-asset';
 import { ErrorReporter, gameContext } from './error-report';
 import { Game } from './game';
 import { carriesOnLoad, loadWorld, resetForNewGame, newMapFor, SAVE_KEY, SaveError, savedRunId, saveImporter, savedLogOf, storedSave, writeSave } from './save';
 import { desktopHost, memoryBackend, openSaves, SaveSlots, scopeAutosaves } from './save-db';
 import { RunLog } from './run-log';
-import { autosaveSlot, jumpToQuest, listSaves, questJumpOf, requestBoot, takeBootRequest, type BootRequest, type LegacyAutosave, type NewRequest, type QuestJump, type SlotId } from './save-slots';
+import { autosaveSlot, jumpToQuest, listSaves, questJumpOf, type BootRequest, type LegacyAutosave, type NewRequest, type QuestJump, type SlotId } from './save-slots';
 import { GpuContext } from './gpu-context';
 import { gameGl, openWebGL } from './webgl';
 import { tapSurface } from './gl-tap';
@@ -64,6 +64,7 @@ import { installUploader, refillCopies } from './render/upload-once';
 import { MEMORY_CATEGORIES, memory } from '../memory-ledger';
 import { deviceClass, installMemoryTier, recordShapeDeath } from './memory-tier';
 import { reportStartOf, startShape, steppedDownOf } from './start-shape';
+import { beginChosen, closeStart, endStart, failureOf, openStart, requestBoot, retryLine, StartCommit, startNotice, type Drawn, type StartMenu, type StartRun } from './start-attempt';
 import { FrameGaps, session } from '../session-budget';
 import { declaredShapeMb, sessionUnits } from './session-units';
 import { followInterfaceBlur } from '../ui/graphics-options';
@@ -90,12 +91,29 @@ type Booted = { world: World; runId: string; loadedFrom: SlotId | null; fresh: b
 
 async function bootWorld(): Promise<Booted> {
   if (specialBoot()) return bootSpecial();
-  const request = scopedRequest(takeBootRequest(window.sessionStorage, saveKey));
-  if (typeof request === 'object' && request !== null) return bootRequested(request);
-  const slot = request === 'menu' ? await startSlot(true) : request ?? (await startSlot());
-  if (typeof slot === 'object' && slot !== null) return bootRequested(slot);
-  if (slot === null) return boot.track('world', () => newGameSaved(defaultSetup('roaming'), false), BOOT_TEXT.newGame);
-  return boot.track('world', () => bootSlot(slot), BOOT_TEXT.loadSave);
+  const plan = openStart(window.sessionStorage, saveKey, {
+    unfinished: unfinishedBoot,
+    discarded: wasDiscarded(document),
+    lighter: steppedDownOf(startedShape) !== null,
+    draw: drawNew,
+    report: noteError,
+  });
+  return 'menu' in plan ? bootFromMenu(plan) : bootRun(plan);
+}
+
+async function bootFromMenu(plan: StartMenu): Promise<Booted> {
+  const chosen = await startSlot(plan.asked, startNotice(plan.notice));
+  if (chosen === null) return boot.track('world', () => newGameSaved(defaultSetup('roaming'), false), BOOT_TEXT.newGame);
+  return bootRun(beginChosen(window.sessionStorage, saveKey, chosen, drawNew));
+}
+
+async function bootRun(plan: StartRun): Promise<Booted> {
+  const retrying = retryLine(plan);
+  if (retrying) boot.retrying(retrying);
+  const request = scopedRequest(plan.run);
+  if (typeof request === 'object' && request !== null) return bootRequested(request, plan);
+  if (request === null || request === 'menu') throw new Error(`A start with no ${request ?? 'request'} cannot run`);
+  return boot.track('world', () => bootSlot(request), BOOT_TEXT.loadSave);
 }
 
 function scopedRequest(request: BootRequest | null): BootRequest | null {
@@ -105,19 +123,19 @@ function scopedRequest(request: BootRequest | null): BootRequest | null {
   return request;
 }
 
-async function startSlot(menu = false): Promise<SlotId | NewRequest | null> {
+async function startSlot(menu: boolean, notice: Msg | null): Promise<SlotId | NewRequest | null> {
   const saves = listSaves(slots, CONFIG.saveSlots);
   if (urlPlay() && !menu) return saves[0]?.slot ?? null;
   waitOnPlayer();
-  const chosen = await boot.aside(() => chooseStart(saves, newGameActions, soundSettings, importer, startUnfinished(unfinishedBoot)));
+  const chosen = await boot.aside(() => chooseStart(saves, newGameActions, soundSettings, importer, notice));
   stepBoot('loading the save');
   return chosen;
 }
 
-async function bootRequested(request: Exclude<BootRequest, SlotId | 'menu'>): Promise<Booted> {
+async function bootRequested(request: Exclude<BootRequest, SlotId | 'menu'>, plan: StartRun): Promise<Booted> {
   bootRequestKind = 'new' in request ? 'new' : 'slot';
   stepBoot('loading the save');
-  if ('new' in request) return boot.track('world', () => freshRun(request.new, request.intro), BOOT_TEXT.newGame);
+  if ('new' in request) return boot.track('world', () => newGameSaved(request.new, request.intro, drawnOf(plan)), BOOT_TEXT.newGame);
   return boot.track('world', () => bootSlot(request.slot), BOOT_TEXT.nextWindow);
 }
 
@@ -153,9 +171,9 @@ function asSaveError(carry: () => ReturnType<typeof carriedSave>): NonNullable<R
   }
 }
 
-function freshRun(setup: WorldSetup, intro: boolean): Booted {
-  resetForNewGame(window.localStorage);
-  return newGameSaved(setup, intro);
+function drawnOf(plan: StartRun): Drawn {
+  if (plan.seed === null || plan.runId === null) throw new Error('A new game start holds no seed and run id');
+  return { seed: plan.seed, runId: plan.runId };
 }
 
 function jumpedRun(jump: QuestJump): Booted {
@@ -163,11 +181,9 @@ function jumpedRun(jump: QuestJump): Booted {
   return { ...booted, world: jumpToQuest(booted.world, jump) };
 }
 
-function newGameSaved(setup: WorldSetup, intro: boolean): Booted {
-  const world = newGameWorld(setup, intro);
-  const runId = freshRunId();
-  writeSave(slots, autosaveSlot('auto', runId), world, runId, Date.now());
-  return { world, runId, loadedFrom: null, fresh: true };
+function newGameSaved(setup: WorldSetup, intro: boolean, drawn: Drawn = drawNew()): Booted {
+  const world = newGame(drawn.seed, modeKit(setup.mode, CONFIG.startKit), intro, newMapFor(setup, drawn.seed, map), setup);
+  return { world, runId: drawn.runId, loadedFrom: null, fresh: true };
 }
 
 async function rescuedOrNew(error: SaveError, slot: SlotId, carries: boolean): Promise<Booted> {
@@ -227,9 +243,8 @@ async function persistSaves(): Promise<void> {
   if (!(await navigator.storage.persist())) console.warn('The browser did not grant persistent storage, so it may evict saves under disk pressure');
 }
 
-function newGameWorld(setup: WorldSetup, intro: boolean): World {
-  const seed = benchMode ? BENCH_SEED : (CONFIG.seed ?? urlSeed() ?? freshSeed());
-  return newGame(seed, modeKit(setup.mode, CONFIG.startKit), intro, newMapFor(setup, seed, map), setup);
+function drawNew(): Drawn {
+  return { seed: benchMode ? BENCH_SEED : (CONFIG.seed ?? urlSeed() ?? freshSeed()), runId: freshRunId() };
 }
 
 const combatPrototype = import.meta.env.DEV && new URLSearchParams(window.location.search).has('combatPrototype');
@@ -350,6 +365,7 @@ function soundsArrived(loaded: LoadedBank): void {
   if (loaded.failures.length) whenVisible(() => void recoverSounds(loaded).catch(reportError));
   performance.mark('roam:sounds');
 }
+onBootFailed((err) => endStart(window.sessionStorage, saveKey, failureOf(err)));
 const boot = BootScreen.adopt(() => void flushSaves().then(reloadPage, reportError), endMark);
 const uiFonts = fontsReady(language.current() === 'ru' ? 'ru' : 'en');
 const reporter = ERROR_REPORT_URL && !benchMode ? new ErrorReporter(ERROR_REPORT_URL, gameContext) : null;
@@ -406,7 +422,6 @@ const { world, runId, loadedFrom, fresh } = await bootWorld();
 session.open(shape, sessionUnits(shapeChoice.shape, world.size, window.screen, window.devicePixelRatio), memory);
 gameContext.watchRun(runId);
 const log = new RunLog(slots, runId, GAME_VERSION, (err) => slots.onError(err));
-log.begin(world, loadedFrom);
 const paintSlice = (): Promise<void> => boot.painted();
 const stepAndPaint = async (piece: string): Promise<void> => {
   stepBoot(piece);
@@ -467,7 +482,18 @@ gameContext.watch({ world: () => game.state, log: () => game.logTexts() });
 performance.mark('roam:ready');
 startBank(mixer.ctx, BOOT_SOUNDS, soundOptions, sounds).loaded.then(soundsArrived).catch(reportError).finally(bankSettled);
 void afterBank.then(() => preloadPictures('Quest art', townArtKeys().map(questArtPath))).catch(reportError);
-afterBoot(boot.finish().then(() => markPlaying(window.sessionStorage, saveKey)), {
+const startCommit = new StartCommit();
+function commitStart(): void {
+  startCommit.run({
+    fresh,
+    clearTips: () => bootRequestKind === 'new' && resetForNewGame(window.localStorage),
+    saveFresh: () => writeSave(slots, autosaveSlot('auto', runId), world, runId, Date.now()),
+    beginLog: () => log.begin(world, loadedFrom),
+    close: () => closeStart(window.sessionStorage, saveKey),
+  });
+  markPlaying(window.sessionStorage, saveKey);
+}
+afterBoot(boot.finish().then(commitStart), {
   mark: stepBoot,
   startTurns: () => startTurnWorker({ host: travel, bootFinished: Promise.resolve(), physicsReady: initPhysics(), terrain: map.terrain, opening: () => ({ world: game.state, drive: driveSnapshotOf(game.state) }), mark: stepBoot }),
   keep: () => baking?.keep(),
@@ -493,9 +519,7 @@ function freshRunId(): string {
 
 function bootPrototype(): Booted {
     const world = prototypeFightFromSearch(map, window.location.search);
-    const runId = freshRunId();
-    writeSave(slots, autosaveSlot('auto', runId), world, runId, Date.now());
-    return { world, runId, loadedFrom: null, fresh: true };
+    return { world, runId: freshRunId(), loadedFrom: null, fresh: true };
 }
 
 function specialBoot(): boolean { return combatPrototype || questJump !== null; }

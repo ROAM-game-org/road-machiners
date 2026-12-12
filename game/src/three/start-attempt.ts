@@ -1,7 +1,7 @@
 import { START_TRIES } from '../data/perf';
 import { AssetUnreachable } from '../fetch-asset';
 import { t, type Msg } from '../text/msg';
-import { deathKindOf, type UnfinishedBoot } from './boot-marker';
+import { deathKindOf, startUnfinished, type UnfinishedBoot } from './boot-marker';
 import { bootRequestText, parseBootRequest, type BootRequest } from './save-slots';
 import { WebGLUnavailable } from './webgl';
 
@@ -96,9 +96,9 @@ function menuAfter(session: StartStore, base: string, notice: StartNotice | null
 }
 
 function noticeOfUnfinished(input: StartInput): StartNotice | null {
-  const mark = input.unfinished;
-  if (mark === null || mark.phase === 'play') return null;
-  return mark.ended === undefined ? 'killed' : 'unfinished';
+  const ending = startUnfinished(input.unfinished);
+  if (ending === null) return null;
+  return ending === 'killed' ? 'killed' : 'unfinished';
 }
 
 export function openStart(session: StartStore, base: string, input: StartInput): StartPlan {

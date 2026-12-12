@@ -77,6 +77,13 @@ export class BootScreen {
     return new BootScreen(root, retry, stopped);
   }
 
+  retrying(line: Msg): void {
+    const note = document.createElement('p');
+    note.className = 'boot-note';
+    setText(note, line);
+    part(this.root, '.boot-box').append(note);
+  }
+
   async track<T>(step: BootStep, work: Promise<T> | (() => T), label?: Msg): Promise<T> {
     this.begin(step, label);
     const start = performance.now();
