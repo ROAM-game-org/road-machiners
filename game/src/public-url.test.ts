@@ -178,3 +178,75 @@ describe('publicBytes', () => {
     expect(calls).toEqual([{ url: '/survey/a.webp', range: null }]);
   });
 });
+
+describe('a slice is exactly its bytes', () => {
+  type Seen = { cache: RequestCache | undefined };
+
+  function cutOnce(cuts: number, seen: Seen[], first: 'slice' | 'whole' = 'slice'): AssetNet {
+    const net = hostOf(PACK, () => 'slice', []);
+    let served = 0;
+    return {
+      ...net,
+      fetch: async (url, init) => {
+        seen.push({ cache: init?.cache });
+        const full = await net.fetch(url, init);
+        if (served++ >= cuts) return full;
+        if (first === 'whole') return new Response(PACK.slice(0, 4), { status: 200 });
+        return new Response((await full.arrayBuffer()).slice(0, 1), { status: 206 });
+      },
+    };
+  }
+
+  it('reads a short slice again past the cache and returns the right bytes', async () => {
+    const seen: Seen[] = [];
+
+    const { bytes } = await publicBytes('Model', 'models/b.glb', undefined, PACKS, cutOnce(1, seen));
+
+    expect(text(bytes)).toBe('BBBB');
+    expect(seen.map((one) => one.cache)).toEqual([undefined, 'no-store']);
+  });
+
+  it('refuses a slice that comes back wrong twice, after exactly two reads', async () => {
+    const seen: Seen[] = [];
+
+    const read = publicBytes('Model', 'models/b.glb', undefined, PACKS, cutOnce(2, seen));
+
+    await expect(read).rejects.toThrow(PackRangeRefused);
+    expect(seen).toHaveLength(2);
+  });
+
+  it('reads a whole answer of the wrong size again, then takes the slice', async () => {
+    const seen: Seen[] = [];
+
+    const { bytes } = await publicBytes('Model', 'models/b.glb', undefined, PACKS, cutOnce(1, seen, 'whole'));
+
+    expect(text(bytes)).toBe('BBBB');
+    expect(seen.map((one) => one.cache)).toEqual([undefined, 'no-store']);
+  });
+
+  it('keeps the cache for a slice that comes back right', async () => {
+    const seen: Seen[] = [];
+
+    await publicBytes('Model', 'models/b.glb', undefined, PACKS, cutOnce(0, seen));
+
+    expect(seen).toEqual([{ cache: undefined }]);
+  });
+
+  it('keeps range reads for the pack after a short first read was repaired', async () => {
+    const seen: Seen[] = [];
+    const net = cutOnce(1, seen);
+
+    await publicBytes('Model', 'models/a.glb', undefined, PACKS, net);
+    await publicBytes('Model', 'models/c.glb', undefined, PACKS, net);
+
+    expect(seen.map((one) => one.cache)).toEqual([undefined, 'no-store', undefined]);
+  });
+
+  it('does not read again when the host refuses the range', async () => {
+    const seen: Seen[] = [];
+    const net: AssetNet = { ...hostOf(PACK, () => 'slice', []), fetch: async (_url, init) => (seen.push({ cache: init?.cache }), new Response(null, { status: 203 })) };
+
+    await expect(publicBytes('Model', 'models/a.glb', undefined, PACKS, net)).rejects.toThrow(PackRangeRefused);
+    expect(seen).toHaveLength(1);
+  });
+});
