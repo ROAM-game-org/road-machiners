@@ -1,17 +1,30 @@
 import { mkdirSync } from 'node:fs';
-import { chromium, firefox } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
 import { launchChromium } from './gpu.mjs';
 import { playUrl } from './game-url.mjs';
+import { startRangeHost } from './range-host.mjs';
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : fallback;
 };
-const url = arg('url', 'http://localhost:5173');
 const only = arg('only', '');
-const ENGINES = { chromium, firefox };
+const buildDir = arg('build', '');
+const hostMode = arg('host', buildDir ? 'range' : '');
+const SLOW_PACK_BYTES_PER_SECOND = 400000;
+const CUT_FILE = 'models/base_sorokonoga_rear.glb';
+const NEEDS_BUILD = ['reloadedStart', 'reloadedThrice', 'brokenSlice'];
+if (NEEDS_BUILD.includes(only) && !buildDir) throw new Error(`${only} reloads a built game, and the dev server serves no packs. Pass --build <dir> with a built dist.`);
+let host = null;
+let url = arg('url', 'http://localhost:5173');
+const startHost = async (options) => {
+  host = await startRangeHost(buildDir, options);
+  url = host.url;
+};
+const ENGINES = { chromium, firefox, webkit };
 const engine = arg('browser', 'chromium');
-if (!ENGINES[engine]) throw new Error(`Unknown --browser ${engine}. Use chromium or firefox.`);
+if (!ENGINES[engine]) throw new Error(`Unknown --browser ${engine}. Use chromium, firefox or webkit.`);
+if (hostMode && hostMode !== 'range') throw new Error(`Unknown --host ${hostMode}. Use range.`);
 const SHOT_PREFIX = engine === 'chromium' ? '.playtest/boot-' : `.playtest/boot-${engine}-`;
 const timeoutsOff = process.env.TEST_TIMEOUTS === 'off';
 const UNREACHABLE_TEXT = 'The game files did not arrive. Check your connection.';
