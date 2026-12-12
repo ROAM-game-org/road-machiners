@@ -103,18 +103,11 @@ export type RoadBoot = { slot: SlotId; reason: 'road' };
 export type NewRequest = { new: WorldSetup; intro: boolean };
 export type BootRequest = SlotId | 'menu' | NewRequest | RoadBoot;
 
-function requestKey(base: string): string {
-  return `${base}.boot`;
+export function bootRequestText(request: BootRequest): string {
+  return typeof request === 'string' ? request : JSON.stringify(request);
 }
 
-export function requestBoot(session: Storage, base: string, request: BootRequest): void {
-  session.setItem(requestKey(base), typeof request === 'string' ? request : JSON.stringify(request));
-}
-
-export function takeBootRequest(session: Storage, base: string): BootRequest | null {
-  const value = session.getItem(requestKey(base));
-  if (value === null) return null;
-  session.removeItem(requestKey(base));
+export function parseBootRequest(value: string): BootRequest {
   if (value === 'menu' || isSlotId(value)) return value;
   const request = parsedRequest(value);
   if ('new' in request) return { new: parseSetup(request.new), intro: introOf(request.intro, value) };

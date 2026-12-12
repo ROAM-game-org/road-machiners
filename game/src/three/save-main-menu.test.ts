@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyWorld } from '../sim/testkit';
 import { GameSaves, SAVE_HELD_NOTE, SAVE_KEY, saveStore, type Run } from './save';
 import { memoryBackend, SaveSlots } from './save-db';
-import { takeBootRequest } from './save-slots';
+import { pendingRequest as takeBootRequest } from './start-attempt';
 import type { RunLog } from './run-log';
 
 const reloads = vi.hoisted(() => vi.fn());

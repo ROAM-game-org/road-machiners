@@ -1,19 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { resolve } from '../text/resolve';
-import { autosaveOf, autosaveSlot, envelopeRunId, hasListedSave, isSlotId, listSaves, manualSlots, requestBoot, savedGroups, slotKey, slotLabel, takeBootRequest } from './save-slots';
+import { autosaveOf, autosaveSlot, envelopeRunId, hasListedSave, isSlotId, listSaves, manualSlots, bootRequestText, parseBootRequest, savedGroups, slotKey, slotLabel } from './save-slots';
 import { memoryBackend, SaveSlots } from './save-db';
-
-function makeStorage(): Storage {
-  const values = new Map<string, string>();
-  return {
-    get length() { return values.size; },
-    clear: () => values.clear(),
-    getItem: (key) => values.get(key) ?? null,
-    key: (index) => [...values.keys()][index] ?? null,
-    removeItem: (key) => { values.delete(key); },
-    setItem: (key, value) => { values.set(key, value); },
-  };
-}
 
 const save = (turn: number, savedAt?: number, mode = 'roaming') => ({ format: { major: 2, minor: 3 }, savedAt, world: { turn, setup: { mode } } });
 const makeSlots = () => new SaveSlots(memoryBackend(), new Map());
@@ -67,48 +55,27 @@ describe('save slots', () => {
     expect(groups.map((group) => group.map((i) => i.slot))).toEqual([['day-b', 'auto-b'], ['slot1', 'auto-a'], ['slot2'], ['slot3']]);
   });
 
-  it('accepts the menu boot request', () => {
-    const session = makeStorage();
-    requestBoot(session, 'roam.save', 'menu');
-    expect(takeBootRequest(session, 'roam.save')).toBe('menu');
-  });
-
-  it('removes the boot request when it is read', () => {
-    const session = makeStorage();
-    expect(takeBootRequest(session, 'roam.save')).toBeNull();
-    requestBoot(session, 'roam.save', 'slot2');
-    expect(takeBootRequest(session, 'roam.save')).toBe('slot2');
-    expect(takeBootRequest(session, 'roam.save')).toBeNull();
+  it('reads the menu and a slot as boot requests', () => {
+    expect(parseBootRequest('menu')).toBe('menu');
+    expect(parseBootRequest('slot2')).toBe('slot2');
   });
 
   it('throws on an unknown boot request', () => {
-    const session = makeStorage();
-    session.setItem('roam.save.boot', 'bogus');
-    expect(() => takeBootRequest(session, 'roam.save')).toThrow(/bogus/);
+    expect(() => parseBootRequest('bogus')).toThrow(/bogus/);
   });
 
-  it('carries a new game setup through the reload exactly once, with its exact values', () => {
-    const session = makeStorage();
+  it('reads a new game setup with its exact values', () => {
     const setup = { mode: 'roaming' as const, settings: { damage: 1.5, fuelUse: 2, supplyUse: 0.75, enemyGearGrowth: 1 } };
-    requestBoot(session, 'roam.save', { new: setup, intro: false });
-
-    expect(takeBootRequest(session, 'roam.save')).toEqual({ new: setup, intro: false });
-    expect(takeBootRequest(session, 'roam.save')).toBeNull();
+    expect(parseBootRequest(bootRequestText({ new: setup, intro: false }))).toEqual({ new: setup, intro: false });
   });
 
   it('refuses a new game request that does not say whether the intro plays', () => {
-    const session = makeStorage();
-    session.setItem('roam.save.boot', JSON.stringify({ new: { mode: 'roaming', settings: { damage: 1, fuelUse: 1, supplyUse: 1, enemyGearGrowth: 1 } } }));
-
-    expect(() => takeBootRequest(session, 'roam.save')).toThrow(/intro/);
+    const text = JSON.stringify({ new: { mode: 'roaming', settings: { damage: 1, fuelUse: 1, supplyUse: 1, enemyGearGrowth: 1 } } });
+    expect(() => parseBootRequest(text)).toThrow(/intro/);
   });
 
-  it('carries a road boot of a slot through the reload exactly once', () => {
-    const session = makeStorage();
-    requestBoot(session, 'roam.save', { slot: 'auto', reason: 'road' });
-
-    expect(takeBootRequest(session, 'roam.save')).toEqual({ slot: 'auto', reason: 'road' });
-    expect(takeBootRequest(session, 'roam.save')).toBeNull();
+  it('reads a road boot of a slot', () => {
+    expect(parseBootRequest(bootRequestText({ slot: 'auto', reason: 'road' }))).toEqual({ slot: 'auto', reason: 'road' });
   });
 
   it.each([
@@ -117,12 +84,8 @@ describe('save slots', () => {
     ['a road boot of no slot', JSON.stringify({ slot: 'garage', reason: 'road' })],
     ['JSON with no new game', JSON.stringify({ old: 1 })],
     ['the old plain new request', 'new'],
-  ])('removes a request with %s and throws', (_, value) => {
-    const session = makeStorage();
-    session.setItem('roam.save.boot', value);
-
-    expect(() => takeBootRequest(session, 'roam.save')).toThrow();
-    expect(session.getItem('roam.save.boot')).toBeNull();
+  ])('refuses a request with %s', (_, value) => {
+    expect(() => parseBootRequest(value)).toThrow();
   });
 });
 

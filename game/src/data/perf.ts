@@ -14,6 +14,8 @@ export const PERF = {
 
 export type MemoryTierId = 'desktop' | 'handheld' | 'lean' | 'floor';
 
+export const START_TRIES = 3;
+
 export const SHAPE_LADDER: readonly MemoryTierId[] = ['desktop', 'handheld', 'lean', 'floor'];
 
 export type ShadowCap = 1024 | 2048 | 4096;
