@@ -173,6 +173,17 @@ describe('a screen that ends the boot', () => {
     expect(crash.stops).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the start of a thrown error and not of one the game reported and went on from', async () => {
+    const crash = await freshCrash();
+    const failed = vi.fn();
+    crash.onBootFailed(failed);
+    crash.reportError(new Error('a sound would not decode'));
+    expect(failed).not.toHaveBeenCalled();
+    const lost = new crash.WebGLUnavailable('the WebGL context was lost and not restored', { lost: true });
+    crash.reportError(lost);
+    expect(failed).toHaveBeenCalledWith(lost);
+  });
+
   it('reports a lost context once and a missing WebGL never', async () => {
     const crash = await freshCrash();
     const lost = new crash.WebGLUnavailable('the WebGL context was lost and not restored', { lost: true });

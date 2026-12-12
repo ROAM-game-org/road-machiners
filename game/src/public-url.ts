@@ -71,17 +71,23 @@ function sliceOf(whole: AssetBody, slice: PackSlice): AssetBody {
   return { response: whole.response, bytes: whole.bytes.slice(slice.offset, slice.offset + slice.length) };
 }
 
-async function rangedRead(label: string, file: string, slice: PackSlice, init: RequestInit | undefined, packs: PublicPacks, net: AssetNet): Promise<AssetBody> {
+async function readSlice(label: string, file: string, slice: PackSlice, init: RequestInit | undefined, packs: PublicPacks, net: AssetNet): Promise<{ body: AssetBody; wrong: string | null }> {
   const headers = new Headers(init?.headers);
   headers.set('Range', rangeOf(slice));
   const body = await fetchAssetBody(label, `${packs.base}${slice.pack}`, { ...init, headers }, rangeNet(net, file));
-  if (body.response.status === 200) {
-    const size = packSize(packs, membersOf(packs, slice.pack));
-    if (body.bytes.byteLength !== size) throw new PackRangeRefused(file, `${body.bytes.byteLength} bytes instead of the pack's ${size}`);
-    return body;
-  }
-  if (body.bytes.byteLength !== slice.length) throw new PackRangeRefused(file, `${body.bytes.byteLength} bytes instead of ${slice.length}`);
-  return body;
+  const expected = body.response.status === 200 ? packSize(packs, membersOf(packs, slice.pack)) : slice.length;
+  if (body.bytes.byteLength === expected) return { body, wrong: null };
+  const whole = body.response.status === 200 ? ` instead of the pack's ${expected}` : ` instead of ${expected}`;
+  return { body, wrong: `${body.bytes.byteLength} bytes${whole}` };
+}
+
+async function rangedRead(label: string, file: string, slice: PackSlice, init: RequestInit | undefined, packs: PublicPacks, net: AssetNet): Promise<AssetBody> {
+  const first = await readSlice(label, file, slice, init, packs, net);
+  if (first.wrong === null) return first.body;
+  console.warn(`The read of ${file} in ${slice.pack} came back ${first.wrong}, reading it again past the cache`);
+  const second = await readSlice(label, file, slice, { ...init, cache: 'no-store' }, packs, net);
+  if (second.wrong !== null) throw new PackRangeRefused(file, second.wrong);
+  return second.body;
 }
 
 function serveWhole(states: Map<string, PackState>, pack: string, state: Extract<PackState, { kind: 'whole' }>, file: string, slice: PackSlice): AssetBody {

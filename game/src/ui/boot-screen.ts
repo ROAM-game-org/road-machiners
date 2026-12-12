@@ -1,5 +1,5 @@
 
-import { AssetUnreachable } from '../fetch-asset';
+import { AssetRefused, AssetUnreachable } from '../fetch-asset';
 import { SIGN_STAGES } from '../render/sign';
 import { bindAttr, setText } from '../text/language';
 import { sameMsg, t, type Msg } from '../text/msg';
@@ -77,6 +77,13 @@ export class BootScreen {
     return new BootScreen(root, retry, stopped);
   }
 
+  retrying(line: Msg): void {
+    const note = document.createElement('p');
+    note.className = 'boot-note';
+    setText(note, line);
+    part(this.root, '.boot-box').append(note);
+  }
+
   async track<T>(step: BootStep, work: Promise<T> | (() => T), label?: Msg): Promise<T> {
     this.begin(step, label);
     const start = performance.now();
@@ -89,7 +96,7 @@ export class BootScreen {
       return result;
     } catch (err) {
       if (!this.progress.failed) this.progress.fail(step);
-      if (err instanceof AssetUnreachable) this.offerRetry();
+      if (err instanceof AssetUnreachable || err instanceof AssetRefused) this.offerRetry();
       this.render();
       throw err;
     }

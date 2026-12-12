@@ -1,7 +1,6 @@
 
 import { bindAttr } from '../text/language';
 import { t, verbatim, type Msg } from '../text/msg';
-import type { StartEnding } from '../three/boot-marker';
 import type { SaveError } from '../three/save';
 import type { NewRequest, SlotId, SlotInfo } from '../three/save-slots';
 import { importButton, pickImport, refusalLine, SaveList, saveSummary, slotRealTime, type SavePanelActions } from './save-panel';
@@ -34,12 +33,11 @@ export function chooseSaveFate(error: SaveError, canMigrate: boolean, stored: un
 
 const TITLE = verbatim('Road Machiners');
 
-function startNotices(lastStart: StartEnding | null): HTMLElement[] {
-  if (lastStart === null) return [];
-  return [el('div', { class: 'dim', role: 'status' }, t(lastStart === 'killed' ? 'menu.bootKilled' : 'menu.bootUnfinished'))];
+function startNotices(notice: Msg | null): HTMLElement[] {
+  return notice === null ? [] : [el('div', { class: 'dim', role: 'status' }, notice)];
 }
 
-export function chooseStart(saves: SlotInfo[], newGame: NewGameActions, sound: SoundSettings, importSave: SavePanelActions['importSave'], lastStart: StartEnding | null = null): Promise<SlotId | NewRequest> {
+export function chooseStart(saves: SlotInfo[], newGame: NewGameActions, sound: SoundSettings, importSave: SavePanelActions['importSave'], notice: Msg | null = null): Promise<SlotId | NewRequest> {
   return new Promise((resolve) => {
     const root = panel('start-menu');
     root.setAttribute('role', 'dialog');
@@ -60,7 +58,7 @@ export function chooseStart(saves: SlotInfo[], newGame: NewGameActions, sound: S
     const continueButton = el('button', { class: 'btn-l', ...disabledWith(none, () => next && play(next.slot)) }, t('menu.continue'));
     const loadButton = el('button', { class: 'btn-l', ...disabledWith(none, () => saveList.openLoad(saves, play)) }, t('menu.load'));
     const saveList = new SaveList(() => loadButton.focus());
-    const notices = startNotices(lastStart);
+    const notices = startNotices(notice);
     const refused = el('div', { class: 'start-refusal screen-block' }, ...notices);
     const clearNotice = () => notices.forEach((notice) => notice.remove());
     root.addEventListener('click', clearNotice, true);

@@ -14,6 +14,7 @@ const warned = new Set<string>();
 let step = 'starting the page';
 const listeners: (() => void)[] = [];
 const bootStopListeners: (() => void)[] = [];
+const bootFailedListeners: ((err: unknown) => void)[] = [];
 let lostContextReported = false;
 const FOREIGN_NOTE = 'Ignored an error from a script outside the game';
 const MUTED_MESSAGE = /^script error\.?$/i;
@@ -66,7 +67,7 @@ export function installCrashScreen(): void {
   window.addEventListener('error', (e) =>
     onWindowError({ error: e.error, message: e.message, filename: e.filename, lineno: e.lineno, colno: e.colno }),
   );
-  window.addEventListener('unhandledrejection', (e) => onError(e.reason));
+  window.addEventListener('unhandledrejection', (e) => onError(e.reason, null, true));
 }
 
 export function keepRunningOnErrors(to: (text: string) => void): void {
@@ -75,6 +76,10 @@ export function keepRunningOnErrors(to: (text: string) => void): void {
 
 export function onBootStopped(listener: () => void): void {
   bootStopListeners.push(listener);
+}
+
+export function onBootFailed(listener: (err: unknown) => void): void {
+  bootFailedListeners.push(listener);
 }
 
 export function reloadPage(): void {
@@ -102,7 +107,7 @@ export function reportError(err: unknown): void {
 
 function onWindowError(facts: ErrorFacts): void {
   if (isForeignError(facts, location.origin)) return ignoreForeign(facts);
-  onError(facts.error ?? facts.message, facts);
+  onError(facts.error ?? facts.message, facts, true);
 }
 
 function ignoreForeign(facts: ErrorFacts): void {
@@ -114,8 +119,9 @@ function ignoreForeign(facts: ErrorFacts): void {
   report(FOREIGN_NOTE);
 }
 
-function onError(err: unknown, facts: ErrorFacts | null = null): void {
+function onError(err: unknown, facts: ErrorFacts | null = null, thrown = false): void {
   const kind = faultKind(err);
+  if (thrown || kind === 'webgl' || kind === 'lost') for (const listener of bootFailedListeners) listener(err);
   if (kind === 'webgl') onNoWebGL(err as WebGLUnavailable);
   else if (kind === 'lost') showLostFiles(err as DownloadFailed);
   else if (kind === 'unreachable') warnUnreachable(err as AssetUnreachable);
@@ -217,7 +223,7 @@ function showNotice(text: { title: Msg; lines: Msg[]; detail: string | null; act
   if (reload && text.action) {
     reload.className = 'crash-reload';
     setText(reload, text.action);
-    reload.addEventListener('click', () => location.reload());
+    reload.addEventListener('click', reloadPage);
     box.append(reload);
   }
   document.body.appendChild(box);

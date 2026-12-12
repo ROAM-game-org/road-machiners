@@ -10,18 +10,21 @@ export class RunLog {
   private seenEvents = new WeakSet<GameEvent[]>();
   private pending = new Set<Promise<void>>();
   private lost = false;
+  private begun = false;
 
   constructor(private logs: Pick<SaveBackend, 'appendLog' | 'readLog'>, readonly runId: string, version: string, private onError: (err: unknown) => void) {
     this.stream = new RunStream({ runId, version, sessionId: freshSessionId() });
   }
 
   begin(world: World, loadedFrom: SlotId | null): void {
+    this.begun = true;
     this.seenWorlds.add(world);
     this.seenEvents.add(world.events);
     this.write(this.stream.begin(world, loadedFrom ?? 'new'));
   }
 
   note(world: World): void {
+    if (!this.begun) return;
     if (this.seenWorlds.has(world)) return;
     const fresh = !this.seenEvents.has(world.events);
     this.seenWorlds.add(world);
