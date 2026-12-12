@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { START_TRIES } from '../data/perf';
 import { AssetUnreachable, BuildGone, DownloadFailed } from '../fetch-asset';
+import { PackRangeRefused } from '../public-url';
 import type { UnfinishedBoot } from './boot-marker';
 import { beginChosen, closeStart, endStart, failureOf, openStart, pendingRequest, requestBoot, retryLine, StartCommit, startNotice, type StartInput, type StartMenu, type StartRun } from './start-attempt';
 import { WebGLUnavailable } from './webgl';
@@ -24,7 +25,7 @@ function died(more: Partial<UnfinishedBoot> = {}): UnfinishedBoot {
 
 function input(more: Partial<StartInput> = {}): StartInput {
   let draws = 0;
-  return { unfinished: null, discarded: false, lighter: false, draw: () => ({ seed: 100 + draws++, runId: `run-${draws}` }), report: () => {}, ...more };
+  return { unfinished: null, discarded: false, diedAtFloor: false, lighter: false, draw: () => ({ seed: 100 + draws++, runId: `run-${draws}` }), report: () => {}, ...more };
 }
 
 const run = (plan: ReturnType<typeof openStart>): StartRun => {
@@ -72,10 +73,34 @@ describe('opening a start', () => {
     openStart(store, BASE, input());
     for (let attempt = 2; attempt <= START_TRIES; attempt++) expect(run(openStart(store, BASE, input({ unfinished: died() }))).try).toBe(attempt);
 
-    const last = menu(openStart(store, BASE, input({ unfinished: died() })));
+    const last = menu(openStart(store, BASE, input({ unfinished: died(), diedAtFloor: true })));
 
     expect(last.notice).toBe('memory');
     expect(pendingRequest(store, BASE)).toBeNull();
+  });
+
+  it('names the lightest graphics only when the last death ran at the floor', () => {
+    const giveUp = (diedAtFloor: boolean) => {
+      const store = session();
+      requestBoot(store, BASE, 'slot1');
+      openStart(store, BASE, input());
+      for (let attempt = 2; attempt <= START_TRIES; attempt++) openStart(store, BASE, input({ unfinished: died() }));
+      return menu(openStart(store, BASE, input({ unfinished: died(), diedAtFloor }))).notice;
+    };
+
+    expect(giveUp(false)).toBe('killed');
+    expect(giveUp(true)).toBe('memory');
+  });
+
+  it('gives up on files after the last try ended in a cut file', () => {
+    const store = session();
+    requestBoot(store, BASE, 'slot1');
+    for (let attempt = 1; attempt <= START_TRIES; attempt++) {
+      openStart(store, BASE, input());
+      endStart(store, BASE, failureOf(new PackRangeRefused('models/a.glb', '360 bytes instead of 72236')));
+    }
+
+    expect(menu(openStart(store, BASE, input())).notice).toBe('files');
   });
 
   it('retries a lost connection and gives up naming the files', () => {
@@ -173,6 +198,7 @@ describe('sorting a failure', () => {
     ['an unreachable file', new AssetUnreachable('Map', '/m', 3, 'x'), { kind: 'retry', cause: 'files' }],
     ['a failed download', new DownloadFailed('Worker', '/w.js', 3, 'x'), { kind: 'retry', cause: 'files' }],
     ['a replaced build', new BuildGone('Map', '/m', 3, Object.assign(new Error('404'), { status: 404 }) as never, '1'), { kind: 'retry', cause: 'files' }],
+    ['a pack slice that came back cut', new PackRangeRefused('models/a.glb', '360 bytes instead of 72236'), { kind: 'retry', cause: 'files' }],
     ['a lost GPU context', new WebGLUnavailable('lost', { lost: true }), { kind: 'retry', cause: 'files' }],
     ['no WebGL 2', new WebGLUnavailable(null), { kind: 'unsupported', cause: 'webgl' }],
     ['any other error', new TypeError('x'), { kind: 'bug', cause: 'error' }],

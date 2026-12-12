@@ -1,5 +1,5 @@
 import { START_TRIES } from '../data/perf';
-import { AssetUnreachable } from '../fetch-asset';
+import { AssetRefused, AssetUnreachable } from '../fetch-asset';
 import { t, type Msg } from '../text/msg';
 import { deathKindOf, startUnfinished, type UnfinishedBoot } from './boot-marker';
 import { bootRequestText, parseBootRequest, type BootRequest } from './save-slots';
@@ -21,6 +21,7 @@ export type StartPlan = StartRun | StartMenu;
 export type StartInput = {
   unfinished: UnfinishedBoot | null;
   discarded: boolean;
+  diedAtFloor: boolean;
   lighter: boolean;
   draw: () => Drawn;
   report: (err: unknown) => void;
@@ -82,8 +83,8 @@ function endingOf(attempt: Attempt, input: StartInput): StartEnded {
   return { kind: 'retry', cause: deathKindOf(mark, input.discarded) === 'left' ? 'left' : 'memory' };
 }
 
-function noticeOf(cause: StartCause): StartNotice | null {
-  if (cause === 'memory') return 'memory';
+function noticeOf(cause: StartCause, diedAtFloor: boolean): StartNotice | null {
+  if (cause === 'memory') return diedAtFloor ? 'memory' : 'killed';
   if (cause === 'files') return 'files';
   if (cause === 'left') return 'unfinished';
   if (cause === 'error') return 'error';
@@ -116,7 +117,7 @@ export function openStart(session: StartStore, base: string, input: StartInput):
   if (request === 'menu') return menuAfter(session, base, noticeOfUnfinished(input), true);
   if (attempt.try === 0) return running(session, base, attempt, request, input);
   const ended = endingOf(attempt, input);
-  if (ended.kind !== 'retry' || attempt.try >= START_TRIES) return menuAfter(session, base, noticeOf(ended.cause));
+  if (ended.kind !== 'retry' || attempt.try >= START_TRIES) return menuAfter(session, base, noticeOf(ended.cause, input.diedAtFloor));
   return running(session, base, attempt, request, input);
 }
 
@@ -129,7 +130,7 @@ function running(session: StartStore, base: string, previous: Attempt, request: 
 
 export function failureOf(err: unknown): StartEnded {
   if (err instanceof WebGLUnavailable) return err.lost ? { kind: 'retry', cause: 'files' } : { kind: 'unsupported', cause: 'webgl' };
-  if (err instanceof AssetUnreachable) return { kind: 'retry', cause: 'files' };
+  if (err instanceof AssetUnreachable || err instanceof AssetRefused) return { kind: 'retry', cause: 'files' };
   return { kind: 'bug', cause: 'error' };
 }
 

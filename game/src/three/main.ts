@@ -94,6 +94,7 @@ async function bootWorld(): Promise<Booted> {
   const plan = openStart(window.sessionStorage, saveKey, {
     unfinished: unfinishedBoot,
     discarded: wasDiscarded(document),
+    diedAtFloor: startedShape.died?.shape === 'floor',
     lighter: steppedDownOf(startedShape) !== null,
     draw: drawNew,
     report: noteError,
