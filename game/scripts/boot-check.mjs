@@ -13,7 +13,7 @@ const buildDir = arg('build', '');
 const hostMode = arg('host', buildDir ? 'range' : '');
 const SLOW_PACK_BYTES_PER_SECOND = 400000;
 const CUT_FILE = 'models/base_sorokonoga_rear.glb';
-const RELOAD_STEPS = ['loading the map', 'loading the save', 'building the renderer', 'baking the ground', 'painting the ground texture', 'building the road field', 'shaping the land', 'building the HUD', 'uploading', 'compiling the shaders'];
+const RELOAD_STEPS = ['building the renderer', 'baking the ground', 'painting the ground texture', 'building the road field', 'shaping the land', 'building the HUD', 'uploading', 'compiling the shaders'];
 const NEEDS_BUILD = ['reloadedStart', 'reloadedThrice', 'brokenSlice'];
 if (NEEDS_BUILD.includes(only) && !buildDir) throw new Error(`${only} reloads a built game, and the dev server serves no packs. Pass --build <dir> with a built dist.`);
 let host = null;
