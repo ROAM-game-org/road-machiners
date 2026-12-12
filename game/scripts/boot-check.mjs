@@ -48,7 +48,10 @@ const WATCH = () => {
     };
   };
   let last = '';
+  window.__retryNote = null;
   const note = () => {
+    const retry = document.querySelector('#boot .boot-note');
+    if (retry) window.__retryNote = retry.textContent;
     const state = read();
     const key = JSON.stringify(state);
     if (key === last) return;
@@ -508,6 +511,119 @@ async function lostWorker(browser, viewport) {
   await page.context().close();
 }
 
+const MARK_KEY = 'roam.save.boot-mark';
+const ATTEMPT_KEY = 'roam.save.boot';
+const GAVE_UP_TEXT = 'The game could not start: the device ran out of memory, even at the lightest graphics.';
+
+async function savedRuns(page) {
+  return page.evaluate(async () => {
+    const names = (await indexedDB.databases()).filter((d) => d.name?.startsWith('roam'));
+    const keys = [];
+    for (const { name } of names) {
+      const db = await new Promise((resolve, reject) => {
+        const open = indexedDB.open(name);
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+      });
+      if (db.objectStoreNames.contains('saves')) {
+        const got = await new Promise((resolve, reject) => {
+          const req = db.transaction('saves').objectStore('saves').getAllKeys();
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        keys.push(...got.map(String));
+      }
+      db.close();
+    }
+    return keys.filter((k) => k.startsWith('auto-'));
+  });
+}
+
+async function startNewGame(page) {
+  await page.goto(url);
+  await page.waitForSelector('#ui .start-menu', { state: 'visible', timeout: BOOT_LIMIT_MS });
+  await page.getByRole('button', { name: 'New game' }).click();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+}
+
+async function waitForStep(page, step) {
+  await page.waitForFunction(([key, wanted]) => {
+    const text = sessionStorage.getItem(key);
+    return text !== null && text.includes(wanted);
+  }, [MARK_KEY, step], { timeout: BOOT_LIMIT_MS, polling: 5 });
+}
+
+async function killPage(context, page) {
+  const left = await page.evaluate(([attempt, mark]) => ({ attempt: sessionStorage.getItem(attempt), mark: sessionStorage.getItem(mark) }), [ATTEMPT_KEY, MARK_KEY]);
+  const session = await context.newCDPSession(page);
+  session.send('Page.crash').catch(() => {});
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await page.close({ runBeforeUnload: false }).catch(() => {});
+  return left;
+}
+
+async function reviveTab(context, left) {
+  const page = await context.newPage();
+  await page.addInitScript(WATCH);
+  await page.addInitScript(([attempt, mark, state]) => {
+    if (sessionStorage.getItem(attempt) !== null) return;
+    sessionStorage.setItem(attempt, state.attempt);
+    sessionStorage.setItem(mark, state.mark);
+  }, [ATTEMPT_KEY, MARK_KEY, left]);
+  return page;
+}
+
+async function killedStart(browser, viewport, step) {
+  const errors = [];
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+  await page.addInitScript(WATCH);
+  await startNewGame(page);
+  await waitForStep(page, step);
+  const left = await killPage(context, page);
+  const first = JSON.parse(left.attempt);
+  expect(first.try === 1 && typeof first.seed === 'number', `${viewport.name}: ${step}: the attempt holds try 1 with a drawn seed`);
+  const revived = await reviveTab(context, left);
+  revived.on('pageerror', (e) => errors.push(e.stack ?? e.message));
+  await revived.goto(url);
+  if (step === 'baking the ground') await revived.waitForSelector('#boot .boot-note', { timeout: BOOT_LIMIT_MS }).then(() => shot(revived, `${SHOT_PREFIX}${viewport.name}-start-again.png`), () => {});
+  await revived.waitForFunction(() => window.__ROAM__ || document.querySelector('#ui .start-menu'), null, { timeout: BOOT_LIMIT_MS });
+  const onMenu = await revived.evaluate(() => document.querySelector('#ui .start-menu') !== null);
+  expect(!onMenu, `${viewport.name}: ${step}: the next load plays with no click`);
+  if (onMenu) return context.close();
+  await cleared(revived);
+  const retryLine = await revived.evaluate(() => window.__retryNote ?? '');
+  expect(/Starting again.*try 2 of 3/.test(retryLine), `${viewport.name}: ${step}: the boot screen says it is starting again`);
+  const second = await revived.evaluate(() => window.__ROAM__.state.seed);
+  expect(second === first.seed, `${viewport.name}: ${step}: the retry plays the seed the dead start drew (${second} vs ${first.seed})`);
+  await revived.waitForTimeout(1500);
+  const runs = await savedRuns(revived);
+  expect(runs.length === 1, `${viewport.name}: ${step}: exactly one run is saved (${runs.join(',')})`);
+  expect(runs[0]?.endsWith(first.runId), `${viewport.name}: ${step}: the saved run is the attempt's run id`);
+  expect(errors.length === 0, `${viewport.name}: ${step}: no page errors ${errors.join('; ')}`);
+  await context.close();
+}
+
+async function gaveUp(browser, viewport) {
+  const context = await browser.newContext({ viewport });
+  let page = await context.newPage();
+  await page.addInitScript(WATCH);
+  await startNewGame(page);
+  await waitForStep(page, 'baking the ground');
+  for (let died = 1; died <= 3; died++) {
+    const left = await killPage(context, page);
+    page = await reviveTab(context, left);
+    await page.goto(url);
+    if (died < 3) await waitForStep(page, 'baking the ground');
+  }
+  await page.waitForSelector('#ui .start-menu', { state: 'visible', timeout: BOOT_LIMIT_MS });
+  const notice = await page.locator('.start-refusal').textContent().catch(() => '');
+  expect(notice.includes(GAVE_UP_TEXT), `${viewport.name}: three deaths end on the start menu with the memory cause (${notice})`);
+  await shot(page, `${SHOT_PREFIX}${viewport.name}-gave-up.png`);
+  expect((await savedRuns(page)).length === 0, `${viewport.name}: the dead New game left no run behind`);
+  await context.close();
+}
+
 mkdirSync('.playtest', { recursive: true });
 async function inBrowser(run) {
   const browser = engine === 'chromium' ? (await launchChromium(chromium)).browser : await ENGINES[engine].launch({ headless: false });
@@ -543,6 +659,10 @@ for (const viewport of VIEWPORTS) {
   if (!only || only === 'droppedModel') await inBrowser((browser) => droppedModel(browser, viewport));
   if (!only || only === 'lostModel') await inBrowser((browser) => lostModel(browser, viewport));
   if (!only || only === 'droppedWorker') await inBrowser((browser) => droppedWorker(browser, viewport));
+  if (!only || only === 'killedStart') {
+    for (const step of ['baking the ground', 'building the renderer']) await inBrowser((browser) => killedStart(browser, viewport, step));
+  }
+  if (!only || only === 'gaveUp') await inBrowser((browser) => gaveUp(browser, viewport));
   if (!only || only === 'lostWorker') await inBrowser((browser) => lostWorker(browser, viewport));
 }
 if (problems.length) {
