@@ -7,11 +7,12 @@ import { type Vec, DEG, bearing, dist } from './vec';
 import { refreshVision, sightRadius } from './vision';
 import { topGoal } from './npc-activities';
 import { haulerOf, playerVehicle } from './damage';
-import { advanceChaosHighway, hurtShare, planStretch, spawnGroup, waveGear, waveOf } from './chaos-highway';
+import { advanceChaosHighway, planStretch, spawnGroup, waveGear, waveOf } from './chaos-highway';
 import { alongOf, milestoneAt, roadHeading, roadPoint, toRoad } from './highway';
 import { rollingOrder } from './hunters';
 import { generateNpcLoadout, openGear } from './npc-loadout';
-import { mountedParts } from './grid';
+import { corePart, mountedParts } from './grid';
+import { knockOutNpc } from './defeat';
 import { vehicleStats } from './stats';
 import { damagePart, maxHp } from './wear';
 import { chaosHighwayWorld } from './testkit';
@@ -297,24 +298,23 @@ describe('Chaos Highway prey', () => {
   });
 });
 
-describe('Chaos Highway nerve', () => {
-  function hurt(v: Vehicle, share: number): void {
-    for (const part of mountedParts(v)) damagePart(part, part.hp * share, 0);
-  }
-
-  it('knocks out a wave truck once it has lost the nerve share of its HP, and counts it beaten', () => {
+describe('a Chaos Highway group truck that lost its armor', () => {
+  it('keeps fighting with an intact cab and is counted beaten only once the cab breaks', () => {
     const w = startWorld(5);
     const [truck] = spawned(w, ['buggy'], 2);
     const group = w.chaosHighway!.groups[0];
-    hurt(truck, CHAOS_HIGHWAY.nerve - 0.1);
-    expect(hurtShare(truck)).toBeLessThan(CHAOS_HIGHWAY.nerve);
+    const cab = corePart(truck, 'cab');
+    for (const part of mountedParts(truck)) if (part !== cab) damagePart(part, part.hp * 0.75, 0);
+    w.events = [];
+    advanceChaosHighway(w);
     advanceChaosHighway(w);
     expect(truck.defeat ?? null).toBeNull();
-    hurt(truck, 0.2);
-    expect(hurtShare(truck)).toBeGreaterThanOrEqual(CHAOS_HIGHWAY.nerve);
+    expect(group.counted).toEqual([]);
+    expect(w.events.some((e) => e.t === 'npcKnockout')).toBe(false);
+    cab.hp = 0;
+    knockOutNpc(w, truck);
     advanceChaosHighway(w);
     expect(truck.defeat?.phase).toBe('out');
     expect(group.counted).toEqual([truck.id]);
-    expect(w.events).toContainEqual(expect.objectContaining({ t: 'npcKnockout', vehicle: truck.id }));
   });
 });

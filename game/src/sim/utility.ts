@@ -1,8 +1,7 @@
 
 import { PARTS, partDef, type PartDef, type UtilityDef, type UtilityEffect, type UtilityEffectType } from '../data/parts';
 import { EMITTER, WORK } from '../data/utilities';
-import { isHostile, noteAttack, type FireBlock } from './combat';
-import { isKnockedOut } from './defeat';
+import { downBlock, isHostile, noteAttack, type FireBlock } from './combat';
 import { isMounted, mountedParts } from './grid';
 import { armClaymore, disarmClaymore } from './claymore';
 import { endLines } from './harpoon';
@@ -113,7 +112,8 @@ function partOn(v: Vehicle, partId: string): { part: PartInstance; mounted: bool
 }
 
 export function utilityBlock(world: World, v: Vehicle, part: PartInstance): FireBlock | null {
-  if (isKnockedOut(v)) return 'out';
+  const down = downBlock(v);
+  if (down) return down;
   if (!partOn(v, part.id).mounted) return 'unmounted';
   if (part.hp <= 0) return 'disabled';
   if (isShutDown(world, v)) return 'shutDown';

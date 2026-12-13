@@ -3,7 +3,7 @@ import { addVehicle, emptyWorld } from '../sim/testkit';
 import { addState } from '../sim/states';
 import { playerVehicle } from '../sim/damage';
 import { resolve } from '../text/resolve';
-import { unstuckReason } from './unstuck-reason';
+import { lookReason, unstuckReason } from './unstuck-reason';
 
 const say = (reason: ReturnType<typeof unstuckReason>) => (reason === null ? null : resolve(reason, 'en'));
 
@@ -17,6 +17,15 @@ describe('the reason Get unstuck is off', () => {
     w.player.state = 'knockedOut';
     expect(say(unstuckReason(w, true))).toBe('Not during a scene');
     expect(say(unstuckReason(w, false))).toBe('Knocked out');
+  });
+
+  it('names giving up for a player who gave up, on Get unstuck and on looking around', () => {
+    const w = emptyWorld();
+    w.player.state = 'knockedOut';
+    playerVehicle(w).defeat = { phase: 'out', turns: 0, unseen: 0, foes: [], gaveUp: true };
+    expect(say(unstuckReason(w, false))).toBe('Gave up');
+    expect(say(lookReason(w))).toBe('Gave up');
+    expect(resolve(lookReason(w)!, 'ru')).toBe('Сдался');
   });
 
   it('names a fight', () => {

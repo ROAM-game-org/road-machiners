@@ -1,4 +1,3 @@
-import { isKnockedOut } from '../../sim/defeat';
 import { gridSquareOf } from '../../sim/map-grid';
 import { topGoal } from '../../sim/npc-activities';
 import type { SimText, Spoken } from '../../sim/progression/sim-mode';
@@ -16,7 +15,7 @@ import type { Vec } from '../../sim/vec';
 import { t, type Msg } from '../../text/msg';
 import { chassisName, factionName, goalText, goodName, partName, siteName, skillName, templateName, traitName, vehicleTitle } from '../../text/names';
 import { resolve } from '../../text/resolve';
-import { contractSummary, eventText, formatVehicleState, gridSquareText, jobLabel, vehicleName, type LogLine } from '../format';
+import { contractSummary, downedStateText, eventText, formatVehicleState, gridSquareText, jobLabel, vehicleName, type LogLine } from '../format';
 import { distanceText, engineCelsius, fuelLiters, kph, moneyMsg } from '../units';
 
 const english = (msg: Msg): string => resolve(msg, 'en');
@@ -32,7 +31,8 @@ function lineText(line: LogLine): string {
 
 function doingOf(world: World, v: Vehicle): Msg | null {
   if (v.job) return jobLabel(world, v, v.job);
-  if (isKnockedOut(v)) return t('npc.knockedOut');
+  const downed = downedStateText(v);
+  if (downed) return downed;
   const goal = v.brain ? topGoal(v) : null;
   return goal ? goalText(goal.reason) : formatVehicleState(world, v);
 }

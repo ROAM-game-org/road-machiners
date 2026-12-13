@@ -19,6 +19,7 @@ import { WeaponsPanel, type AmmoCell, type GunCellView, type GunStatus, type Key
 import { RadioDeck, type DeckView, type TurnKeyView } from "./dash/panels";
 import { canCall } from "./dialogue";
 import { workLabel } from "./format";
+import { playerDownWords } from "./unstuck-reason";
 import { concat, LINE_BREAK, t, verbatim, type Msg, type PlainKey } from "../text/msg";
 import { partName } from "../text/names";
 
@@ -232,7 +233,7 @@ export function holdGuns(w: World, guns: readonly MountedWeapon[]): World {
 }
 
 export function orderLock(w: World): Msg | null {
-  return actBlock(w) === "knockedOut" ? t("actBlock.knockedOut") : null;
+  return actBlock(w) === "knockedOut" ? playerDownWords(w) : null;
 }
 
 export function lockReason(w: World): Msg | null {

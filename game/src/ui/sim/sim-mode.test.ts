@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { emptyWorld } from '../../sim/testkit';
+import { addVehicle } from '../../sim/testkit';
 import { TEST_MAP } from '../../test/map';
 import type { World } from '../../sim/types';
 import { TIME } from '../../data/time';
@@ -178,5 +179,16 @@ describe('simulation mode', () => {
     const npc = world.vehicles.find((v) => v.brain)!;
     const driverless = { ...world, vehicles: world.vehicles.map((v) => (v.id === npc.id ? { ...v, brain: null } : v)) };
     expect(cardOf(driverless, npc.id, emptyLedger(), SIM_TEXT).doing).toBe('No driver');
+  });
+});
+
+describe('what a downed truck is doing in simulation mode', () => {
+  it('says gave up for a driver who gave up and knocked out otherwise', () => {
+    const w = emptyWorld();
+    const npc = addVehicle(w, 'scrapjaw', 'buggy', [], { x: 40, y: 30 });
+    npc.defeat = { phase: 'out', turns: 0, unseen: 0, foes: [], gaveUp: true };
+    expect(SIM_TEXT.doing(w, npc)).toBe('Gave up');
+    npc.defeat = { phase: 'out', turns: 0, unseen: 0, foes: [], gaveUp: false };
+    expect(SIM_TEXT.doing(w, npc)).toBe('Knocked out');
   });
 });

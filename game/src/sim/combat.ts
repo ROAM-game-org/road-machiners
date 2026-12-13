@@ -3,7 +3,7 @@ import { reportLostTruck } from './road-news';
 import { onCall } from "./dialogue";
 import { aimAt } from "./parley";
 import { CHAOS_HIGHWAY } from '../data/modes';
-import { isDefeated, isKnockedOut, knockOutNpc } from './defeat';
+import { gaveUp, isDefeated, isKnockedOut, knockOutNpc } from './defeat';
 import { RULES } from '../data/rules';
 import { PHYSICS } from '../data/physics';
 import { filledLanes, heldPart, lanePoint, partLane, planBlast, planLane, sideToward, spansHold, walkLane, type FireSpan, type PartHit, type Round, type Side } from './armor';
@@ -50,6 +50,7 @@ export type FireBlock =
   | "covered"
   | "talking"
   | "out"
+  | "gaveUp"
   | "unmounted"
   | "shutDown"
   | "lineOut";
@@ -102,13 +103,19 @@ function clearOfTall(shooter: Vehicle, mw: AimedSource, target: Vehicle): boolea
   return spansHold(mw.spans, angleDiff(gun.heading, bearing(gun.pos, target.pos)) / DEG);
 }
 
+export function downBlock(v: Vehicle): FireBlock | null {
+  if (!isKnockedOut(v)) return null;
+  return gaveUp(v) ? "gaveUp" : "out";
+}
+
 export function fireBlock(
   world: World,
   shooter: Vehicle,
   mw: MountedWeapon,
   target: Vehicle | null,
 ): FireBlock | null {
-  if (isKnockedOut(shooter)) return "out";
+  const down = downBlock(shooter);
+  if (down) return down;
   if (isShutDown(world, shooter)) return "shutDown";
   return weaponBlock(mw) ?? lineBlock(world, shooter, mw) ?? (target ? targetBlock(world, shooter, mw, target) : "noTarget");
 }

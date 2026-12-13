@@ -141,9 +141,17 @@ describe('hover card rows', () => {
 
   it('shows a knocked-out driver firing nothing at me', () => {
     const { world, them } = createDuel();
-    them.defeat = { phase: 'out', turns: 0, unseen: 0, foes: [], gaveUp: true };
+    them.defeat = { phase: 'out', turns: 0, unseen: 0, foes: [], gaveUp: false };
     const row = hitCardRows(world, them.id)!.theirs[0];
     expect([row.odds, en(row.text)]).toEqual([null, 'driver knocked out']);
+  });
+
+  it('shows a driver who gave up firing nothing at me, as gave up', () => {
+    const { world, them } = createDuel();
+    them.defeat = { phase: 'out', turns: 0, unseen: 0, foes: [], gaveUp: true };
+    const row = hitCardRows(world, them.id)!.theirs[0];
+    expect([row.odds, en(row.text)]).toEqual([null, 'driver gave up']);
+    expect(resolve(row.text, 'ru')).toBe('водитель сдался');
   });
 
   it('shows the block reason instead of a chance', () => {

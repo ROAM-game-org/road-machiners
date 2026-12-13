@@ -2,10 +2,11 @@ import { t, type Msg } from '../text/msg';
 import { unstuckBlock, type UnstuckBlock } from '../sim/unstuck';
 import type { World } from '../sim/types';
 import { actBlock } from '../sim/world';
+import { playerVehicle } from '../sim/damage';
+import { gaveUp } from '../sim/defeat';
 import { TURN_PLAYING } from './dom';
 
-const REASONS: Record<UnstuckBlock, Msg> = {
-  knockedOut: t('actBlock.knockedOut'),
+const REASONS: Record<Exclude<UnstuckBlock, 'knockedOut'>, Msg> = {
   towed: t('actBlock.towed'),
   onRadio: t('actBlock.onRadio'),
   gatesShut: t('refusal.gatesShut'),
@@ -17,12 +18,17 @@ const REASONS: Record<UnstuckBlock, Msg> = {
 export function unstuckReason(world: World, inScene: boolean): Msg | null {
   if (inScene) return t('look.inScene');
   const block = unstuckBlock(world);
-  return block === null ? null : REASONS[block];
+  if (block === null) return null;
+  return block === 'knockedOut' ? playerDownWords(world) : REASONS[block];
+}
+
+export function playerDownWords(w: World): Msg {
+  return gaveUp(playerVehicle(w)) ? t('npc.gaveUp') : t('actBlock.knockedOut');
 }
 
 export function lookReason(w: World): Msg | null {
   if (w.player.quests.live !== null) return t('look.inScene');
-  return actBlock(w) === 'knockedOut' ? t('actBlock.knockedOut') : null;
+  return actBlock(w) === 'knockedOut' ? playerDownWords(w) : null;
 }
 
 export function lookOverReason(w: World, lookingOver: boolean): Msg | null {

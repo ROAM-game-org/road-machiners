@@ -10,6 +10,10 @@ const rule = RULES.cabKnock;
 const survive = (before: number, after: number) => 1 - cabKnockChance(before, after, rule);
 
 describe('cabKnockChance', () => {
+  it('is 0 for an intact cab', () => {
+    expect(cabKnockChance(1, 1, rule)).toBe(0);
+  });
+
   it('is 0 for a drop above the band and for no drop', () => {
     expect(cabKnockChance(1, 0.6, rule)).toBe(0);
     expect(cabKnockChance(0.3, 0.3, rule)).toBe(0);

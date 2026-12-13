@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { resolveDestroyed } from './combat';
+import { fireBlock, resolveDestroyed } from './combat';
 import { playerVehicle } from './damage';
-import { advanceNpcKnockouts, checkKnockout, isKnockedOut, knockOutNpc } from './defeat';
+import { advanceNpcKnockouts, checkKnockout, gaveUp, isKnockedOut, knockOutNpc } from './defeat';
 import { advanceChaosHighway, driveOn, planStretch } from './chaos-highway';
-import { corePart } from './grid';
+import { vehicleStats } from './stats';
+import { damagePart, maxHp } from './wear';
+import { corePart, mountedParts } from './grid';
 import { downedListNear, downedHere } from './locations';
 import { topGoal } from './npc-activities';
 import { getResources } from './resources';
@@ -42,6 +44,12 @@ function knockOut(w: World, v: Vehicle): void {
   knockOutNpc(w, v);
 }
 
+function gunOf(w: World, v: Vehicle) {
+  const gun = vehicleStats(w, v).weapons[0];
+  if (!gun) throw new Error(`${v.id} has no gun`);
+  return gun;
+}
+
 function wreck(w: World, v: Vehicle): void {
   w.events = [];
   getResources(w, v).health = 0;
@@ -52,6 +60,20 @@ function nextLevel(w: World): World {
   parkInYard(w, runOf(w).window + 1);
   return driveOn(endTurn(w, still));
 }
+
+describe('a Chaos Highway truck with a broken cab', () => {
+  it('reads as knocked out', () => {
+    const w = chaosHighwayWorld();
+    const v = trucksOf(w, spawnGroup(w)).find((x) => vehicleStats(w, x).weapons.length > 0)!;
+    w.events = [];
+
+    knockOut(w, v);
+
+    expect(gaveUp(v)).toBe(false);
+    expect(w.events).toContainEqual(expect.objectContaining({ t: 'npcKnockout', vehicle: v.id }));
+    expect(fireBlock(w, v, gunOf(w, v), playerVehicle(w))).toBe('out');
+  });
+});
 
 describe('a knocked-out Chaos Highway truck', () => {
   it('can be looted by nobody', () => {
@@ -150,5 +172,25 @@ describe('a knocked-out Chaos Highway truck', () => {
     checkKnockout(w);
 
     expect(w.player.state).toBe('dead');
+  });
+});
+
+describe('a stranded group truck gives up', () => {
+  const strandings: [string, (w: World, v: Vehicle) => void][] = [
+    ['a destroyed engine', (_w, v) => { mountedParts(v, 'engine')[0].hp = 0; }],
+    ['a broken transmission', (_w, v) => { corePart(v, 'transmission').hp = 0; }],
+    ['an empty tank', (w, v) => { getResources(w, v).fuel = 0; }],
+  ];
+  it.each(strandings)('with %s and a whole cab', (_name, strand) => {
+    const w = chaosHighwayWorld();
+    const group = spawnGroup(w);
+    const [v] = trucksOf(w, group);
+    strand(w, v);
+    advanceChaosHighway(w);
+    expect(gaveUp(v)).toBe(true);
+    expect(isKnockedOut(v)).toBe(true);
+    expect(group.counted).toEqual([v.id]);
+    advanceChaosHighway(w);
+    expect(group.counted).toEqual([v.id]);
   });
 });
